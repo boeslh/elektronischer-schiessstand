@@ -61,6 +61,29 @@ type Preisschiessen struct {
 	VorschiessenErlaubt  bool   `json:"vorschiessen_erlaubt"`
 	NachschiessenErlaubt bool   `json:"nachschiessen_erlaubt"`
 	BesteXAbende         *int   `json:"beste_x_abende"` // nil = alle zaehlenden Tage
+	// ManualEntry: manuelle Ergebniserfassung (migrations/098). Beim
+	// Speichern optional - fehlt der Block (andere Seiten, die die
+	// Grunddaten speichern), bleiben die Einstellungen unveraendert.
+	ManualEntry *PSManualEntry `json:"manual_entry,omitempty"`
+}
+
+// PSManualEntry: Einstellungen der manuellen Ergebniserfassung.
+type PSManualEntry struct {
+	Papier      bool   `json:"papier"`      // Papierscheiben
+	Elektronik  bool   `json:"elektronik"`  // elektronische Scheiben
+	Granularity string `json:"granularity"` // Vorschlag: shot | series | total
+	NeueScheibe bool   `json:"neue_scheibe"` // bei der Erfassung neue Scheibe anlegen erlaubt
+}
+
+// allows: darf fuer eine Scheibe mit diesem scoring_mode manuell erfasst werden?
+func (m PSManualEntry) allows(scoringMode string) bool {
+	switch scoringMode {
+	case "papier":
+		return m.Papier
+	case "elektronisch":
+		return m.Elektronik
+	}
+	return false
 }
 
 type PSScheibe struct {
@@ -269,7 +292,8 @@ func (s *Store) ListPreisschiessen(ctx context.Context) ([]Preisschiessen, error
 		SELECT p.id, p.name, COALESCE(p.starts_on::text,''), COALESCE(p.ends_on::text,''),
 		       p.shooting_type, p.max_negative_guthaben, p.active, p.sets_at_standpc, p.aktuell,
 		       (SELECT COUNT(*) FROM ps_teilnehmer t WHERE t.preisschiessen_id = p.id),
-		       p.kind, p.saison_wochentage, p.vorschiessen_erlaubt, p.nachschiessen_erlaubt, p.beste_x_abende
+		       p.kind, p.saison_wochentage, p.vorschiessen_erlaubt, p.nachschiessen_erlaubt, p.beste_x_abende,
+		       p.manual_papier, p.manual_elektronik, p.manual_granularity, p.manual_neue_scheibe
 		FROM preisschiessen p
 		ORDER BY p.starts_on DESC NULLS LAST, p.name`)
 	if err != nil {
@@ -279,11 +303,14 @@ func (s *Store) ListPreisschiessen(ctx context.Context) ([]Preisschiessen, error
 	var out []Preisschiessen
 	for rows.Next() {
 		var p Preisschiessen
+		m := &PSManualEntry{}
 		if err := rows.Scan(&p.ID, &p.Name, &p.StartsOn, &p.EndsOn,
 			&p.ShootingType, &p.MaxNegativeGuthaben, &p.Active, &p.SetsAtStandpc, &p.Aktuell, &p.TeilnehmerCount,
-			&p.Kind, &p.SaisonWochentage, &p.VorschiessenErlaubt, &p.NachschiessenErlaubt, &p.BesteXAbende); err != nil {
+			&p.Kind, &p.SaisonWochentage, &p.VorschiessenErlaubt, &p.NachschiessenErlaubt, &p.BesteXAbende,
+			&m.Papier, &m.Elektronik, &m.Granularity, &m.NeueScheibe); err != nil {
 			return nil, err
 		}
+		p.ManualEntry = m
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -291,13 +318,17 @@ func (s *Store) ListPreisschiessen(ctx context.Context) ([]Preisschiessen, error
 
 func (s *Store) GetPreisschiessen(ctx context.Context, id string) (Preisschiessen, error) {
 	var p Preisschiessen
+	m := &PSManualEntry{}
 	err := s.pool.QueryRow(ctx, `
 		SELECT id, name, COALESCE(starts_on::text,''), COALESCE(ends_on::text,''),
 		       shooting_type, max_negative_guthaben, active, sets_at_standpc, aktuell,
-		       kind, saison_wochentage, vorschiessen_erlaubt, nachschiessen_erlaubt, beste_x_abende
+		       kind, saison_wochentage, vorschiessen_erlaubt, nachschiessen_erlaubt, beste_x_abende,
+		       manual_papier, manual_elektronik, manual_granularity, manual_neue_scheibe
 		FROM preisschiessen WHERE id=$1`, id,
 	).Scan(&p.ID, &p.Name, &p.StartsOn, &p.EndsOn, &p.ShootingType, &p.MaxNegativeGuthaben, &p.Active, &p.SetsAtStandpc, &p.Aktuell,
-		&p.Kind, &p.SaisonWochentage, &p.VorschiessenErlaubt, &p.NachschiessenErlaubt, &p.BesteXAbende)
+		&p.Kind, &p.SaisonWochentage, &p.VorschiessenErlaubt, &p.NachschiessenErlaubt, &p.BesteXAbende,
+		&m.Papier, &m.Elektronik, &m.Granularity, &m.NeueScheibe)
+	p.ManualEntry = m
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, &httpError{code: 404, msg: "Preisschießen nicht gefunden"}
 	}
@@ -360,6 +391,18 @@ func (s *Store) UpdatePreisschiessen(ctx context.Context, p Preisschiessen) erro
 		wochentage, p.VorschiessenErlaubt, p.NachschiessenErlaubt, p.BesteXAbende, p.ID,
 	); err != nil {
 		return err
+	}
+	if m := p.ManualEntry; m != nil {
+		gran := m.Granularity
+		if gran != "shot" && gran != "series" {
+			gran = "total"
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE preisschiessen SET manual_papier=$2, manual_elektronik=$3,
+			  manual_granularity=$4, manual_neue_scheibe=$5
+			WHERE id=$1`, p.ID, m.Papier, m.Elektronik, gran, m.NeueScheibe); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }

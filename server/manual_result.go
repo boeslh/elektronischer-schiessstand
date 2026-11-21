@@ -106,6 +106,18 @@ func (s *Store) RecordExternalResult(ctx context.Context, sessionID, granularity
 		return errBadRequest(`Granularitaet "total" erwartet genau einen Eintrag`)
 	}
 
+	// Einzelschuss ohne Teiler (manuelle Erfassung): schlechtesten fuer den
+	// Wert moeglichen Teiler eintragen (Scheibe der Disziplin, siehe
+	// Scorer.WorstTeiler) - Rangfolgen nach Teiler bleiben so eindeutig und
+	// bevorzugen nie einen Schuss ohne echten Teilerwert.
+	var worst func(ManualShotInput) *float64
+	for _, in := range shots {
+		if in.Count <= 1 && in.Teiler == nil && (in.Ring != nil || in.Decimal != nil) {
+			worst = s.worstTeilerFunc(ctx, sessionID)
+			break
+		}
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -135,6 +147,8 @@ func (s *Store) RecordExternalResult(ctx context.Context, sessionID, granularity
 		case in.Teiler != nil:
 			cd := centerDistanceHundredthMM(*in.Teiler)
 			centerDist = &cd
+		case count == 1 && worst != nil:
+			centerDist = worst(in)
 		}
 		// Sammelzeilen (count>1: Serie/Gesamt) haben keine sinnvolle
 		// Einzelposition - x/y bleiben in diesem Fall NULL, unabhaengig davon
@@ -185,6 +199,43 @@ func (s *Store) RecordExternalResult(ctx context.Context, sessionID, granularity
 	}
 
 	return tx.Commit(ctx)
+}
+
+// worstTeilerFunc: Teiler-Berechnung fuer Einzelschuesse ohne Teiler nach
+// Scheibe und Wertungsart (Zehntel/Ringe) der Session-Disziplin. nil, wenn
+// die Scheibe nicht ermittelt werden kann (dann bleibt der Teiler leer).
+func (s *Store) worstTeilerFunc(ctx context.Context, sessionID string) func(ManualShotInput) *float64 {
+	var targetID string
+	var decimalScoring bool
+	if err := s.pool.QueryRow(ctx, `
+		SELECT d.target_id::text, d.decimal_scoring FROM sessions se
+		JOIN disciplines d ON d.id = se.discipline_id WHERE se.id=$1`, sessionID,
+	).Scan(&targetID, &decimalScoring); err != nil {
+		log.Printf("Teiler aus Ringwert: Disziplin der Session %s: %v", sessionID, err)
+		return nil
+	}
+	t, err := s.LoadTargetDef(ctx, targetID)
+	if err != nil || len(t.Rings) == 0 {
+		log.Printf("Teiler aus Ringwert: Scheibe %s: %v", targetID, err)
+		return nil
+	}
+	sc := NewScorer(t)
+	return func(in ManualShotInput) *float64 {
+		var v float64
+		dec := decimalScoring && in.Decimal != nil
+		switch {
+		case dec:
+			v = *in.Decimal
+		case in.Ring != nil:
+			v = float64(*in.Ring)
+		case in.Decimal != nil:
+			v = *in.Decimal
+		default:
+			return nil
+		}
+		t := sc.WorstTeiler(v, dec)
+		return &t
+	}
 }
 
 // hasExistingResult prueft, ob fuer eine Session bereits (Wertungs-)Schuesse

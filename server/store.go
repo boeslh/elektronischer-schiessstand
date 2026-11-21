@@ -2566,7 +2566,9 @@ type GruppenwettkampfStarter struct {
 	ShotCount          int     `json:"shot_count"`
 	TotalRings         int     `json:"total_rings"`
 	TotalDecimal       float64 `json:"total_decimal"`
-	BestCenterDistance float64 `json:"best_center_distance"`
+	// nil = kein Teiler erfasst (z.B. manuelles Serien-/Gesamtergebnis) -
+	// darf in einer Teiler-Wertung nicht als 0 (= bester) zaehlen
+	BestCenterDistance *float64 `json:"best_center_distance"`
 	InnerTens          int     `json:"inner_tens"`
 	SessionStatus      string  `json:"session_status"`
 	SessionID          string  `json:"session_id"`
@@ -2602,7 +2604,7 @@ func (s *Store) ListGruppenwettkampfData(ctx context.Context, eventID string) (*
 			COALESCE(best.shot_count,    0),
 			COALESCE(best.total_rings,   0),
 			COALESCE(best.total_decimal, 0.0),
-			COALESCE(best.best_center_distance, 0.0),
+			best.best_center_distance::float8,
 			COALESCE(best.inner_tens,    0),
 			COALESCE(best.session_status,''),
 			COALESCE(best.session_id,    '')
@@ -2618,7 +2620,7 @@ func (s *Store) ListGruppenwettkampfData(ctx context.Context, eventID string) (*
 				COALESCE(vsr.shot_count,    0)   AS shot_count,
 				COALESCE(vsr.total_rings,   0)   AS total_rings,
 				COALESCE(vsr.total_decimal, 0.0) AS total_decimal,
-				COALESCE(vsr.best_center_distance, 0.0) AS best_center_distance,
+				vsr.best_center_distance         AS best_center_distance,
 				COALESCE(vsr.inner_tens,    0)   AS inner_tens
 			FROM sessions se
 			LEFT JOIN v_session_results vsr ON vsr.session_id = se.id
@@ -2823,10 +2825,23 @@ func (s *Store) SessionShotsRaw(ctx context.Context, sessionID string) ([]SimSho
 	for rows.Next() {
 		var r SimShotRaw
 		var airNsRaw, airWRaw, rawEdges []byte
-		if err := rows.Scan(&r.ShotNo, &r.Kind, &r.Status, &r.XMM, &r.YMM,
-			&r.Ring, &r.Decimal, &airNsRaw, &r.PiezoNs, &r.RejectReason,
+		// manuell/per Wertmaschine erfasste Schuesse haben ggf. keine Lage
+		// bzw. keinen Ring (NULL) - dann 0, sie haben ohnehin keine Rohdaten
+		var x, y, dec *float64
+		var ring *int
+		if err := rows.Scan(&r.ShotNo, &r.Kind, &r.Status, &x, &y,
+			&ring, &dec, &airNsRaw, &r.PiezoNs, &r.RejectReason,
 			&airWRaw, &r.SoundActMps, &r.Capture, &r.WalkK, &r.Algo, &rawEdges); err != nil {
 			return nil, err
+		}
+		if x != nil && y != nil {
+			r.XMM, r.YMM = *x, *y
+		}
+		if ring != nil {
+			r.Ring = *ring
+		}
+		if dec != nil {
+			r.Decimal = *dec
 		}
 		r.Raw = parseRawEdges(rawEdges)
 		if len(airWRaw) > 0 {

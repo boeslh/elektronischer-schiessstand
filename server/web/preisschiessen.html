@@ -787,6 +787,31 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
               die Auswahl am Stand-PC übersichtlich bleibt (einzelne Scheiben sind davon
               unabhängig immer am Stand-PC buchbar).
             </p>
+            <fieldset style="margin-top:14px;border:1px solid var(--border,#2a3a5a);border-radius:6px;padding:8px 12px 10px">
+              <legend style="font-size:.85rem;padding:0 6px">Manuelle Ergebniserfassung</legend>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:4px">
+                <input type="checkbox" id="vw-pf-man-papier"><span>für Papierscheiben erlaubt</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:6px">
+                <input type="checkbox" id="vw-pf-man-elektronik"><span>für elektronische Scheiben erlaubt</span>
+              </label>
+              <label for="vw-pf-man-gran" style="margin-top:10px">Erfassung vorgeschlagen als</label>
+              <select id="vw-pf-man-gran">
+                <option value="shot">Einzelschüsse</option>
+                <option value="series">Serien</option>
+                <option value="total">Gesamtergebnis (ganze Scheibe)</option>
+              </select>
+              <label for="vw-pf-man-neu" style="margin-top:10px">Scheibe bei der Erfassung</label>
+              <select id="vw-pf-man-neu">
+                <option value="0">nur bereits gekaufte Scheiben</option>
+                <option value="1">auch neue Scheibe anlegen (wird zum normalen Preis gekauft)</option>
+              </select>
+              <p class="hint" style="margin-top:4px">
+                Erfasst wird über die Teilnehmer-Liste (Button „Ergebnis“) oder in den
+                Teilnehmer-Details bei einer Scheibe im Status „Gekauft“ (✎). Eine neue Scheibe
+                wird wie an der Kasse vom Guthaben abgebucht (erlaubtes Minus gilt).
+              </p>
+            </fieldset>
             <div class="form-actions">
               <button type="submit" class="btn-save" id="vw-pf-save-btn" style="display:none">Speichern</button>
             </div>
@@ -964,6 +989,32 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
     </div>
   </div>
 </main>
+
+<!-- ══ Manuelle Ergebniserfassung (ps_manual_result.go) ══ -->
+<div id="mr-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center">
+  <div class="card" style="width:min(580px,92vw);max-height:88vh;overflow:auto;margin:0">
+    <h2>Ergebnis erfassen: <span id="mr-name" style="color:var(--acc)"></span></h2>
+    <label for="mr-unit">Scheibe</label>
+    <select id="mr-unit" onchange="mrUnitChanged()"></select>
+    <div id="mr-serial-wrap" style="display:none">
+      <label for="mr-serial">Seriennummer der Papierscheibe</label>
+      <input type="text" id="mr-serial" autocomplete="off">
+    </div>
+    <p id="mr-unit-hint" class="hint" style="margin-top:4px"></p>
+    <label for="mr-granularity">Erfassung</label>
+    <select id="mr-granularity" onchange="mrRenderInputs()">
+      <option value="shot">Einzelschüsse</option>
+      <option value="series">Serien</option>
+      <option value="total">Gesamtergebnis (ganze Scheibe)</option>
+    </select>
+    <div id="mr-inputs" style="margin-top:12px;display:flex;flex-direction:column;gap:6px"></div>
+    <div id="mr-msg" class="msg" style="margin-top:10px"></div>
+    <div style="display:flex;gap:10px;margin-top:16px">
+      <button type="button" class="btn-save" id="mr-save" onclick="mrSave()">Speichern</button>
+      <button type="button" class="btn-cancel" onclick="mrClose()">Abbrechen</button>
+    </div>
+  </div>
+</div>
 
 <script src="/settings.js"></script>
 <script>
@@ -1539,6 +1590,7 @@ function tnRenderList() {
       <td class="row-actions">
         <button class="btn-eval" onclick="tnOpenKasseDirect('${t.id}');event.stopPropagation()">Kasse</button>
         <button class="btn-eval" onclick="tnOpenStandDirect('${t.id}');event.stopPropagation()">Stand</button>
+        ${mrEnabled() ? `<button class="btn-eval" title="Ergebnis manuell erfassen" onclick="mrOpen('${t.id}');event.stopPropagation()">Ergebnis</button>` : ''}
       </td>`;
     tr.onclick = () => tnSelectTeilnehmer(t.id);
     tbody.appendChild(tr);
@@ -1582,6 +1634,7 @@ async function tnRefreshDetail() {
         <td style="font-size:.78rem">${e.schiesstag || '–'}${e.schiesstag_time ? ' ' + e.schiesstag_time : ''}${e.ist_vor_nachschuss ? ' <span class="hint">(V/N)</span>' : ''}</td>
         <td class="row-actions">
           <button class="btn-eval" title="Ergebnis ansehen" ${e.session_id ? `onclick="window.open('/ergebnis-ansicht?session_id=${e.session_id}','_blank')"` : 'disabled'}>👁</button>
+          ${e.status === 'gekauft' && mrAllows(e.scoring_mode) ? `<button class="btn-eval" title="Ergebnis manuell erfassen" onclick="mrOpen('${tnSelectedId}','${e.id}')">✎</button>` : ''}
           ${awCanManage ? `
           <button class="btn-eval" title="Datum korrigieren" onclick="tnCorrectDate('${e.id}','${e.schiesstag||''}')">🗓</button>
           <button class="btn-eval" title="Scheibenzuordnung ändern" onclick="tnReassignScheibeUI('${e.id}','${e.scheibe_id}')">⇄</button>` : ''}
@@ -1655,6 +1708,189 @@ function tnGotoStand() {
 function tnOpenStandDirect(tid) {
   document.querySelector('#app > .tabs > .tab-btn:nth-child(4)').click(); // Stand-Tab
   stOpenTeilnehmer(tid);
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Manuelle Ergebniserfassung (Verwaltung -> Grunddaten -> Manuelle
+// Ergebniserfassung, Server: ps_manual_result.go). Erfasst wird auf eine
+// gekaufte Scheibe im Status "Gekauft" oder - falls erlaubt - auf eine dabei
+// neu gekaufte Scheibe.
+// ══════════════════════════════════════════════════════════════════════
+let mr = null; // {tid, options:[{key, unitId?, scheibeId, label, mode, disc, isNew}], disc:{...}}
+let mrDisciplines = null;
+
+function mrSettings() { return (currentPS && currentPS.manual_entry) || {}; }
+function mrEnabled() { const m = mrSettings(); return !!(m.papier || m.elektronik); }
+function mrAllows(mode) {
+  const m = mrSettings();
+  return (mode === 'papier' && !!m.papier) || (mode === 'elektronisch' && !!m.elektronik);
+}
+
+async function mrOpen(tid, unitId) {
+  const m = mrSettings();
+  try {
+    const [t, einheiten, scheiben, angebot] = await Promise.all([
+      api(`/preisschiessen/${currentPS.id}/teilnehmer/${tid}`),
+      api(`/preisschiessen/${currentPS.id}/teilnehmer/${tid}/scheiben-einheiten`),
+      api(`/preisschiessen/${currentPS.id}/scheiben`),
+      m.neue_scheibe ? api(`/preisschiessen/${currentPS.id}/teilnehmer/${tid}/angebot`) : Promise.resolve(null),
+    ]);
+    if (!mrDisciplines) mrDisciplines = await api('/disciplines/full') || [];
+    const discOf = scheibeId => {
+      const sc = (scheiben || []).find(x => x.id === scheibeId);
+      return sc && mrDisciplines.find(d => d.id === sc.discipline_id);
+    };
+    const options = [];
+    for (const e of (einheiten || [])) {
+      if (e.status !== 'gekauft' || !mrAllows(e.scoring_mode)) continue;
+      options.push({key: 'u:' + e.id, unitId: e.id, scheibeId: e.scheibe_id, mode: e.scoring_mode, disc: discOf(e.scheibe_id),
+        label: `#${e.serial_no}${e.physical_serial_no ? ' (' + e.physical_serial_no + ')' : ''} – ${e.scheibe_name}`});
+    }
+    for (const sc of ((angebot && angebot.scheiben) || [])) {
+      if (!mrAllows(sc.scoring_mode)) continue;
+      options.push({key: 'n:' + sc.id, scheibeId: sc.id, mode: sc.scoring_mode, disc: discOf(sc.id), isNew: true,
+        label: `Neue Scheibe: ${sc.name} (${eur(sc.price)})`});
+    }
+    if (!options.length) {
+      alert(m.neue_scheibe
+        ? 'Für diesen Teilnehmer gibt es keine Scheibe, auf die manuell erfasst werden kann.'
+        : 'Der Teilnehmer hat keine gekaufte, noch nicht beschossene Scheibe, für die die manuelle Erfassung freigegeben ist. Bitte zuerst an der Kasse kaufen.');
+      return;
+    }
+    mr = {tid, options};
+    document.getElementById('mr-name').textContent = `#${t.teilnehmer_nr} ${t.shooter_name}`;
+    const sel = document.getElementById('mr-unit');
+    const bought = options.filter(o => !o.isNew), fresh = options.filter(o => o.isNew);
+    const opt = o => `<option value="${o.key}">${esc(o.label)}</option>`;
+    sel.innerHTML = (bought.length ? `<optgroup label="Gekaufte Scheiben">${bought.map(opt).join('')}</optgroup>` : '')
+      + (fresh.length ? `<optgroup label="Neue Scheibe anlegen">${fresh.map(opt).join('')}</optgroup>` : '');
+    sel.value = unitId ? 'u:' + unitId : options[0].key;
+    document.getElementById('mr-granularity').value = m.granularity || 'total';
+    document.getElementById('mr-serial').value = '';
+    document.getElementById('mr-msg').style.display = 'none';
+    mrUnitChanged();
+    document.getElementById('mr-overlay').style.display = 'flex';
+    const first = document.querySelector('#mr-inputs .mr-ring');
+    if (first) first.focus();
+  } catch (err) { alert('Fehler: ' + err.message); }
+}
+
+function mrClose() {
+  document.getElementById('mr-overlay').style.display = 'none';
+  mr = null;
+}
+
+function mrCurrent() {
+  const key = document.getElementById('mr-unit').value;
+  return mr && mr.options.find(o => o.key === key);
+}
+
+function mrUnitChanged() {
+  const o = mrCurrent();
+  if (!o) return;
+  const needSerial = o.isNew && o.mode === 'papier' && kaPapierConfig.serial_mode !== 'fortlaufend';
+  document.getElementById('mr-serial-wrap').style.display = needSerial ? '' : 'none';
+  const d = o.disc;
+  document.getElementById('mr-unit-hint').textContent = (d
+    ? `${d.match_shot_count} Wertungsschüsse, Serien zu ${d.shots_per_series || 10}, ${d.decimal_scoring ? 'Zehntelwertung' : 'Ringwertung'}`
+    : '') + (o.isNew ? ' · wird beim Speichern gekauft und vom Guthaben abgebucht' : '');
+  mrRenderInputs();
+}
+
+function mrDisc() {
+  const o = mrCurrent();
+  return (o && o.disc) || {match_shot_count: 40, shots_per_series: 10, decimal_scoring: false};
+}
+
+function mrRenderInputs() {
+  const mode = document.getElementById('mr-granularity').value;
+  const d = mrDisc();
+  const dec = d.decimal_scoring;
+  const ringLabel = dec ? 'Ringe (z.B. 9.5)' : 'Ringe';
+  let n = 1;
+  if (mode === 'shot') n = d.match_shot_count;
+  else if (mode === 'series') n = Math.ceil(d.match_shot_count / (d.shots_per_series || 10));
+  let rows = '';
+  for (let i = 1; i <= n; i++) {
+    const label = mode === 'shot' ? `Schuss ${i}` : mode === 'series' ? `Serie ${i}` : 'Gesamtergebnis';
+    rows += `<div style="display:flex;gap:8px;align-items:center">
+      <span style="min-width:100px;font-size:.8rem;color:var(--dim)">${label}</span>
+      <input type="number" step="${dec ? '0.1' : '1'}" min="0" class="mr-ring" placeholder="${ringLabel}" style="flex:1">
+      <input type="number" step="0.1" min="0" class="mr-teiler" placeholder="${mode === 'shot' ? 'Teiler (leer = schlechtester)' : 'Teiler (optional)'}" title="${mode === 'shot' ? 'Ohne Eingabe wird beim Speichern der schlechteste für den Ringwert mögliche Teiler eingetragen' : ''}" style="flex:1">
+    </div>`;
+  }
+  document.getElementById('mr-inputs').innerHTML = rows;
+}
+
+// Enter springt (aus Ringe- oder Teiler-Feld) ins naechste Ringe-Feld -
+// Tab bleibt wie gewohnt (Ringe -> Teiler). Nach dem letzten Feld: Speichern.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  const el = e.target;
+  if (!el.matches || !el.matches('#mr-inputs .mr-ring, #mr-inputs .mr-teiler')) return;
+  e.preventDefault();
+  const rings = [...document.querySelectorAll('#mr-inputs .mr-ring')];
+  const idx = rings.findIndex(r => r.parentElement === el.parentElement);
+  const next = rings[idx + 1];
+  if (next) { next.focus(); next.select(); }
+  else document.getElementById('mr-save').focus();
+});
+
+function mrShots() {
+  const mode = document.getElementById('mr-granularity').value;
+  const d = mrDisc();
+  const rings = [...document.querySelectorAll('#mr-inputs .mr-ring')];
+  const teilers = [...document.querySelectorAll('#mr-inputs .mr-teiler')];
+  const per = mode === 'shot' ? 1 : mode === 'series' ? (d.shots_per_series || 10) : d.match_shot_count;
+  const shots = [];
+  for (let i = 0; i < rings.length; i++) {
+    const v = rings[i].value.trim();
+    if (v === '') continue;
+    const val = parseFloat(v);
+    if (!isFinite(val) || val < 0) throw new Error(`Ungültiger Wert in Zeile ${i + 1}`);
+    if (mode === 'shot' && val > 10.9) throw new Error(`Schuss ${i + 1}: höchstens 10,9`);
+    // wie bei der Wettkampf-Erfassung: ring = ganzzahliger Anteil, bei
+    // Serien/Gesamt in Zehnteldisziplinen nur der Zehntelwert
+    let count = per;
+    if (mode === 'series') count = Math.min(per, d.match_shot_count - i * per);
+    const entry = {count, decimal: val};
+    if (mode === 'shot' || !d.decimal_scoring) entry.ring = Math.floor(val + 1e-9);
+    if (teilers[i].value.trim() !== '') entry.teiler = parseFloat(teilers[i].value);
+    if (mode === 'series') entry.series_no = i + 1;
+    shots.push(entry);
+  }
+  return shots;
+}
+
+async function mrSave() {
+  const o = mrCurrent();
+  if (!o) return;
+  const granularity = document.getElementById('mr-granularity').value;
+  let shots;
+  try { shots = mrShots(); } catch (err) { showMsg('mr-msg', err.message, 'err'); return; }
+  if (!shots.length) { showMsg('mr-msg', 'Bitte mindestens einen Wert eingeben.', 'err'); return; }
+  const expect = granularity === 'shot' ? mrDisc().match_shot_count
+    : granularity === 'series' ? Math.ceil(mrDisc().match_shot_count / (mrDisc().shots_per_series || 10)) : 1;
+  if (shots.length < expect && !confirm(`Es sind erst ${shots.length} von ${expect} Werten eingetragen. Trotzdem speichern?`)) return;
+  const body = {granularity, shots};
+  let url = `/preisschiessen/${currentPS.id}/scheiben-einheiten/${o.unitId}/manual-result`;
+  if (o.isNew) {
+    if (!confirm(`Neue Scheibe anlegen? ${o.label.replace(/^Neue Scheibe: /, '')} wird vom Guthaben abgebucht.`)) return;
+    url = `/preisschiessen/${currentPS.id}/teilnehmer/${mr.tid}/manual-result`;
+    body.scheibe_id = o.scheibeId;
+    body.physical_serial = document.getElementById('mr-serial').value.trim();
+  }
+  const btn = document.getElementById('mr-save');
+  btn.disabled = true;
+  try {
+    await api(url, jsonOpts('POST', body));
+    const tid = mr.tid;
+    mrClose();
+    await tnLoadTeilnehmerList();
+    if (tnSelectedId === tid) { await tnRefreshDetail(); showMsg('tn-d-msg', 'Ergebnis gespeichert.', 'ok'); }
+  } catch (err) {
+    showMsg('mr-msg', 'Fehler: ' + err.message, 'err');
+  } finally { btn.disabled = false; }
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -2703,6 +2939,11 @@ function vwFillForm(p) {
   document.getElementById('vw-pf-active').checked = p.active;
   document.getElementById('vw-pf-aktuell').checked = !!p.aktuell;
   document.getElementById('vw-pf-sets-standpc').checked = !!p.sets_at_standpc;
+  const me = p.manual_entry || {};
+  document.getElementById('vw-pf-man-papier').checked = !!me.papier;
+  document.getElementById('vw-pf-man-elektronik').checked = !!me.elektronik;
+  document.getElementById('vw-pf-man-gran').value = me.granularity || 'total';
+  document.getElementById('vw-pf-man-neu').value = me.neue_scheibe ? '1' : '0';
   vwFillKind(p);
 }
 
@@ -2747,6 +2988,12 @@ async function vwSavePS(e) {
     active: document.getElementById('vw-pf-active').checked,
     aktuell: document.getElementById('vw-pf-aktuell').checked,
     sets_at_standpc: document.getElementById('vw-pf-sets-standpc').checked,
+    manual_entry: {
+      papier: document.getElementById('vw-pf-man-papier').checked,
+      elektronik: document.getElementById('vw-pf-man-elektronik').checked,
+      granularity: document.getElementById('vw-pf-man-gran').value,
+      neue_scheibe: document.getElementById('vw-pf-man-neu').value === '1',
+    },
     // Vereinsabend-Felder werden hier nicht bearbeitet - unveraendert
     // mitschicken, sonst setzt das Speichern sie zurueck (Wochentage leer,
     // Vor-/Nachschiessen aus, beste X Abende weg).
@@ -2761,6 +3008,8 @@ async function vwSavePS(e) {
     const idx = psList.findIndex(p => p.id === currentPS.id);
     if (idx !== -1) psList[idx] = currentPS;
     document.getElementById('ps-select').options[document.getElementById('ps-select').selectedIndex].textContent = currentPS.name;
+    tnRenderList();
+    if (tnSelectedId) tnRefreshDetail();
     showMsg('vw-pf-msg', 'Gespeichert.', 'ok');
   } catch(err) { showMsg('vw-pf-msg', 'Fehler: '+err.message, 'err'); }
 }

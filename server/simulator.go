@@ -1164,6 +1164,51 @@ func (s *Scorer) Score(xMM, yMM float64) ScoreResult {
 	return res
 }
 
+// WorstTeiler liefert den schlechtesten (groessten) Teiler in 1/100 mm, der
+// fuer einen eingegebenen Wert noch moeglich ist - fuer die manuelle Erfassung
+// ohne Teiler. decimal=true: Zehntelwert (z.B. 9.5 -> Rand von 9,5), sonst
+// ganzer Ring (Rand des Rings, bei Randwertung zzgl. halbem Kaliber). Ring 0
+// (bzw. Zehntel unter 1,0): 5 mm ausserhalb des aeussersten Rings.
+func (s *Scorer) WorstTeiler(value float64, decimal bool) float64 {
+	if len(s.rings) == 0 {
+		return 0
+	}
+	outside := func() float64 {
+		return math.Floor((s.rings[len(s.rings)-1].DiameterMM/2+5)*100*10) / 10
+	}
+	if decimal {
+		if value < 1.0 {
+			return outside()
+		}
+		r10 := s.rings[0].DiameterMM / 2.0
+		denom := (r10 + s.target.CaliberMM/2.0) * 100
+		t := math.Floor((11.0-value)*denom*10+1e-6) / 10
+		// Rundung absichern: der Teiler muss wieder genau diesen Wert ergeben
+		for t > 0 && s.decimalValue(t/100) < value-1e-9 {
+			t -= 0.1
+		}
+		return math.Round(t*10) / 10
+	}
+	ring := int(math.Floor(value + 1e-9))
+	if ring <= 0 {
+		return outside()
+	}
+	for _, rd := range s.rings {
+		if rd.Value == ring {
+			r := rd.DiameterMM / 2
+			if s.target.EdgeScoring {
+				r += s.target.CaliberMM / 2
+			}
+			t := math.Floor(r*100*10+1e-6) / 10
+			for t > 0 && s.Score(t/100, 0).Ring < ring {
+				t -= 0.1
+			}
+			return math.Round(t*10) / 10
+		}
+	}
+	return outside()
+}
+
 func (s *Scorer) decimalValue(r float64) float64 {
 	if len(s.rings) == 0 || s.target.CaliberMM <= 0 {
 		return 0

@@ -1013,7 +1013,7 @@ function renderGruppe(data, bestOf, wertungSel) {
     if (!a.shot_count && !b.shot_count) return 0;
     if (!a.shot_count) return 1;   // kein Ergebnis → nach hinten
     if (!b.shot_count) return -1;
-    if (isTeiler)  return a.best_center_distance - b.best_center_distance;   // kleiner = besser
+    if (isTeiler)  return (a.best_center_distance ?? Infinity) - (b.best_center_distance ?? Infinity) || 0;   // kleiner = besser, ohne Teiler nach hinten
     if (isDecimal) {
       const d = b.total_decimal - a.total_decimal;
       return d !== 0 ? d : b.inner_tens - a.inner_tens;
@@ -1025,12 +1025,13 @@ function renderGruppe(data, bestOf, wertungSel) {
   // Wert eines Schützen (für Summe)
   function shooterVal(e) {
     if (!e.shot_count) return null;
-    return isTeiler ? e.best_center_distance : isDecimal ? e.total_decimal : e.total_rings;
+    return isTeiler ? (e.best_center_distance ?? null) : isDecimal ? e.total_decimal : e.total_rings;
   }
 
   // Gruppengesamt aus besten X Schützen
   function groupTotal(sorted, wertungCount) {
-    const counted = sorted.filter(e => e.shot_count > 0).slice(0, wertungCount);
+    // ohne Teiler (manuelles Serien-/Gesamtergebnis) zaehlt in der Teiler-Wertung wie ohne Ergebnis
+    const counted = sorted.filter(e => e.shot_count > 0 && (!isTeiler || e.best_center_distance != null)).slice(0, wertungCount);
     if (!counted.length) return null;
     const sum = counted.reduce((s, e) => s + shooterVal(e), 0);
     return isDecimal ? parseFloat(sum.toFixed(1)) : isTeiler ? parseFloat(sum.toFixed(1)) : Math.round(sum);
@@ -1039,7 +1040,7 @@ function renderGruppe(data, bestOf, wertungSel) {
   // Formatierung
   function fmtVal(e) {
     if (!e.shot_count) return '<span class="no-result">—</span>';
-    if (isTeiler)  return `<span class="rings-val">${e.best_center_distance.toFixed(1)}</span>`;
+    if (isTeiler)  return e.best_center_distance == null ? '<span class="no-result" title="kein Teiler erfasst">—</span>' : `<span class="rings-val">${e.best_center_distance.toFixed(1)}</span>`;
     if (isDecimal) return `<span class="rings-val">${e.total_decimal.toFixed(1)}</span>`;
     return `<span class="rings-val">${e.total_rings}</span>`;
   }

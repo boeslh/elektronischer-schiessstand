@@ -31,10 +31,12 @@ type pdfShot struct {
 	ShotNo         int
 	Status         string // valid | annulled | cross_shot_in
 	XMM, YMM       float64
+	HasPos         bool // false: manuell/Wertmaschine ohne Lage - nicht einzeichnen
 	Ring           int
 	Decimal        float64
 	InnerTen       bool
 	CenterDistance float64 // "Teiler": Abstand zur Mitte, in 1/100mm (roher DB-Wert)
+	HasTeiler      bool    // false: kein Teiler erfasst (z.B. Serien-/Gesamtwert)
 }
 
 // displayStatuses: siehe DISPLAY_STATUSES in web/ergebnisse.html - technisch
@@ -58,9 +60,25 @@ func (s *Store) getSessionMatchShots(ctx context.Context, sessionID string) ([]p
 	var out []pdfShot
 	for rows.Next() {
 		var sh pdfShot
-		if err := rows.Scan(&sh.ShotNo, &sh.Status, &sh.XMM, &sh.YMM,
-			&sh.Ring, &sh.Decimal, &sh.InnerTen, &sh.CenterDistance); err != nil {
+		// Lage, Ring, Zehntel und Teiler koennen bei manuell/per Wertmaschine
+		// erfassten Ergebnissen fehlen (NULL)
+		var x, y, dec, cd *float64
+		var ring *int
+		if err := rows.Scan(&sh.ShotNo, &sh.Status, &x, &y,
+			&ring, &dec, &sh.InnerTen, &cd); err != nil {
 			return nil, err
+		}
+		if x != nil && y != nil {
+			sh.XMM, sh.YMM, sh.HasPos = *x, *y, true
+		}
+		if ring != nil {
+			sh.Ring = *ring
+		}
+		if dec != nil {
+			sh.Decimal = *dec
+		}
+		if cd != nil {
+			sh.CenterDistance, sh.HasTeiler = *cd, true
 		}
 		if pdfDisplayStatuses[sh.Status] {
 			out = append(out, sh)
@@ -146,7 +164,7 @@ func fmtWertung(decimalScoring bool, rings int, decimal float64) string {
 func bestTeilerLine(shots []pdfShot, n int) string {
 	var valid []pdfShot
 	for _, s := range shots {
-		if s.Status == "valid" {
+		if s.Status == "valid" && s.HasTeiler {
 			valid = append(valid, s)
 		}
 	}
@@ -177,8 +195,20 @@ func computeAutoViewR(shots []pdfShot, outerR float64) float64 {
 	}
 	maxR := 0.0
 	for _, s := range shots {
+		if !s.HasPos {
+			continue
+		}
 		if d := math.Hypot(s.XMM, s.YMM); d > maxR {
 			maxR = d
+		}
+	}
+	if maxR == 0 {
+		hasPos := false
+		for _, s := range shots {
+			hasPos = hasPos || s.HasPos
+		}
+		if !hasPos {
+			return outerR // keine Lage bekannt (manuelle Erfassung): ganze Scheibe
 		}
 	}
 	for _, f := range autoZoomFractions {
@@ -304,6 +334,9 @@ func drawTargetGraphic(pdf *fpdf.Fpdf, geo TargetGeometry, caliberMM float64, cx
 	dotR := math.Max(caliberMM/2*scale, 1.4)
 	borderW := math.Max(dotR*0.12, 0.08)
 	for _, s := range shots {
+		if !s.HasPos {
+			continue
+		}
 		x, y := circleXY(s.XMM, s.YMM)
 		fr, fg, fb := shotFillColor(s)
 		pdf.SetFillColor(fr, fg, fb)

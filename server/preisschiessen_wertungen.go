@@ -718,6 +718,10 @@ func loadWertungRows(ctx context.Context, pool *pgxpool.Pool, w PSWertung) ([]we
 		  AND (array_length($3::uuid[],1) IS NULL OR pt.class_id = ANY($3::uuid[]))
 		  AND vsr.shot_count >= d.match_shot_count
 		  AND NOT psc.auswertung_unsichtbar
+		  -- manuell erfasste Serien/Gesamtwerte ohne Teiler (bzw. ohne Ring)
+		  -- liefern hier NULL: zaehlen wie ein fehlender Wert (Auffuellen
+		  -- mit dem schlechtesten Wert), statt die Berechnung abzubrechen
+		  AND sv.wert IS NOT NULL
 		  AND $4::int >= 0`, join)
 
 	rows, err := pool.Query(ctx, sql, w.ID, w.PreisschiessenID, w.KlassenIDs, serienAnzahl)

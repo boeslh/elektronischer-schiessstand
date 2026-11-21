@@ -592,9 +592,9 @@ async function loadShots() {
     const kindLabel = STATUS_DE[s.kind] || s.kind;
     tr.innerHTML = `<td>${s.shot_no}</td>
       <td>${s.kind === 'sighting' ? `<span class="state sighting" style="font-size:10px">${kindLabel}</span>` : kindLabel}</td>
-      <td>${s.ring}</td>
-      <td>${s.decimal.toFixed(1)}${s.inner_ten ? ' ★' : ''}</td>
-      <td>${s.x_mm.toFixed(1)} / ${s.y_mm.toFixed(1)}</td>
+      <td>${s.ring ?? '–'}</td>
+      <td>${s.decimal != null ? s.decimal.toFixed(1) : '–'}${s.inner_ten ? ' ★' : ''}</td>
+      <td>${s.x_mm != null && s.y_mm != null ? `${s.x_mm.toFixed(1)} / ${s.y_mm.toFixed(1)}` : '–'}</td>
       <td>${s.status}</td>
       <td>${s.status==='valid' && window.SCHIESSSTAND_ROLE?.can_correct_results
         ? `<button class="err" style="padding:2px 8px;font-size:11px"

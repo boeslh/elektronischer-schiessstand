@@ -64,6 +64,8 @@ type stripShot struct {
 	// TargetChange: vor diesem Schuss gab es einen Leervorschub
 	// (Scheibenwechsel bzw. Probe -> Wertung, bereits in Feed enthalten)
 	TargetChange bool `json:"target_change,omitempty"`
+	// gespeicherter (ggf. korrigierter) Zehntelwert
+	Decimal *float64 `json:"decimal,omitempty"`
 }
 
 type stripAnchor struct {
@@ -102,6 +104,8 @@ type stripShotResult struct {
 	DY         *float64 `json:"dy_mm,omitempty"`
 	D          *float64 `json:"d_mm,omitempty"`
 	FeedStep   *float64 `json:"feed_step_mm,omitempty"` // gemessener Vorschub seit dem vorigen zugeordneten Schuss
+	// Zehntelwert, der sich aus der Lage laut Band ergaebe (strip_check.go)
+	BandDecimal *float64 `json:"band_decimal,omitempty"`
 }
 
 type stripStats struct {

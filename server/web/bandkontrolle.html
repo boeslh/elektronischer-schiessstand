@@ -17,7 +17,7 @@
   header a:hover{color:var(--text)}
   header h1{font-size:17px;font-weight:600}
   header .sub{font-size:13px;color:var(--dim)}
-  main{padding:16px 20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,560px);gap:16px;align-items:start}
+  main{padding:16px 20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,640px);gap:16px;align-items:start}
   @media (max-width:1100px){main{grid-template-columns:1fr}}
   section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
   section h2{font-size:13px;text-transform:uppercase;letter-spacing:.5px;color:var(--dim);margin-bottom:10px}
@@ -39,8 +39,8 @@
   #summary .msg{font-weight:600;margin-bottom:4px}
   #summary .ok{color:var(--green)} #summary .bad{color:var(--warn)}
   table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
-  th{color:var(--dim);font-weight:500;text-align:right;padding:4px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}
-  td{text-align:right;padding:3px 6px;border-bottom:1px solid var(--line)}
+  th{color:var(--dim);font-weight:500;text-align:right;padding:4px 5px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}
+  td{text-align:right;padding:3px 5px;border-bottom:1px solid var(--line)}
   th:first-child,td:first-child{text-align:left}
   tr.nohole td{color:var(--dim)}
   tr.click{cursor:pointer} tr.click:hover td{background:#202038}
@@ -137,6 +137,10 @@ async function api(path, opts) {
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const fmt = (v, d = 2) => v == null || !isFinite(v) ? '–' : v.toFixed(d).replace('.', ',');
 const fmtS = (v, d = 2) => v == null || !isFinite(v) ? '–' : (v > 0 ? '+' : '') + fmt(v, d);
+// laut Band ergäbe sich ein anderer ganzer Ring (Zehntel-Unterschiede liegen
+// im Rahmen der Foto-Genauigkeit und werden nicht markiert)
+const ringDiff = (shot, s) => shot.decimal != null && s.band_decimal != null
+  && Math.floor(shot.decimal + 1e-6) !== Math.floor(s.band_decimal + 1e-6);
 const tcCount = () => (B.info?.shots || []).filter(s => s.target_change).length;
 function setStatus(t, warn) { const e = $('status'); e.textContent = t; e.style.color = warn ? 'var(--warn)' : ''; }
 
@@ -637,7 +641,7 @@ function renderResult() {
   $('summary').innerHTML = lines.join('<br>') + '<br><br>' + lines2.join('<br>');
 
   const multi = B.photos.length > 1;
-  let h = `<table><thead><tr><th>Schuss</th>${multi ? '<th>Foto</th>' : ''}<th>Ergebnis x</th><th>y</th><th>Band x</th><th>y</th><th>Δx</th><th>Δy</th><th>Abst.</th><th>Vorschub</th></tr></thead><tbody>`;
+  let h = `<table><thead><tr><th>Schuss</th>${multi ? '<th>Foto</th>' : ''}<th>Ergebnis x</th><th>y</th><th>Band x</th><th>y</th><th>Δx</th><th>Δy</th><th>Abst.</th><th title="Zehntelwert laut gespeichertem Ergebnis">Ring</th><th title="Zehntelwert, der sich aus der Lage laut Band ergäbe (gemeinsamer Versatz herausgerechnet)">Ring Band</th><th>Vorschub</th></tr></thead><tbody>`;
   const rmsAll = m.length ? Math.sqrt(m.reduce((a, e) => a + e.s.d_mm ** 2, 0) / m.length) : 0;
   const posOK = s => s.status === 'valid' || s.status === 'annulled' || s.status === 'cross_shot_in';
   B.info.shots.forEach(shot => {
@@ -654,6 +658,8 @@ function renderResult() {
         <td>${has ? fmt(s.band_x_mm) : '–'}</td><td>${has ? fmt(s.band_y_mm) : '–'}</td>
         <td>${has ? fmtS(s.dx_mm) : '–'}</td><td>${has ? fmtS(s.dy_mm) : '–'}</td>
         <td class="${warnD ? 'warn' : ''}">${has ? fmt(s.d_mm) : '–'}</td>
+        <td>${posOK(shot) && shot.decimal != null ? fmt(shot.decimal, 1) : '–'}</td>
+        <td class="${has && ringDiff(shot, s) ? 'warn' : ''}">${has && s.band_decimal != null ? fmt(s.band_decimal, 1) : '–'}</td>
         <td class="${feedWarn ? 'warn' : ''}">${has ? fmt(s.feed_step_mm) : '–'}${has && s.extra_feeds ? ` <span title="zusätzliche Vorschübe">(${fmtS(s.extra_feeds, 0)})</span>` : ''}</td></tr>`;
     };
     if (hits.length) { hits.forEach(e => row(e, '')); return; }

@@ -433,8 +433,10 @@ func (s *Store) CorrectShotValue(ctx context.Context, sessionID string, shotNo i
 	xmm, ymm float64, actor string) (map[string]any, error) {
 
 	var kind string
-	var oldX, oldY, oldDecimal float64
-	var oldRing int
+	// Original kann ohne Lage/Ring sein (manuell bzw. per Wertmaschine
+	// erfasst, Teilnahme-Scheibe) - daher NULL-faehig
+	var oldX, oldY, oldDecimal *float64
+	var oldRing *int
 	var prevCX, prevCY, prevCDecimal *float64
 	var prevCRing *int
 	if err := s.pool.QueryRow(ctx,
@@ -448,7 +450,7 @@ func (s *Store) CorrectShotValue(ctx context.Context, sessionID string, shotNo i
 	// Vorheriger EFFEKTIVER Wert fuers Audit-Log (bereits korrigiert, falls vorhanden).
 	effX, effY, effDecimal, effRing := oldX, oldY, oldDecimal, oldRing
 	if prevCRing != nil {
-		effX, effY, effDecimal, effRing = *prevCX, *prevCY, *prevCDecimal, *prevCRing
+		effX, effY, effDecimal, effRing = prevCX, prevCY, prevCDecimal, prevCRing
 	}
 
 	targetID, sightingTargetID, _, _, err := s.SessionTargets(ctx, sessionID)

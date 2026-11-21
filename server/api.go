@@ -243,6 +243,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/preisschiessen/{id}/clone", a.h(a.clonePreisschiessen))
 	mux.HandleFunc("GET /api/preisschiessen/{id}/scheiben-einheiten/by-physical-serial", a.h(a.scheibeEinheitByPhysicalSerial))
 	mux.HandleFunc("POST /api/preisschiessen/{id}/scheiben-einheiten/{unit}/manual-result", a.h(a.manualResultScheibeEinheit))
+	mux.HandleFunc("POST /api/preisschiessen/{id}/teilnehmer/{tid}/manual-result", a.h(a.manualResultNeueScheibe))
 	mux.HandleFunc("GET /api/preisschiessen/{id}/scheiben", a.h(a.listScheiben))
 	mux.HandleFunc("POST /api/preisschiessen/{id}/scheiben", a.h(a.createScheibe))
 	mux.HandleFunc("PUT /api/preisschiessen/{id}/scheiben/{sid}", a.h(a.updateScheibe))

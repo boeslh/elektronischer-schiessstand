@@ -204,8 +204,12 @@ Hand zugeordnete Löcher sind violett, Löcher ohne Schuss rot mit „?“.
 
 Ergebnis ist eine Tabelle je Schuss mit der Lage laut Ergebnis und laut Band
 (in Scheibenkoordinaten, Vorschub herausgerechnet), den Abweichungen Δx/Δy und
-dem gemessenen Vorschub seit dem vorigen Schuss. Dazu kommt eine
-Zusammenfassung:
+dem gemessenen Vorschub seit dem vorigen Schuss. Die Spalten **Ring** und
+**Ring Band** stellen den gespeicherten Zehntelwert dem Wert gegenüber, der
+sich aus der Lage laut Band ergäbe (gleiche Wertung wie bei einer
+Schusskorrektur, gemeinsamer Versatz herausgerechnet). Ergäbe sich ein anderer
+ganzer Ring, ist der Wert markiert; Unterschiede um ein, zwei Zehntel liegen im
+Rahmen der Foto-Genauigkeit. Dazu kommt eine Zusammenfassung:
 
 - **Abweichung Ergebnis ↔ Band** (RMS und größte).
 - **Gemeinsamer seitlicher Versatz** aller Schüsse gegenüber der

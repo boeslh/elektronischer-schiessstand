@@ -55,6 +55,25 @@ aus gelangt man direkt in die Kasse oder zur Standzuweisung.
 
 ![Teilnehmer](bilder/ps-teilnehmer.png)
 
+### Ergebnisse manuell erfassen
+
+Ist die manuelle Erfassung in der [Verwaltung](#verwaltung) freigegeben,
+gibt es in der Teilnehmer-Liste neben **Kasse** und **Stand** den Button
+**Ergebnis**. In den Teilnehmer-Details steht außerdem bei jeder Scheibe im
+Status „Gekauft“ ein ✎. Im Dialog wählt man die Scheibe und die Art der
+Erfassung (Einzelschüsse, Serien oder Gesamtergebnis, vorbelegt aus der
+Verwaltung) und trägt Ringe und optional den Teiler ein. Mit Enter geht es
+ins nächste Ringe-Feld, mit Tab ins Teiler-Feld. Bleibt bei Einzelschüssen der Teiler
+leer, wird beim Speichern der schlechteste für den Ringwert mögliche Teiler
+der Scheibe eingetragen (z. B. LG Ring 9 → 500, LG 9,5 → 375, LP Ring 9 →
+1600); bei 0 Ringen ein Teiler 5 mm außerhalb der Scheibe. Das gilt auch für
+die manuelle Erfassung beim Wettkampf.
+
+Erfasst werden kann nur auf Scheiben, die noch nicht beschossen sind. Ist
+es erlaubt, kann im Dialog auch eine **neue Scheibe** gewählt werden. Sie wird
+beim Speichern wie an der Kasse gekauft und vom Guthaben abgebucht; das
+erlaubte Minus gilt, bei Papierscheiben wird die Seriennummer abgefragt.
+
 ## Stand
 
 Belegung der Stände für das Preisschießen: Teilnehmer einem Stand zuweisen,
@@ -109,7 +128,7 @@ Für jede Auswertungsliste werden die Preise je Platz hinterlegt.
 
 | Unterreiter | Inhalt |
 |---|---|
-| **Grunddaten** | Name, Zeitraum, Typ, erlaubtes Minus-Guthaben, aktiv/aktuell, Sets am Stand buchbar, Art (Preisschießen oder Vereinsabend-Saison, nachträglich änderbar) |
+| **Grunddaten** | Name, Zeitraum, Typ, erlaubtes Minus-Guthaben, aktiv/aktuell, Sets am Stand buchbar, manuelle Ergebniserfassung (für Papier- und/oder elektronische Scheiben, vorgeschlagene Erfassungsart, nur gekaufte oder auch neue Scheiben), Art (Preisschießen oder Vereinsabend-Saison, nachträglich änderbar) |
 | **Scheiben** | buchbare Scheiben mit Disziplin, Preis, Zielscheibenfarbe, Höchstanzahl je Teilnehmer und Tag, Einschränkung auf Klassen und Vereine |
 | **Sets** | Pakete aus mehreren Scheiben zu einem Gesamtpreis |
 | **Vereine** | teilnehmende Vereine |

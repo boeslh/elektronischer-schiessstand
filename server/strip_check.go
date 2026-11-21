@@ -107,7 +107,8 @@ func (a *APIServer) loadStripInfo(r *http.Request, sessionID string) (*stripInfo
 	rows, err := a.store.pool.Query(ctx, `
 		SELECT shot_no, kind::text, status::text, entry_source,
 		       COALESCE(corrected_x_mm, x_mm)::float8, COALESCE(corrected_y_mm, y_mm)::float8,
-		       corrected_ring IS NOT NULL, piezo_ok, clean, paper_feeds_before
+		       corrected_ring IS NOT NULL, piezo_ok, clean, paper_feeds_before,
+		       COALESCE(corrected_decimal_value, decimal_value)::float8
 		FROM shots WHERE session_id=$1::uuid ORDER BY shot_no`, sessionID)
 	if err != nil {
 		return nil, err
@@ -120,7 +121,7 @@ func (a *APIServer) loadStripInfo(r *http.Request, sessionID string) (*stripInfo
 		var x, y *float64
 		var piezo, clean *bool
 		var extra int
-		if err := rows.Scan(&s.ShotNo, &s.Kind, &s.Status, &src, &x, &y, &s.Corrected, &piezo, &clean, &extra); err != nil {
+		if err := rows.Scan(&s.ShotNo, &s.Kind, &s.Status, &src, &x, &y, &s.Corrected, &piezo, &clean, &extra, &s.Decimal); err != nil {
 			return nil, err
 		}
 		// Leervorschub beim Scheibenwechsel bzw. Probe -> Wertung
@@ -206,7 +207,47 @@ func (a *APIServer) postStripMatch(w http.ResponseWriter, r *http.Request) (any,
 	if err != nil {
 		return nil, errBadRequest(err.Error())
 	}
+	a.stripBandDecimals(r, info.SessionID, res)
 	return res, nil
+}
+
+// stripBandDecimals: Zehntelwert, der sich aus der Lage laut Band ergaebe -
+// mit derselben Wertung wie eine Schusskorrektur (Probe ggf. eigene Scheibe).
+// Die Lage laut Band enthaelt den gemeinsamen Versatz nicht (siehe
+// Zuordnung), der Wert zeigt also, was die Abweichung des einzelnen Schusses
+// ausmacht.
+func (a *APIServer) stripBandDecimals(r *http.Request, sessionID string, res *stripMatchResult) {
+	ctx := r.Context()
+	targetID, sightingID, _, _, err := a.store.SessionTargets(ctx, sessionID)
+	if err != nil {
+		return
+	}
+	scorers := map[string]*Scorer{}
+	scorerFor := func(id string) *Scorer {
+		if sc, ok := scorers[id]; ok {
+			return sc
+		}
+		var sc *Scorer
+		if t, err := a.store.LoadTargetDef(ctx, id); err == nil && t != nil {
+			sc = NewScorer(t)
+		}
+		scorers[id] = sc
+		return sc
+	}
+	for i := range res.Shots {
+		s := &res.Shots[i]
+		if s.BandX == nil || s.BandY == nil {
+			continue
+		}
+		id := targetID
+		if s.Kind == "sighting" && sightingID != "" {
+			id = sightingID
+		}
+		if sc := scorerFor(id); sc != nil {
+			d := sc.Score(*s.BandX, *s.BandY).Decimal
+			s.BandDecimal = &d
+		}
+	}
 }
 
 // ── Fotos (mehrere je Scheibe) ──────────────────────────────────────────────

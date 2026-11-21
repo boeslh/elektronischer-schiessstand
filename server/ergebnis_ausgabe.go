@@ -599,7 +599,9 @@ func (a *APIServer) buildResultQR(ctx context.Context, ls *laneAusgabeSession) (
 			if s.InnerTen {
 				inner++
 			}
-			best = math.Min(best, s.CenterDistance)
+			if s.HasTeiler {
+				best = math.Min(best, s.CenterDistance)
+			}
 		}
 		parts[i] = fmt.Sprintf("%d,%d,%d", int(math.Round(s.XMM*10)), int(math.Round(s.YMM*10)), val)
 		if ring != val/10 {

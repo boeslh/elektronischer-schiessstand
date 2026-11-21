@@ -133,24 +133,6 @@ func (a *APIServer) manualResultStarter(w http.ResponseWriter, r *http.Request) 
 	return map[string]string{"session_id": sessionID}, nil
 }
 
-// POST /api/preisschiessen/{id}/scheiben-einheiten/{unit}/manual-result
-func (a *APIServer) manualResultScheibeEinheit(w http.ResponseWriter, r *http.Request) (any, error) {
-	unitID := r.PathValue("unit")
-	body, err := decodeBody[manualResultBody](r)
-	if err != nil {
-		return nil, errBadRequest("ungueltiger Body: " + err.Error())
-	}
-	if err := body.validate(); err != nil {
-		return nil, err
-	}
-	sessionID, err := a.store.RecordPreisschiessenResult(r.Context(), unitID, body.Granularity,
-		body.Shots, "manual", "office", body.ConfirmOverwrite)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]string{"session_id": sessionID}, nil
-}
-
 // GET /api/preisschiessen/{id}/scheiben-einheiten/by-physical-serial?serial=...
 // Live-Dublettencheck beim Scheibenverkauf (server/web/preisschiessen.html) -
 // die eigentliche, verbindliche Pruefung ist der Unique Index aus

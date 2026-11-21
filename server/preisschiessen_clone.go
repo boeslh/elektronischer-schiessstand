@@ -68,9 +68,11 @@ func (s *Store) ClonePreisschiessen(ctx context.Context, sourceID, newName strin
 	var newPSID string
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO preisschiessen (name, starts_on, ends_on, shooting_type,
-		                             max_negative_guthaben, active, sets_at_standpc)
+		                             max_negative_guthaben, active, sets_at_standpc,
+		                             manual_papier, manual_elektronik, manual_granularity, manual_neue_scheibe)
 		SELECT $2, starts_on, ends_on, shooting_type,
-		       max_negative_guthaben, active, sets_at_standpc
+		       max_negative_guthaben, active, sets_at_standpc,
+		       manual_papier, manual_elektronik, manual_granularity, manual_neue_scheibe
 		FROM preisschiessen WHERE id=$1
 		RETURNING id`, sourceID, newName,
 	).Scan(&newPSID); err != nil {
