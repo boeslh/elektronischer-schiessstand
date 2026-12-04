@@ -1,7 +1,29 @@
 /*
  * ============================================================================
  *  Elektronischer Schießstand – ESP32 Firmware
- *  Rev 4.23.0 – Serial-to-Ethernet-Adapter als zweiter Ausgabeweg:
+ *  Rev 4.24.0 – Firmware-Update ueber die Befehlsverbindung (OTA), auf TCP,
+ *              Adapter-UART und USB gleich:
+ *              - OTA BEGIN <groesse> <sha256> / OTA DATA <offset> <base64>
+ *                (max. 768 Byte je Block, Quittung nur an den Absender) /
+ *                OTA END / OTA CONFIRM / OTA ABORT / OTA STATUS. Host-Werkzeug:
+ *                tools/ota_update.py.
+ *              - Das Image geht in die freie App-Partition (Standard-
+ *                Partitionierung, 2 x 1,25 MB); umgeschaltet wird erst nach
+ *                Pruefung von Groesse, SHA-256 und Kennung (FW_ID_MARKER,
+ *                "~FWID:schiessstand:<version>;" - Images ohne Kennung, also
+ *                auch Firmware vor 4.24.0, werden abgelehnt).
+ *              - Ruecksprung: ohne OTA CONFIRM binnen 3 min nach dem
+ *                Neustart oder nach 3 Neustarts ohne CONFIRM startet wieder
+ *                die vorherige Firmware (NVS ota_pnd/ota_prev/ota_boots/
+ *                ota_res).
+ *              - Nur ueber USB oder signiert (Adapter mit LINKAUTH=0 und TCP
+ *                ohne PSK: nur OTA STATUS). Nicht waehrend CAL START,
+ *                TESTMODE/LEVELMODE oder Papiervorschub; waehrend der
+ *                Uebertragung werden Schuesse verworfen.
+ *              - Befehlszeilen bis 1100 Zeichen, RX-Puffer USB/Adapter 2048.
+ * ============================================================================
+ *
+ *  Rev 4.23.0 –Serial-to-Ethernet-Adapter als zweiter Ausgabeweg:
  *              - Adapter-UART = UART2 auf LINK_TX_PIN 33 / LINK_RX_PIN 32
  *                (board_layout.h), getrennt von der USB-Konsole (GPIO1/3).
  *                Dort NUR JSON-Telegramme, signiert wie TCP; Befehle werden
@@ -1198,6 +1220,10 @@
 #include "esp_mac.h"               // esp_read_mac() - Basis-MAC als Geraete-ID,
                                     // unabhaengig vom WLAN-Zustand (siehe deviceMac)
 #include <mbedtls/md.h>            // HMAC-SHA256 fuer die TCP-Authentifizierung
+#include <mbedtls/sha256.h>        // OTA: Pruefsumme des Images (Rev 4.24.0)
+#include <mbedtls/base64.h>        // OTA: Datenbloecke (OTA DATA)
+#include <Update.h>                // OTA: Schreiben in die freie App-Partition
+#include "esp_ota_ops.h"           // OTA: Partitionen, Ruecksprung
                                     // (siehe AUTH_PSK_DEFAULT_HEX/computeAuthTag) -
                                     // im ESP32-Arduino-Core bereits enthalten,
                                     // Hardware-SHA-Beschleunigung -> vernachlaessigbare
@@ -1214,7 +1240,7 @@
 // Konstanten & Werks-Defaults (greifen nur bei leerem NVS)
 // ---------------------------------------------------------------------------
 
-#define FW_VERSION   "4.23.0"
+#define FW_VERSION   "4.24.0"
 #define SERIAL_BAUD  115200
 #define NVS_NS       "schiessstd"     // NVS-Namespace
 
@@ -1248,7 +1274,7 @@
 // Adapter-UART (UART2 auf LINK_TX_PIN/LINK_RX_PIN, board_layout.h)
 #define LINK_BAUD_DEFAULT  115200UL
 #define LINK_TX_BUF        8192     // Sendepuffer: shot + raw passen ohne Warten
-#define LINK_RX_BUF        1024
+#define LINK_RX_BUF        2048     // Rev 4.24.0: Platz fuer eine OTA-DATA-Zeile
 // Lebenszeichen auf dem Adapter-UART ("alive", vom Host mit ALIVE zu
 // quittieren) und Lichtsteuerung bei TRANSPORTMODE=SERIAL
 #define LINK_ALIVE_PERIOD_MS  30000UL
@@ -2581,6 +2607,14 @@ static HardwareSerial linkSerial(2);
 // SET aendert nur den gespeicherten Wert, wirksam nach REBOOT)
 static uint8_t  transportActive = TRANSPORT_WLAN;
 static bool     cmdFromLink     = false;  // handleCommand() bearbeitet gerade einen Befehl vom Adapter
+// Herkunft des gerade bearbeiteten Befehls (Rev 4.24.0, gesetzt in
+// handleCommand()) und Antwort nur auf diesen Kanal (emitOnlySrc >= 0, fuer
+// die vielen OTA-DATA-Quittungen, siehe emitLine())
+#define CMD_SRC_USB   0
+#define CMD_SRC_TCP   1
+#define CMD_SRC_LINK  2
+static uint8_t  cmdSrc          = CMD_SRC_USB;
+static int8_t   emitOnlySrc     = -1;
 static uint32_t linkAliveSeq    = 0;      // Nummer des letzten "alive"
 static bool     linkAlivePending = false; // letztes "alive" noch nicht quittiert
 static uint8_t  linkAliveMisses = 0;      // unquittierte "alive" in Folge
@@ -2643,6 +2677,27 @@ static void emitLine(const char *line)
                           (int)(len - 1), line, pendingCorrId);
         line = corrBuf;
         len  = (size_t)n;
+    }
+
+    // Antwort nur auf einen Kanal (Rev 4.24.0, OTA-Quittungen): kein
+    // Offline-Puffer, keine Ausgabe auf den anderen Kanaelen
+    if (emitOnlySrc >= 0) {
+        if (emitOnlySrc == CMD_SRC_USB) {
+            Serial.write((const uint8_t *)line, len);
+            Serial.print("\r\n");
+        } else if (emitOnlySrc == CMD_SRC_LINK) {
+            linkWriteLine(line, len, nullptr);
+        } else if (tcp.connected()) {
+            if (authPskLen > 0) {
+                char tag[AUTH_TAG_HEX_LEN + 1];
+                computeAuthTag((const uint8_t *)line, len, tag);
+                tcp.write((const uint8_t *)tag, AUTH_TAG_HEX_LEN);
+                tcp.write((const uint8_t *)" ", 1);
+            }
+            tcp.write((const uint8_t *)line, len);
+            tcp.print('\n');
+        }
+        return;
     }
 
     Serial.write((const uint8_t *)line, len);
@@ -5297,6 +5352,21 @@ static void sendHelp()
         "#                            kein NET CONFIRM gesendet, stellt der ESP32 die",
         "#                            zuletzt bestaetigte Konfiguration automatisch wieder",
         "#                            her und startet neu)",
+        "# OTA-Befehle (Firmware-Update ueber die Befehlsverbindung, tools/ota_update.py):",
+        "#   OTA STATUS               Zustand, laufende Firmware/Partition, max. Groesse,",
+        "#                            Ergebnis des letzten Updates",
+        "#   OTA BEGIN <groesse> <sha256>  startet ein Update (nicht waehrend CAL, Test-",
+        "#                            modus oder Papiervorschub)",
+        "#   OTA DATA <offset> <base64>  ein Block (max. 768 Byte), Quittung",
+        "#                            {\"type\":\"ota\",\"ack\":<offset>} nur an den Absender",
+        "#   OTA END                  prueft Groesse/SHA-256/Kennung, schaltet um und",
+        "#                            startet neu",
+        "#   OTA CONFIRM              bestaetigt die neue Firmware - ohne CONFIRM binnen",
+        "#                            3 min (oder nach 3 Neustarts) Ruecksprung auf die",
+        "#                            vorherige Firmware",
+        "#   OTA ABORT                bricht ein laufendes Update ab",
+        "#                            Ausser STATUS nur ueber USB oder signiert (nicht",
+        "#                            bei LINKAUTH=0 ueber den Adapter)",
         "# Korrelations-ID: jeder Befehl kann mit \" #<id>\" enden (z.B. SET LANE=2 #7)",
         "# - die Antwort(en) auf GENAU diesen Befehl tragen dann zusaetzlich \"corr\":<id>",
         "#",
@@ -6268,6 +6338,405 @@ static void handleTestShoot(float zMm)
           zMm, xUm, yUm);
 }
 
+// ---------------------------------------------------------------------------
+// Firmware-Update ueber die Befehlsverbindung (OTA, Rev 4.24.0)
+// ---------------------------------------------------------------------------
+// Ablauf (Host -> ESP32, auf TCP, Adapter-UART oder USB):
+//   OTA BEGIN <groesse> <sha256-hex>   -> {"type":"ok","cmd":"ota_begin",...}
+//   OTA DATA <offset> <base64>         -> {"type":"ota","ack":<neuer offset>}
+//   ...                                   (nur an den sendenden Kanal)
+//   OTA END                            -> {"type":"ok","cmd":"ota_end",...},
+//                                         danach Neustart in die neue Firmware
+//   OTA CONFIRM                        binnen OTA_CONFIRM_TIMEOUT_MS nach dem
+//                                         Neustart, sonst Ruecksprung
+// Das Image wird in die freie App-Partition geschrieben; erst nach
+// erfolgreicher Pruefung (Groesse, SHA-256, Kennung) wird umgeschaltet. Ein
+// Abbruch laesst die laufende Firmware unberuehrt.
+//
+// Kennung: jedes Image dieser Firmware enthaelt FW_ID_MARKER. OTA END
+// lehnt Images ohne diese Kennung ab (z.B. versehentlich bootloader.bin oder
+// ein anderes Projekt) und meldet die Version aus der Kennung. Das erste
+// Zeichen von OTA_ID_PREFIX kommt im Rest des Praefix nicht vor - die
+// Suche ueber Blockgrenzen (otaScanMarker()) kommt so ohne Ruecksetztabelle
+// aus.
+#define OTA_ID_PREFIX            "~FWID:schiessstand:"
+static const char FW_ID_MARKER[] = OTA_ID_PREFIX FW_VERSION ";";
+
+#define OTA_CHUNK_MAX            768        // Bytes je OTA DATA (= 1024 Zeichen Base64)
+#define OTA_IDLE_TIMEOUT_MS      30000UL    // Abbruch ohne OTA DATA
+#define OTA_CONFIRM_TIMEOUT_MS   180000UL   // 3 min fuer OTA CONFIRM nach Neustart
+#define OTA_MAX_BOOTS            3          // Neustarts ohne CONFIRM -> Ruecksprung
+
+// Ergebnis des letzten Updates (NVS "ota_res", OTA STATUS "last")
+#define OTA_RES_NONE             0
+#define OTA_RES_CONFIRMED        1
+#define OTA_RES_RB_TIMEOUT       2   // kein OTA CONFIRM binnen 3 min
+#define OTA_RES_RB_BOOTS         3   // neue Firmware startet wiederholt neu
+#define OTA_RES_RB_BOOTLOADER    4   // Bootloader hat die alte Firmware gestartet
+
+static bool     otaActive          = false;  // Image wird gerade empfangen
+static uint8_t  otaSrc             = CMD_SRC_USB;
+static uint32_t otaSize            = 0;
+static uint32_t otaWritten         = 0;
+static uint32_t otaLastMs          = 0;
+static uint8_t  otaShaWant[32];
+static mbedtls_sha256_context otaSha;
+static uint8_t  otaMarkPos         = 0;      // Fortschritt in OTA_ID_PREFIX
+static char     otaImgVer[16]      = "";     // Version aus der Kennung des Images
+static uint8_t  otaVerLen          = 0;
+static bool     otaVerCapture      = false;
+
+static bool     otaConfirmArmed    = false;  // neue Firmware wartet auf OTA CONFIRM
+static uint32_t otaConfirmDeadlineMs = 0;
+static uint8_t  otaLastResult      = OTA_RES_NONE;
+
+static const char *otaResultName(uint8_t r)
+{
+    switch (r) {
+        case OTA_RES_CONFIRMED:     return "confirmed";
+        case OTA_RES_RB_TIMEOUT:    return "rollback_timeout";
+        case OTA_RES_RB_BOOTS:      return "rollback_boots";
+        case OTA_RES_RB_BOOTLOADER: return "rollback_bootloader";
+        default:                    return "none";
+    }
+}
+
+static const char *otaRunningLabel()
+{
+    const esp_partition_t *p = esp_ota_get_running_partition();
+    return p ? p->label : "?";
+}
+
+// Zurueck in die vorherige Firmware (Partition aus NVS "ota_prev") und
+// Neustart. Kehrt nur zurueck, wenn die Partition nicht umschaltbar ist.
+static void otaRollback(uint8_t reason)
+{
+    prefs.begin(NVS_NS, false);
+    String prev = prefs.getString("ota_prev", "");
+    prefs.putBool("ota_pnd", false);
+    prefs.putUChar("ota_boots", 0);
+    prefs.putUChar("ota_res", reason);
+    prefs.end();
+    otaConfirmArmed = false;
+    otaLastResult   = reason;
+    const esp_partition_t *p = prev.length() > 0
+        ? esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY,
+                                   prev.c_str())
+        : nullptr;
+    if (!p || esp_ota_set_boot_partition(p) != ESP_OK) {
+        Serial.printf("# OTA: Ruecksprung nach '%s' nicht moeglich - bleibe auf %s\n",
+                      prev.c_str(), otaRunningLabel());
+        return;
+    }
+    Serial.printf("# OTA: Ruecksprung auf die vorherige Firmware (%s, %s)\n",
+                  prev.c_str(), otaResultName(reason));
+    delay(100);
+    ESP.restart();
+}
+
+// Aus setup(), so frueh wie moeglich: Boot nach einem OTA-Update?
+static void otaBootCheck()
+{
+    prefs.begin(NVS_NS, false);
+    otaLastResult = prefs.getUChar("ota_res", OTA_RES_NONE);
+    const bool pending = prefs.getBool("ota_pnd", false);
+    String prev = prefs.getString("ota_prev", "");
+    uint8_t boots = prefs.getUChar("ota_boots", 0);
+    if (!pending) { prefs.end(); return; }
+
+    if (prev == otaRunningLabel()) {
+        // Die neue Firmware ist gar nicht gestartet (Bootloader hat die alte
+        // genommen) - nur noch aufraeumen
+        prefs.putBool("ota_pnd", false);
+        prefs.putUChar("ota_boots", 0);
+        prefs.putUChar("ota_res", OTA_RES_RB_BOOTLOADER);
+        prefs.end();
+        otaLastResult = OTA_RES_RB_BOOTLOADER;
+        return;
+    }
+    boots++;
+    prefs.putUChar("ota_boots", boots);
+    prefs.end();
+    if (boots > OTA_MAX_BOOTS) {
+        otaRollback(OTA_RES_RB_BOOTS);
+        return;
+    }
+    otaConfirmArmed      = true;
+    otaConfirmDeadlineMs = millis() + OTA_CONFIRM_TIMEOUT_MS;
+    Serial.printf("# OTA: neue Firmware %s - wartet auf OTA CONFIRM (Start %u/%d)\n",
+                  FW_VERSION, (unsigned)boots, OTA_MAX_BOOTS);
+}
+
+static void otaAbort(const char *reason, bool broadcast)
+{
+    if (!otaActive) return;
+    Update.abort();
+    mbedtls_sha256_free(&otaSha);
+    otaActive = false;
+    char line[128];
+    snprintf(line, sizeof(line),
+             "{\"type\":\"ota\",\"state\":\"aborted\",\"reason\":\"%s\",\"written\":%lu}",
+             reason, (unsigned long)otaWritten);
+    if (broadcast) emitLine(line);
+    else {
+        emitOnlySrc = (int8_t)otaSrc;
+        emitLine(line);
+        emitOnlySrc = -1;
+    }
+}
+
+// Sucht FW_ID_MARKER im Datenstrom (auch ueber Blockgrenzen hinweg) und
+// uebernimmt die erste gueltige Version (nur Ziffern und Punkte, mit ";"
+// abgeschlossen) nach otaImgVer. Das Praefix-Literal selbst (gefolgt von
+// einem Nullbyte) wird dabei verworfen.
+static void otaScanMarker(const uint8_t *d, size_t n)
+{
+    static const char prefix[] = OTA_ID_PREFIX;
+    static char cap[sizeof(otaImgVer)];
+    const uint8_t plen = sizeof(prefix) - 1;
+    for (size_t i = 0; i < n && otaImgVer[0] == '\0'; i++) {
+        const char c = (char)d[i];
+        if (otaVerCapture) {
+            if (c == ';' && otaVerLen > 0 && cap[0] >= '0' && cap[0] <= '9') {
+                cap[otaVerLen] = '\0';
+                memcpy(otaImgVer, cap, otaVerLen + 1);   // gefunden
+                otaVerCapture = false;
+                break;
+            }
+            if (((c >= '0' && c <= '9') || c == '.') && otaVerLen < sizeof(cap) - 1) {
+                cap[otaVerLen++] = c;
+                continue;
+            }
+            otaVerCapture = false;   // ungueltig - c unten als moeglichen Anfang pruefen
+            otaMarkPos    = 0;
+        }
+        if (c == prefix[otaMarkPos]) {
+            if (++otaMarkPos == plen) { otaVerCapture = true; otaVerLen = 0; otaMarkPos = 0; }
+        } else {
+            otaMarkPos = (c == prefix[0]) ? 1 : 0;
+        }
+    }
+}
+
+static void otaReplyToSource(const char *line)
+{
+    emitOnlySrc = (int8_t)cmdSrc;
+    emitLine(line);
+    emitOnlySrc = -1;
+}
+
+// OTA-Befehle (nach "OTA "). authed: Befehl kam ueber einen gesicherten Weg
+// (USB oder signiert) - siehe handleCommand().
+static void handleOtaCommand(const String &raw, bool authed)
+{
+    String rest = raw.substring(3);
+    rest.trim();
+    String sub = rest;
+    int sp = rest.indexOf(' ');
+    if (sp >= 0) { sub = rest.substring(0, sp); rest = rest.substring(sp + 1); rest.trim(); }
+    else rest = "";
+    sub.toUpperCase();
+
+    if (sub == "STATUS") {
+        const esp_partition_t *next = esp_ota_get_next_update_partition(nullptr);
+        char line[360];
+        int n = snprintf(line, sizeof(line),
+            "{\"type\":\"ota\",\"state\":\"%s\",\"fw\":\"%s\",\"partition\":\"%s\","
+            "\"max_size\":%lu,\"last\":\"%s\"",
+            otaActive ? "receiving" : (otaConfirmArmed ? "confirm_pending" : "idle"),
+            FW_VERSION, otaRunningLabel(),
+            (unsigned long)(next ? next->size : 0), otaResultName(otaLastResult));
+        if (otaActive)
+            n += snprintf(line + n, sizeof(line) - n, ",\"written\":%lu,\"size\":%lu",
+                          (unsigned long)otaWritten, (unsigned long)otaSize);
+        if (otaConfirmArmed)
+            n += snprintf(line + n, sizeof(line) - n, ",\"confirm_deadline_s\":%lu",
+                          (unsigned long)((otaConfirmDeadlineMs - millis()) / 1000UL));
+        snprintf(line + n, sizeof(line) - n, "}");
+        emitLine(line);
+        return;
+    }
+
+    // Alles Weitere aendert die Firmware: nur ueber einen gesicherten Weg
+    if (!authed) {
+        emitLine("{\"type\":\"error\",\"msg\":\"ota requires auth\"}");
+        return;
+    }
+
+    if (sub == "CONFIRM") {
+        if (!otaConfirmArmed) {
+            emitLine("{\"type\":\"error\",\"msg\":\"no pending update\"}");
+            return;
+        }
+        prefs.begin(NVS_NS, false);
+        prefs.putBool("ota_pnd", false);
+        prefs.putUChar("ota_boots", 0);
+        prefs.putUChar("ota_res", OTA_RES_CONFIRMED);
+        prefs.end();
+        otaConfirmArmed = false;
+        otaLastResult   = OTA_RES_CONFIRMED;
+        emitf("{\"type\":\"ok\",\"cmd\":\"ota_confirm\",\"fw\":\"%s\",\"partition\":\"%s\"}",
+              FW_VERSION, otaRunningLabel());
+        return;
+    }
+
+    if (sub == "ABORT") {
+        if (!otaActive) { emitLine("{\"type\":\"error\",\"msg\":\"no update running\"}"); return; }
+        otaAbort("abort", true);
+        return;
+    }
+
+    if (sub == "BEGIN") {
+        // Groesse und SHA-256 (64 Hex-Zeichen)
+        int sp2 = rest.indexOf(' ');
+        String sizeStr = sp2 > 0 ? rest.substring(0, sp2) : rest;
+        String shaStr  = sp2 > 0 ? rest.substring(sp2 + 1) : "";
+        shaStr.trim();
+        const long size = sizeStr.toInt();
+        bool shaOk = shaStr.length() == 64;
+        for (int i = 0; i < 32 && shaOk; i++) {
+            int hi = hexNibble(shaStr[2 * i]), lo = hexNibble(shaStr[2 * i + 1]);
+            if (hi < 0 || lo < 0) shaOk = false;
+            else otaShaWant[i] = (uint8_t)((hi << 4) | lo);
+        }
+        if (size <= 0 || !shaOk) {
+            emitLine("{\"type\":\"error\",\"msg\":\"usage: OTA BEGIN <size> <sha256>\"}");
+            return;
+        }
+        // Nicht mitten im Schiessbetrieb / in einem Test
+        const char *busy = nullptr;
+        if (otaConfirmArmed)                 busy = "confirm pending update first";
+        else if (calActive)                  busy = "calibration running";
+        else if (testMode || levelMode)      busy = "test mode active";
+        else if (paperMode != PAPER_IDLE || paperFeedQueued) busy = "paper feed busy";
+        if (busy) { emitf("{\"type\":\"error\",\"msg\":\"%s\"}", busy); return; }
+
+        if (otaActive) otaAbort("restart", false);   // neuer Anlauf des Hosts
+        const esp_partition_t *next = esp_ota_get_next_update_partition(nullptr);
+        if (!next || (uint32_t)size > next->size) {
+            emitf("{\"type\":\"error\",\"msg\":\"image too large\",\"max_size\":%lu}",
+                  (unsigned long)(next ? next->size : 0));
+            return;
+        }
+        if (!Update.begin((size_t)size, U_FLASH)) {
+            emitf("{\"type\":\"error\",\"msg\":\"ota begin failed: %s\"}", Update.errorString());
+            return;
+        }
+        mbedtls_sha256_init(&otaSha);
+        mbedtls_sha256_starts(&otaSha, 0);
+        otaActive     = true;
+        otaSrc        = cmdSrc;
+        otaSize       = (uint32_t)size;
+        otaWritten    = 0;
+        otaLastMs     = millis();
+        otaMarkPos    = 0;
+        otaVerCapture = false;
+        otaVerLen     = 0;
+        otaImgVer[0]  = '\0';
+        resetShotState();
+        emitf("{\"type\":\"ok\",\"cmd\":\"ota_begin\",\"size\":%lu,\"chunk_max\":%d,"
+              "\"partition\":\"%s\"}",
+              (unsigned long)otaSize, OTA_CHUNK_MAX, next->label);
+        return;
+    }
+
+    if (sub == "DATA") {
+        if (!otaActive) { otaReplyToSource("{\"type\":\"error\",\"msg\":\"no update running\"}"); return; }
+        if (cmdSrc != otaSrc) {
+            otaReplyToSource("{\"type\":\"error\",\"msg\":\"update running on other channel\"}");
+            return;
+        }
+        int sp2 = rest.indexOf(' ');
+        if (sp2 <= 0) { otaReplyToSource("{\"type\":\"error\",\"msg\":\"usage: OTA DATA <offset> <base64>\"}"); return; }
+        const uint32_t ofs = (uint32_t)rest.substring(0, sp2).toInt();
+        if (ofs != otaWritten) {
+            // z.B. wiederholter Block nach verlorener Quittung: Host setzt
+            // bei "expected" fort
+            char line[96];
+            snprintf(line, sizeof(line),
+                     "{\"type\":\"error\",\"msg\":\"ota offset\",\"expected\":%lu}",
+                     (unsigned long)otaWritten);
+            otaReplyToSource(line);
+            return;
+        }
+        static uint8_t chunk[OTA_CHUNK_MAX];
+        size_t clen = 0;
+        const char *b64 = rest.c_str() + sp2 + 1;
+        if (mbedtls_base64_decode(chunk, sizeof(chunk), &clen,
+                                  (const unsigned char *)b64, strlen(b64)) != 0
+            || clen == 0) {
+            otaReplyToSource("{\"type\":\"error\",\"msg\":\"ota data invalid\"}");
+            return;
+        }
+        if (otaWritten + clen > otaSize) {
+            otaAbort("size exceeded", true);
+            return;
+        }
+        mbedtls_sha256_update(&otaSha, chunk, clen);
+        otaScanMarker(chunk, clen);
+        if (Update.write(chunk, clen) != clen) {
+            char reason[80];
+            snprintf(reason, sizeof(reason), "write failed: %s", Update.errorString());
+            otaAbort(reason, true);
+            return;
+        }
+        otaWritten += clen;
+        otaLastMs   = millis();
+        char line[64];
+        snprintf(line, sizeof(line), "{\"type\":\"ota\",\"ack\":%lu}", (unsigned long)otaWritten);
+        otaReplyToSource(line);
+        return;
+    }
+
+    if (sub == "END") {
+        if (!otaActive) { emitLine("{\"type\":\"error\",\"msg\":\"no update running\"}"); return; }
+        if (otaWritten != otaSize) { otaAbort("incomplete", true); return; }
+        uint8_t sha[32];
+        mbedtls_sha256_finish(&otaSha, sha);
+        if (memcmp(sha, otaShaWant, sizeof(sha)) != 0) { otaAbort("sha256 mismatch", true); return; }
+        if (otaImgVer[0] == '\0') { otaAbort("not a schiessstand firmware", true); return; }
+        if (!Update.end()) {
+            char reason[80];
+            snprintf(reason, sizeof(reason), "end failed: %s", Update.errorString());
+            otaAbort(reason, true);
+            return;
+        }
+        mbedtls_sha256_free(&otaSha);
+        otaActive = false;
+        // Update.end() hat bereits auf die neue Partition umgeschaltet -
+        // Ruecksprungziel merken (otaBootCheck()/otaRollback())
+        prefs.begin(NVS_NS, false);
+        prefs.putString("ota_prev", otaRunningLabel());
+        prefs.putBool("ota_pnd", true);
+        prefs.putUChar("ota_boots", 0);
+        prefs.putUChar("ota_res", OTA_RES_NONE);
+        prefs.end();
+        emitf("{\"type\":\"ok\",\"cmd\":\"ota_end\",\"fw_old\":\"%s\",\"fw_new\":\"%s\","
+              "\"reboot\":true,\"confirm_timeout_s\":%lu}",
+              FW_VERSION, otaImgVer, (unsigned long)(OTA_CONFIRM_TIMEOUT_MS / 1000UL));
+        Serial.flush();
+        linkSerial.flush();
+        if (tcp.connected()) tcp.flush();
+        delay(300);
+        ESP.restart();
+        return;
+    }
+
+    emitLine("{\"type\":\"error\",\"msg\":\"unknown ota command\"}");
+}
+
+// Aus loop(): Abbruch bei ausbleibenden Daten, Ruecksprung ohne OTA CONFIRM
+static void serviceOta()
+{
+    if (otaActive && millis() - otaLastMs >= OTA_IDLE_TIMEOUT_MS) {
+        otaAbort("timeout", true);
+    }
+    if (otaConfirmArmed && (int32_t)(millis() - otaConfirmDeadlineMs) >= 0) {
+        Serial.println("# OTA: kein OTA CONFIRM - Ruecksprung");
+        otaRollback(OTA_RES_RB_TIMEOUT);
+    }
+}
+
 static void handleCommand(const String &rawCmd, bool viaTcp)
 {
     String raw = rawCmd;
@@ -6312,6 +6781,15 @@ static void handleCommand(const String &rawCmd, bool viaTcp)
     // Nur fuer Schluesselwort-Vergleich eine Gross-Kopie anlegen
     String upper = raw;
     upper.toUpperCase();
+
+    // Firmware-Update (Rev 4.24.0): nur ueber USB oder einen signierten Weg
+    cmdSrc = cmdFromLink ? CMD_SRC_LINK : (viaTcp ? CMD_SRC_TCP : CMD_SRC_USB);
+    if (upper == "OTA" || upper.startsWith("OTA ")) {
+        const bool authed = cmdSrc == CMD_SRC_USB
+            || (authPskLen > 0 && (cmdSrc == CMD_SRC_TCP || cfg.linkAuth));
+        handleOtaCommand(raw, authed);
+        return;
+    }
 
     if (upper.startsWith("SET ")) {
         handleSet(raw);                       // Original wg. case-sensitiver Werte
@@ -6526,7 +7004,7 @@ static void handleCommand(const String &rawCmd, bool viaTcp)
 // OFS0=...,...,SOUNDSPEED=... #<id>, siehe protokoll-referenz.md Abschnitt
 // 5.3) schon vorher kaum, und braucht jetzt zusaetzlich Platz fuer das
 // AUTH_TAG_HEX_LEN+1 Zeichen lange Signatur-Praefix auf dem TCP-Kanal.
-#define AUTH_CMD_BUF_LEN  220
+#define AUTH_CMD_BUF_LEN  1100   // Rev 4.24.0: OTA DATA (1024 Zeichen Base64 + Praefix)
 
 static void pollCommands(Stream &s, String &buf, bool echo, bool viaTcp)
 {
@@ -6816,7 +7294,10 @@ void setup()
     digitalWrite(LIGHT_PIN, HIGH);
     lightPhaseMs = millis();
 
+    Serial.setRxBufferSize(2048);   // Rev 4.24.0: OTA DATA auch ueber USB
     Serial.begin(SERIAL_BAUD);
+    Serial.printf("\n# %s\n", FW_ID_MARKER);   // Kennung, siehe OTA_ID_PREFIX
+    otaBootCheck();                // Boot nach OTA-Update? (ggf. Ruecksprung)
     initDeviceMac();
     loadConfig();
     applyMicGeometryCfg();
@@ -7077,6 +7558,16 @@ void loop()
 
     // Frontplatte (Rev 4.19.0) VOR der Fenster-Auswertung: hat Vorrang vor
     // einem gleichzeitig offenen Mic-Sammelfenster, siehe processFrontHit().
+    // Waehrend eines Firmware-Updates (Rev 4.24.0) keine Schussauswertung:
+    // Flash-Schreibzugriffe verzoegern den loop(), Ergebnisse waeren
+    // unzuverlaessig - ausgeloeste Ereignisse werden verworfen.
+    if (otaActive) {
+        if (frontPending || shotInProgress || piezoPending) {
+            resetShotState();
+            frontPending = false;
+            syntheticShotPending = false;
+        }
+    } else
     if (frontPending) processFrontHit();
 
     if (cfg.useBuffer) {
@@ -7114,6 +7605,7 @@ void loop()
 
     maintainNetwork();
     serviceNetWatchdog();
+    serviceOta();
     serviceLinkAlive();
     serviceLight();
 

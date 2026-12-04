@@ -7,7 +7,7 @@ kann. Beschreibt den **Ist-Zustand**, keine geplanten Erweiterungen (dafür sieh
 `docs/remote-interaktion-konzept.md` im selben Repo).
 
 - Firmware-Datei: `src/schiessstand_firmware.ino`
-- Firmware-Version zum Zeitpunkt dieser Doku: **4.23.0**
+- Firmware-Version zum Zeitpunkt dieser Doku: **4.24.0**
 - Bei Abweichungen zwischen diesem Dokument und dem Quellcode gilt der
   Quellcode als maßgeblich.
 - Rev 4.9.0 hat die erste Umsetzungsstufe aus
@@ -131,6 +131,12 @@ kann. Beschreibt den **Ist-Zustand**, keine geplanten Erweiterungen (dafür sieh
   Während `CAL START` kommt zu jedem Kalibrierschuss **immer** ein
   `raw`-Telegramm, auch bei `RAWLOG=0`. `status` trägt `transport`,
   `confignet` zusätzlich `transport_active`, `link_baud` und `link_host_ok`.
+
+- Rev 4.24.0: **Firmware-Update über die Befehlsverbindung** (`OTA`-Befehle,
+  siehe 5.8). Funktioniert über TCP, Adapter-UART und USB, mit SHA-256-
+  Prüfung, Kennung im Image und automatischem Rücksprung ohne `OTA CONFIRM`.
+  Host-Werkzeug `tools/ota_update.py`. Befehlszeilen dürfen jetzt bis 1100
+  Zeichen lang sein (vorher 220).
 ---
 
 ## 1. Systemüberblick
@@ -928,6 +934,51 @@ danach filtern, um Testschüsse nicht versehentlich in eine echte Wertung zu
 | `{"type":"error","msg":"testshoot not allowed during active calibration"}` | `CAL START` läuft gerade - ein synthetischer Schuss würde die Kalibrierung mit unrealistisch perfekten Werten verfälschen |
 | `{"type":"error","msg":"testshoot: no mic enabled (SET MICEN0..MICEN5)"}` | alle Mikrofonkanäle per `SET MICEN<i>=0` deaktiviert |
 
+### 5.8 `OTA` — Firmware-Update (seit Rev 4.24.0)
+
+Die neue Firmware (`.pio/build/esp32dev/firmware.bin`) wird blockweise über
+dieselbe Verbindung übertragen wie alle anderen Befehle (TCP, Adapter-UART
+oder USB) und in die freie App-Partition geschrieben. Die laufende Firmware
+bleibt bis zum erfolgreichen Abschluss unberührt; ein abgebrochenes Update hat
+keine Folgen. Referenz-Implementierung für den Host: `tools/ota_update.py`.
+
+| Befehl | Wirkung / Antwort |
+|---|---|
+| `OTA STATUS` | `{"type":"ota","state":"idle"\|"receiving"\|"confirm_pending","fw":"4.24.0","partition":"app0","max_size":1310720,"last":"none"}` - bei `receiving` zusätzlich `written`/`size`, bei `confirm_pending` `confirm_deadline_s`. `last` = Ergebnis des letzten Updates: `none`, `confirmed`, `rollback_timeout`, `rollback_boots`, `rollback_bootloader` |
+| `OTA BEGIN <größe> <sha256>` | startet ein Update. `<sha256>` = 64 Hex-Zeichen über das ganze Image. Antwort `{"type":"ok","cmd":"ota_begin","size":..,"chunk_max":768,"partition":"app1"}`. Abgelehnt (`error`) bei laufender Kalibrierung, `TESTMODE`/`LEVELMODE`, laufendem Papiervorschub, noch unbestätigtem vorherigem Update oder zu großem Image (`max_size`). Ein erneutes `BEGIN` während eines laufenden Updates startet neu |
+| `OTA DATA <offset> <base64>` | ein Block, höchstens 768 Byte (1024 Zeichen Base64). `<offset>` muss genau der bisher geschriebenen Menge entsprechen. Quittung `{"type":"ota","ack":<neuer offset>}`, sonst `{"type":"error","msg":"ota offset","expected":<n>}` (Host setzt bei `expected` fort). Quittungen und Fehler gehen **nur an den sendenden Kanal**; `DATA` von einem anderen Kanal als `BEGIN` wird abgelehnt |
+| `OTA END` | prüft Vollständigkeit, SHA-256 und die Kennung im Image, schaltet auf die neue Partition um. Antwort `{"type":"ok","cmd":"ota_end","fw_old":"4.24.0","fw_new":"4.25.0","reboot":true,"confirm_timeout_s":180}`, danach Neustart |
+| `OTA CONFIRM` | bestätigt die neue Firmware nach dem Neustart: `{"type":"ok","cmd":"ota_confirm","fw":..,"partition":..}`. Ohne anstehendes Update `{"type":"error","msg":"no pending update"}` |
+| `OTA ABORT` | bricht ein laufendes Update ab |
+
+Abbruch: kommt 30 s lang kein `OTA DATA`, oder schlägt eine Prüfung fehl, sendet
+der ESP32 `{"type":"ota","state":"aborted","reason":"..","written":<n>}` an alle
+Kanäle (`reason` z.B. `timeout`, `sha256 mismatch`, `not a schiessstand
+firmware`, `incomplete`, `abort`).
+
+**Rücksprung:** Nach dem Neustart wartet die neue Firmware 3 Minuten auf `OTA
+CONFIRM`. Kommt es nicht, oder startet die neue Firmware dreimal ohne
+Bestätigung neu (Absturz), wird wieder die vorherige Firmware gestartet;
+`OTA STATUS` meldet das danach unter `last`. Der Host sollte erst bestätigen,
+wenn er die neue Firmware erreicht und `fw` geprüft hat.
+
+**Absicherung:** Außer `OTA STATUS` werden die Befehle nur über USB oder
+signiert angenommen - über TCP ohne PSK und über den Adapter mit `LINKAUTH=0`
+kommt `{"type":"error","msg":"ota requires auth"}`.
+
+**Kennung:** Jedes Image ab Rev 4.24.0 enthält `~FWID:schiessstand:<version>;`.
+Images ohne Kennung (fremde Projekte, `bootloader.bin`, aber auch Firmware vor
+4.24.0) werden bei `OTA END` abgelehnt. Ein Rückschritt auf eine Version vor
+4.24.0 ist daher nur per USB möglich.
+
+**Während der Übertragung** wertet der ESP32 keine Schüsse aus (Auslösungen
+werden verworfen). Dauer bei 512-Byte-Blöcken: über WLAN typisch unter einer
+Minute, über den Adapter bei 115200 Baud ca. 2-3 Minuten, bei 921600 Baud
+deutlich schneller. Über den Adapter immer nur einen Block ohne Quittung
+senden (Empfangspuffer 2048 Byte).
+
+**Grenze:** Die App-Partition ist 1,25 MB groß (`max_size`).
+
 ## 6. Persistenz (NVS)
 
 - Namespace `"schiessstd"` (`Preferences`-Library, ESP32-NVS-Flash).
@@ -957,6 +1008,10 @@ danach filtern, um Testschüsse nicht versehentlich in eine echte Wertung zu
   `pass_prv`, `host_prv`, `port_prv`, `static_prv`, `ip_prv`, `gw_prv`,
   `subnet_prv`, `dns_prv`) - enthalten die zuletzt per `NET CONFIRM`
   bestätigte (oder beim allerersten Boot: die Werks-)Netzwerkkonfiguration.
+- **Seit Rev 4.24.0** (intern, Firmware-Update 5.8): `ota_pnd` (bool,
+  Update wartet auf `OTA CONFIRM`), `ota_prev` (Partition der vorherigen
+  Firmware), `ota_boots` (Neustarts ohne Bestätigung), `ota_res` (Ergebnis
+  des letzten Updates).
 
 ## 7. Fachliches Modell (Positionsmessung)
 

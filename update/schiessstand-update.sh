@@ -135,7 +135,6 @@ PY
 
   # alte Rueckkehr-Punkte (nur Programme, die DB-Sicherungen bleiben in db-backups)
   ls -1d "${BACKUP_ROOT}"/[0-9]*-[0-9]* 2>/dev/null | sort | head -n -"${KEEP_POINTS}" | xargs -r rm -rf
-  FROM="$(installed_version)"
   status done "Update auf ${VERSION} abgeschlossen. Datenbank-Sicherung: $(basename "$dump")"
 }
 
@@ -202,7 +201,6 @@ PY
 
   status running "Dienste starten"
   [[ -n "$svcs" ]] && systemctl start $svcs >> "$LOG" 2>&1
-  FROM="$(installed_version)"
   if [[ -n "$extra" ]]; then
     status done "Zurück auf ${VERSION}. Datenbank auf den Stand vor dem Update zurückgesetzt; der Stand davor ist gesichert in $(basename "$safety")."
   else
