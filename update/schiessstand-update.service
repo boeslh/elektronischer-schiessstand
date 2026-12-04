@@ -1,0 +1,9 @@
+[Unit]
+Description=Schiessstand: Update von GitHub bzw. Rückkehr zur vorherigen Version
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/schiessstand-update
+# Bauen der Programme kann einige Minuten dauern
+TimeoutStartSec=45min

@@ -1,0 +1,9 @@
+[Unit]
+Description=Schiessstand: Update-Auftrag der Update-Kachel abarbeiten
+
+[Path]
+PathExists=/var/lib/schiessstand-update/request
+Unit=schiessstand-update.service
+
+[Install]
+WantedBy=multi-user.target

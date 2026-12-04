@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Update – Schießstand</title>
+<style>
+  :root {
+    --bg:#12161b; --panel:#1b222b; --line:#2b3542; --text:#dce4ec;
+    --dim:#75879a; --acc:#4ab8a0; --warn:#ffb347; --err:#e05c5c; --ok:#3dcc6e;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+  header{border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:12px}
+  header a.back{color:var(--dim);text-decoration:none;font-size:1.2rem}
+  header a.back:hover{color:var(--text)}
+  h1{font-size:18px;margin:0}
+  main{flex:1;padding:24px;max-width:1000px;width:100%}
+  h2{font-size:11px;font-weight:600;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim);margin-bottom:14px}
+  h3{font-size:14px;margin:14px 0 6px}
+  .section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px 24px;margin-bottom:24px}
+  .hint{font-size:12px;color:var(--dim);line-height:1.5;margin-bottom:10px}
+  .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+  .ver{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+  .tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;border:1px solid var(--line);color:var(--dim)}
+  .tag.ok{color:var(--ok);border-color:#1a3a20}
+  .tag.new{color:var(--acc);border-color:var(--acc)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;padding:7px 10px;font-size:11px;font-weight:600;letter-spacing:.7px;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--line)}
+  td{padding:8px 10px;border-bottom:1px solid #1f2a35;vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  td.actions{white-space:nowrap;text-align:right}
+  ul.changes{margin:4px 0 8px 18px;font-size:13px;line-height:1.5}
+  .lvl-ok{color:var(--ok)} .lvl-hinweis{color:var(--warn)} .lvl-fehler{color:var(--err)} .lvl-unbekannt{color:var(--dim)}
+  .btn{background:var(--acc);border:none;border-radius:6px;color:#0d1a16;font-size:13px;font-weight:600;padding:8px 18px;cursor:pointer}
+  .btn:hover{opacity:.85} .btn:disabled{opacity:.4;cursor:default}
+  .btn-sec{background:none;border:1px solid var(--line);border-radius:6px;color:var(--dim);font-size:12px;padding:6px 12px;cursor:pointer}
+  .btn-sec:hover{border-color:var(--text);color:var(--text)}
+  .btn-sec:disabled{opacity:.4;cursor:default}
+  .msg{font-size:13px;padding:10px 14px;border-radius:6px;margin-top:10px;line-height:1.5}
+  .msg.ok{background:#0d2418;color:var(--ok);border:1px solid #1a3a20}
+  .msg.err{background:#2a0d0d;color:var(--err);border:1px solid #5a1a1a}
+  .msg.warn{background:#2a1a00;color:var(--warn);border:1px solid #5a3a00}
+  pre.log{background:#0d1116;border:1px solid var(--line);border-radius:6px;padding:10px;font-size:11.5px;max-height:320px;overflow:auto;white-space:pre-wrap;color:#b8c4d0}
+  details summary{cursor:pointer;color:var(--dim);font-size:12px;margin-top:8px}
+  .spinner{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle}
+  @keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="/" title="Zur Startseite">&#8592;</a>
+  <h1>Update</h1>
+</header>
+<main>
+  <div class="section">
+    <h2>Version</h2>
+    <div class="row">
+      <div><div class="hint" style="margin:0">installiert</div><div class="ver" id="v-inst">–</div></div>
+      <div style="font-size:20px;color:var(--dim)">→</div>
+      <div><div class="hint" style="margin:0">neueste auf GitHub</div><div class="ver" id="v-latest">–</div></div>
+      <span id="v-tag"></span>
+      <span style="flex:1"></span>
+      <button class="btn-sec" id="btn-check" onclick="load(true)">Erneut prüfen</button>
+    </div>
+    <div id="v-msg"></div>
+  </div>
+
+  <div class="section" id="sec-changelog" style="display:none">
+    <h2>Änderungen</h2>
+    <div id="changelog"></div>
+  </div>
+
+  <div class="section" id="sec-firmware" style="display:none">
+    <h2>Firmware der Messplatinen</h2>
+    <div class="hint" id="fw-req"></div>
+    <table><thead><tr><th>Stand</th><th>Firmware</th><th>Bewertung</th></tr></thead><tbody id="fw-body"></tbody></table>
+  </div>
+
+  <div class="section" id="sec-update" style="display:none">
+    <h2>Update ausführen</h2>
+    <div class="hint">
+      Vor dem Update wird immer zuerst die Datenbank gesichert (erscheint unter Import/Export) und ein
+      Rückkehr-Punkt mit den bisherigen Programmen angelegt. Schlägt die Sicherung fehl, wird nichts geändert.
+      Während des Updates werden alle Dienste neu gestartet – nicht während geschossen wird ausführen.
+    </div>
+    <button class="btn" id="btn-update" onclick="startUpdate()">Update installieren</button>
+  </div>
+
+  <div class="section" id="sec-progress" style="display:none">
+    <h2>Fortschritt</h2>
+    <div id="progress"></div>
+    <details id="log-wrap"><summary>Protokoll</summary><pre class="log" id="log"></pre></details>
+  </div>
+
+  <div class="section">
+    <h2>Zur vorherigen Version zurückkehren</h2>
+    <div class="hint">
+      Je Update gibt es einen Rückkehr-Punkt (die letzten 5). Hat das Update die Datenbank nicht verändert,
+      werden nur die Programme zurückgespielt – es gehen keine Daten verloren. Sonst wird zusätzlich die
+      Datenbank-Sicherung von vor dem Update zurückgespielt: alles, was seitdem erfasst wurde, ist dann
+      nicht mehr in der Datenbank (der aktuelle Stand wird vorher noch einmal gesichert).
+    </div>
+    <div id="rb"></div>
+  </div>
+</main>
+
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let D = null, pollTimer = null, wasBusy = false;
+
+async function api(path, opts) {
+  const r = await fetch('/api' + path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+
+async function load(refresh) {
+  const btn = document.getElementById('btn-check');
+  btn.disabled = true;
+  try {
+    D = await api('/update/status' + (refresh ? '?refresh=1' : ''));
+    render();
+  } catch (e) {
+    document.getElementById('v-msg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
+  } finally { btn.disabled = false; }
+}
+
+function render() {
+  document.getElementById('v-inst').textContent = D.installed || 'unbekannt';
+  document.getElementById('v-latest').textContent = D.latest || '–';
+  document.getElementById('v-tag').innerHTML = D.update_available
+    ? '<span class="tag new">neue Version verfügbar</span>'
+    : (D.latest ? '<span class="tag ok">aktuell</span>' : '');
+  let m = '';
+  if (D.local_error) m += `<div class="msg warn">${esc(D.local_error)}</div>`;
+  if (D.remote_error) m += `<div class="msg warn">${esc(D.remote_error)}</div>`;
+  if (!D.updater_installed) m += '<div class="msg warn">Der Update-Dienst ist auf diesem Rechner noch nicht eingerichtet. Einmalig das Installationspaket (ab Version 0.9.9) mit <code>sudo ./install.sh</code> einspielen – danach funktionieren Update und Rückkehr über diese Kachel.</div>';
+  if (D.checked) m += `<div class="hint" style="margin-top:8px">zuletzt geprüft: ${new Date(D.checked).toLocaleString('de-DE')}</div>`;
+  document.getElementById('v-msg').innerHTML = m;
+
+  // Changelog (nur Versionen nach der installierten)
+  const cl = D.changelog || [];
+  document.getElementById('sec-changelog').style.display = cl.length ? '' : 'none';
+  document.getElementById('changelog').innerHTML = cl.map(e => `
+    <h3>Version ${esc(e.version)} <span class="hint">${esc(e.datum || '')}</span></h3>
+    <ul class="changes">${(e.aenderungen || []).map(c => `<li>${esc(c)}</li>`).join('')}</ul>
+    ${fwText(e.firmware) ? `<div class="hint">Firmware: ${fwText(e.firmware)}</div>` : ''}`).join('');
+
+  // Firmware
+  const fw = D.firmware, dev = D.devices || [];
+  document.getElementById('sec-firmware').style.display = (fw || dev.length) ? '' : 'none';
+  document.getElementById('fw-req').innerHTML = fw
+    ? `Für Version ${esc(D.latest || D.installed)}: ${fwText(fw)}` +
+      ((fw.funktionen || []).length ? '<br>' + fw.funktionen.map(f => `ab ${esc(f.ab)}: ${esc(f.funktion)}`).join('<br>') : '')
+    : '';
+  document.getElementById('fw-body').innerHTML = dev.length ? dev.map(d => `
+    <tr><td>Stand ${d.lane_no}${d.name ? ' – ' + esc(d.name) : ''}</td>
+        <td>${esc(d.firmware || '–')}${d.transport ? ` <span class="hint">(${esc(d.transport)})</span>` : ''}</td>
+        <td class="lvl-${d.level}">${esc({ok:'passt', hinweis:'älter als empfohlen', fehler:'nicht unterstützt', unbekannt:'unbekannt'}[d.level] || d.level)}${d.note ? ' – ' + esc(d.note) : ''}
+          ${(d.missing || []).length ? `<div class="hint" style="margin:4px 0 0">fehlt: ${d.missing.map(esc).join('; ')}</div>` : ''}</td></tr>`).join('')
+    : '<tr><td colspan="3" class="hint">keine Stände</td></tr>';
+
+  // Update
+  const busy = !!D.busy;
+  document.getElementById('sec-update').style.display = D.update_available ? '' : 'none';
+  document.getElementById('btn-update').disabled = busy || !D.updater_installed;
+  document.getElementById('btn-update').textContent = `Update auf ${D.latest || ''} installieren`;
+
+  renderProgress();
+  renderRollback();
+
+  // waehrend eines Updates regelmaessig nachsehen (der Server startet dabei neu)
+  if (busy && !pollTimer) pollTimer = setInterval(poll, 3000);
+  if (!busy && pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  if (wasBusy && !busy) load(true); // nach Abschluss: Versionen neu lesen
+  wasBusy = busy;
+}
+
+function fwText(f) {
+  if (!f) return '';
+  const p = [];
+  if (f.min) p.push(`mindestens ${esc(f.min)}`);
+  if (f.empfohlen) p.push(`empfohlen ${esc(f.empfohlen)}`);
+  if (f.hinweis) p.push(esc(f.hinweis));
+  return p.join(' · ');
+}
+
+function renderProgress() {
+  const st = D.updater_status;
+  const sec = document.getElementById('sec-progress');
+  if (!st || !st.state) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+  const what = st.action === 'rollback' ? `Rückkehr auf ${esc(st.to || '')}` : `Update ${esc(st.from || '')} → ${esc(st.to || '')}`;
+  const cls = {running: 'warn', done: 'ok', failed: 'err'}[st.state] || 'warn';
+  const head = {running: '<span class="spinner"></span> läuft', done: 'abgeschlossen', failed: 'fehlgeschlagen'}[st.state] || st.state;
+  document.getElementById('progress').innerHTML = `<div class="msg ${cls}"><b>${what}: ${head}</b><br>${esc(st.step || '')}
+    <div class="hint" style="margin:4px 0 0">gestartet ${st.started ? new Date(st.started).toLocaleString('de-DE') : ''}</div></div>`;
+  document.getElementById('log').textContent = (D.updater_log || []).join('\n');
+  if (st.state === 'failed') document.getElementById('log-wrap').open = true;
+}
+
+function renderRollback() {
+  const pts = D.rollback_points || [];
+  const busy = !!D.busy;
+  document.getElementById('rb').innerHTML = pts.length ? `<table><thead><tr><th>Update vom</th><th>von → auf</th><th>Datenbank</th><th></th></tr></thead><tbody>${
+    pts.map(p => `<tr>
+      <td>${esc(p.created ? new Date(p.created).toLocaleString('de-DE') : p.id)}</td>
+      <td>${esc(p.from_version || '?')} → ${esc(p.to_version || '?')}</td>
+      <td>${p.db_restore_needed
+          ? `<span class="lvl-hinweis">wird auf den Stand vor dem Update zurückgesetzt</span><div class="hint" style="margin:2px 0 0">${p.new_migrations.length} Schema-Änderung(en) seitdem · Sicherung ${esc(p.db_backup)}${p.db_backup_exists ? '' : ' <b class="lvl-fehler">fehlt</b>'}</div>`
+          : '<span class="lvl-ok">bleibt unverändert</span><div class="hint" style="margin:2px 0 0">keine Schema-Änderung seit dem Update</div>'}</td>
+      <td class="actions"><button class="btn-sec" ${busy || !D.updater_installed || (p.db_restore_needed && !p.db_backup_exists) ? 'disabled' : ''}
+          onclick="rollback('${esc(p.id)}')">Zurück auf ${esc(p.from_version || '?')}</button></td></tr>`).join('')
+  }</tbody></table>` : '<div class="hint">Noch kein Rückkehr-Punkt – entsteht beim ersten Update über diese Kachel.</div>';
+}
+
+async function startUpdate() {
+  if (!D || !D.latest) return;
+  const devWarn = (D.devices || []).filter(d => d.level === 'fehler');
+  let text = `Update von ${D.installed || '?'} auf ${D.latest} installieren?\n\n` +
+    'Zuerst wird die Datenbank gesichert. Danach werden alle Dienste neu gestartet (einige Minuten) – während dieser Zeit kann nicht geschossen werden.';
+  if (devWarn.length) text += `\n\nACHTUNG: Die Firmware von ${devWarn.map(d => 'Stand ' + d.lane_no).join(', ')} wird von dieser Version nicht mehr unterstützt.`;
+  if (!confirm(text)) return;
+  try {
+    await api('/update/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({version: D.latest})});
+    setTimeout(() => load(false), 1500);
+  } catch (e) { alert('Fehler: ' + e.message); }
+}
+
+async function rollback(id) {
+  const p = (D.rollback_points || []).find(x => x.id === id);
+  if (!p) return;
+  let text = `Zur Version ${p.from_version || '?'} zurückkehren?\n\nDie Programme werden zurückgespielt, alle Dienste neu gestartet.`;
+  text += p.db_restore_needed
+    ? `\n\nACHTUNG: Die Datenbank wird auf den Stand vor dem Update (${p.created ? new Date(p.created).toLocaleString('de-DE') : ''}) zurückgesetzt. Alles, was seitdem erfasst wurde, ist danach nicht mehr in der Datenbank (der aktuelle Stand wird vorher gesichert).`
+    : '\n\nDie Datenbank bleibt unverändert.';
+  if (!confirm(text)) return;
+  try {
+    await api('/update/rollback', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})});
+    setTimeout(() => load(false), 1500);
+  } catch (e) { alert('Fehler: ' + e.message); }
+}
+
+async function poll() {
+  try {
+    const p = await api('/update/status?only=progress');
+    D = Object.assign(D || {}, {updater_status: p.updater_status, updater_log: p.updater_log, busy: p.busy,
+                                rollback_points: p.rollback_points || D.rollback_points, installed: p.installed || D.installed});
+    render();
+  } catch (e) { /* Server startet gerade neu - weiter warten */ }
+}
+
+load(false);
+</script>
+<script src="/role.js"></script>
+</body>
+</html>

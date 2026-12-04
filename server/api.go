@@ -113,6 +113,16 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/admin/import-selection", a.h(a.importSelectionHandler))
 	mux.HandleFunc("POST /api/admin/delete-selection", a.h(a.deleteSelectionHandler))
 	mux.HandleFunc("POST /api/admin/factory-reset", a.h(a.factoryResetHandler))
+	mux.HandleFunc("GET /update", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := a.requireAdmin(w, r); err != nil {
+			writeAccessDeniedPage(w, err)
+			return
+		}
+		serveHTML(webSub, "update.html")(w, r)
+	})
+	mux.HandleFunc("GET /api/update/status", a.h(a.getUpdateStatus))
+	mux.HandleFunc("POST /api/update/start", a.h(a.postUpdateStart))
+	mux.HandleFunc("POST /api/update/rollback", a.h(a.postUpdateRollback))
 	mux.HandleFunc("GET /import-export", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := a.requireAdmin(w, r); err != nil {
 			writeAccessDeniedPage(w, err)

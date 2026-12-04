@@ -139,6 +139,7 @@ func (ws *WebServer) Run(ctx context.Context) {
 	mux.HandleFunc("GET /events", ws.handleSSE)
 	mux.HandleFunc("GET /shots", ws.handleShots)
 	mux.HandleFunc("GET /status", ws.handleStatus)
+	mux.HandleFunc("GET /device", ws.handleDevice) // Firmware-Abgleich der Update-Kachel (server/update.go)
 	mux.HandleFunc("POST /mode", ws.lockable(ws.handleSetMode))
 	mux.HandleFunc("POST /dev/shot", ws.handleDevShot)
 	mux.HandleFunc("GET /disciplines", ws.handleDisciplines)
@@ -844,4 +845,25 @@ func (ws *WebServer) handlePutAdminPasswordHash(w http.ResponseWriter, r *http.R
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"written": ws.adminPasswordFile != ""})
+}
+
+// handleDevice: Kennung und Firmware des verbundenen Geraets (ohne Anmeldung,
+// nur lesend) - fuer den Firmware-Abgleich der Update-Kachel am Server.
+func (ws *WebServer) handleDevice(w http.ResponseWriter, r *http.Request) {
+	out := map[string]any{"lane": ws.cfg.LaneNo, "transport": ws.cfg.Transport}
+	if ws.deviceState != nil {
+		snap := ws.deviceState.Snapshot()
+		if snap.Status != nil {
+			out["firmware"] = snap.Status.Version
+			out["mac"] = snap.Status.MAC
+		}
+		if snap.Link != nil {
+			out["connected"] = len(snap.Link.Paths) > 0
+		}
+		if snap.Confignet != nil && snap.Confignet.TransportActive != "" {
+			out["transport_active"] = snap.Confignet.TransportActive
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out)
 }

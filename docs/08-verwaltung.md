@@ -66,6 +66,40 @@ Nur für Admin. Datensicherung und Datenpflege:
 
 ![Import/Export](bilder/import-export.png)
 
+## Update
+
+Die Kachel **Update** (nur Admin) zeigt die installierte Version und die
+neueste Version auf GitHub. Gibt es eine neuere, stehen darunter die
+Änderungen aller Versionen seit der installierten und die
+Firmware-Anforderungen der neuen Version. Für jeden Stand wird die Firmware
+der Messplatine abgefragt und bewertet: passt, älter als empfohlen (mit den
+Funktionen, die dann fehlen) oder nicht mehr unterstützt.
+
+**Update installieren** läuft in dieser Reihenfolge ab:
+
+1. Datenbank sichern (erscheint unter Import/Export als
+   `vor-update-<alt>-auf-<neu>-….dump`). Schlägt das fehl, wird nichts
+   geändert.
+2. Rückkehr-Punkt anlegen: bisherige Programme und Stand der
+   Datenbank-Migrationen.
+3. Die neue Version von GitHub laden und installieren (bauen, Datenbank
+   aktualisieren, alle Dienste neu starten – einige Minuten, in dieser Zeit
+   kann nicht geschossen werden). Der Fortschritt und das Protokoll stehen in
+   der Kachel.
+
+**Zur vorherigen Version zurückkehren:** Je Update gibt es einen
+Rückkehr-Punkt (die letzten 5). Hat das Update die Datenbank nicht verändert,
+werden nur die Programme zurückgespielt – keine Daten gehen verloren. Hat es
+die Datenbank verändert, wird zusätzlich die Sicherung von vor dem Update
+zurückgespielt; alles, was seitdem erfasst wurde, ist danach nicht mehr in der
+Datenbank. Die Kachel zeigt vorher, welcher Fall vorliegt, und der aktuelle
+Stand wird vor der Rückkehr noch einmal gesichert.
+
+Voraussetzungen: Internetzugang des Server-Rechners und der Update-Dienst,
+der einmalig mit dem Installationspaket ab Version 0.9.9
+(`sudo ./install.sh`) eingerichtet wird. Ausgeführt wird das Update von
+diesem Dienst (`schiessstand-update`), nicht vom Server selbst.
+
 ## Archiv
 
 Archivierte Wettkämpfe als JSON-Datei exportieren und dabei auf Wunsch aus

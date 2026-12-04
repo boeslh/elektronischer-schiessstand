@@ -24,6 +24,20 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GO_VERSION="1.26.4"
 
+# --auto-update: ohne Rueckfragen nur die bereits installierten Komponenten
+# aktualisieren, jeweils mit den Vorgaben (bestehende Konfiguration bleibt) -
+# fuer den Update-Dienst der Update-Kachel (update/schiessstand-update.sh).
+# --user U: Systembenutzer der Dienste (sonst Rueckfrage, Vorgabe myshoot).
+AUTO_UPDATE=false
+CLI_USER=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --auto-update) AUTO_UPDATE=true; shift ;;
+    --user)        CLI_USER="$2"; shift 2 ;;
+    *) echo "Unbekannte Option: $1" >&2; exit 1 ;;
+  esac
+done
+
 # OFFLINE_DIR: von package.sh --with-deps mitgeliefertes Abhaengigkeiten-
 # Buendel (Go-Toolchain, Go-Modul-Cache, apt-.deb-Pakete) - existiert nur,
 # wenn das Archiv damit gepackt wurde (siehe dortigen Kommentar). Wo vorhanden,
@@ -87,6 +101,11 @@ ask_yn() {
   # ask_yn "Frage" default(j|n)  ->  Rueckgabewert 0=ja, 1=nein
   local prompt="$1" default="${2:-j}" reply hint
   [[ "$default" == "j" ]] && hint="[J/n]" || hint="[j/N]"
+  if $AUTO_UPDATE; then
+    echo "${prompt} ${hint} -> ${default} (automatisch)" >&2
+    [[ "$default" =~ ^[jJyY] ]]
+    return
+  fi
   read -r -p "${prompt} ${hint} " reply </dev/tty || reply=""
   reply="${reply:-$default}"
   [[ "$reply" =~ ^[jJyY] ]]
@@ -95,6 +114,11 @@ ask_yn() {
 ask_val() {
   # ask_val "Frage" "Standard"  ->  Ausgabe auf stdout
   local prompt="$1" default="$2" reply
+  if $AUTO_UPDATE; then
+    echo "${prompt} [${default}] -> ${default} (automatisch)" >&2
+    echo "${default}"
+    return
+  fi
   read -r -p "${prompt} [${default}] " reply </dev/tty || reply=""
   echo "${reply:-$default}"
 }
@@ -135,11 +159,11 @@ echo "╚═══════════════════════�
 # <komponente>/install-service.sh-Skripten fuer "sudo -u <user>" gebraucht,
 # curl fuer den Go-Download (Schritt 4), openssl fuer PSK/Passwort-Erzeugung.
 section "1/7 Basis-Pakete"
-apt_ensure sudo curl ca-certificates openssl
+apt_ensure sudo curl ca-certificates openssl python3
 
 # ── 1b. Systembenutzer ───────────────────────────────────────────────────────
 section "2/7 Systembenutzer"
-RUN_USER="$(ask_val "Unter welchem Benutzer sollen die Dienste laufen?" "myshoot")"
+RUN_USER="${CLI_USER:-$(ask_val "Unter welchem Benutzer sollen die Dienste laufen?" "myshoot")}"
 if id "${RUN_USER}" &>/dev/null; then
   echo "    Benutzer '${RUN_USER}' existiert bereits."
 else
@@ -168,6 +192,8 @@ else
       fi
     fi
   done
+  # Versionsdatei (Update-Kachel)
+  [[ -f "${SCRIPT_DIR}/release.json" ]] && cp "${SCRIPT_DIR}/release.json" "${TARGET_HOME}/release.json"
   chown -R "${RUN_USER}:${RUN_USER}" "${TARGET_HOME}"
   DEPLOY_DIR="${TARGET_HOME}"
 fi
@@ -237,7 +263,7 @@ if service_exists schiessstand-server; then
   echo "    Server ist bereits installiert ($(systemctl is-active schiessstand-server 2>/dev/null))."
   ask_yn "Server aktualisieren (Binary neu bauen, Konfiguration beibehalten, DB-Schema aktualisieren)?" j && INSTALL_SERVER=true
 else
-  ask_yn "Server (zentrale Verwaltung, Datenbank) installieren?" j && INSTALL_SERVER=true
+  $AUTO_UPDATE || { ask_yn "Server (zentrale Verwaltung, Datenbank) installieren?" j && INSTALL_SERVER=true || true; }
 fi
 
 STANDPC_EXISTING_COUNT="$(existing_standpc_lanes)"
@@ -245,7 +271,7 @@ if (( STANDPC_EXISTING_COUNT > 0 )); then
   echo "    StandPC ist bereits installiert (${STANDPC_EXISTING_COUNT} Instanz(en) gefunden)."
   ask_yn "StandPC aktualisieren (bestehende Konfiguration bleibt erhalten, kann pro Bahn ueberschrieben werden)?" j && INSTALL_STANDPC=true
 else
-  ask_yn "StandPC (Treffererfassung je Bahn) installieren?" j && INSTALL_STANDPC=true
+  $AUTO_UPDATE || { ask_yn "StandPC (Treffererfassung je Bahn) installieren?" j && INSTALL_STANDPC=true || true; }
 fi
 
 if service_exists schiessstand-preisanzeige; then
@@ -253,7 +279,7 @@ if service_exists schiessstand-preisanzeige; then
   echo "    Preisanzeige ist bereits installiert ($(systemctl is-active schiessstand-preisanzeige 2>/dev/null))."
   ask_yn "Preisanzeige aktualisieren?" j && INSTALL_PREISANZEIGE=true
 else
-  ask_yn "Preisanzeige/Display-Server (Kiosk/Ergebnisse) installieren?" n && INSTALL_PREISANZEIGE=true
+  $AUTO_UPDATE || { ask_yn "Preisanzeige/Display-Server (Kiosk/Ergebnisse) installieren?" n && INSTALL_PREISANZEIGE=true || true; }
 fi
 
 if service_exists schiessstand-wertmaschine; then
@@ -261,7 +287,7 @@ if service_exists schiessstand-wertmaschine; then
   echo "    Wertmaschine-Anbindung ist bereits installiert ($(systemctl is-active schiessstand-wertmaschine 2>/dev/null))."
   ask_yn "Wertmaschine-Anbindung aktualisieren?" j && INSTALL_WERTMASCHINE=true
 else
-  ask_yn "Wertmaschine-Anbindung (Disag RM III/IV) installieren?" n && INSTALL_WERTMASCHINE=true
+  $AUTO_UPDATE || { ask_yn "Wertmaschine-Anbindung (Disag RM III/IV) installieren?" n && INSTALL_WERTMASCHINE=true || true; }
 fi
 
 if ! $INSTALL_SERVER && ! $INSTALL_STANDPC && ! $INSTALL_PREISANZEIGE && ! $INSTALL_WERTMASCHINE; then
@@ -520,6 +546,23 @@ if $INSTALL_WERTMASCHINE; then
     echo "    Starte ${unit} neu ..."
     systemctl restart "${unit}" || true
   done
+fi
+
+# ── Update-Dienst (Update-Kachel) ─────────────────────────────────────────
+# Nur auf dem Server-Rechner: der Server legt Auftraege in
+# /var/lib/schiessstand-update ab, schiessstand-update.path startet den
+# Dienst (root), siehe update/schiessstand-update.sh.
+if $INSTALL_SERVER && [[ -f "${SCRIPT_DIR}/update/schiessstand-update.sh" ]]; then
+  section "Update-Dienst"
+  install -m 755 -o root -g root "${SCRIPT_DIR}/update/schiessstand-update.sh" /usr/local/sbin/schiessstand-update
+  install -m 644 "${SCRIPT_DIR}/update/schiessstand-update.service" /etc/systemd/system/schiessstand-update.service
+  install -m 644 "${SCRIPT_DIR}/update/schiessstand-update.path" /etc/systemd/system/schiessstand-update.path
+  mkdir -p /etc/schiessstand
+  echo "RUN_USER=${RUN_USER}" > /etc/schiessstand/update.env
+  install -d -m 2775 -o root -g "${RUN_USER}" /var/lib/schiessstand-update
+  systemctl daemon-reload
+  systemctl enable --now schiessstand-update.path >/dev/null 2>&1 || true
+  echo "    Update-Dienst eingerichtet (schiessstand-update.path aktiv)."
 fi
 
 # ── Zusammenfassung ──────────────────────────────────────────────────────────
