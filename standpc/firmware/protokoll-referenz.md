@@ -7,7 +7,7 @@ kann. Beschreibt den **Ist-Zustand**, keine geplanten Erweiterungen (dafür sieh
 `docs/remote-interaktion-konzept.md` im selben Repo).
 
 - Firmware-Datei: `src/schiessstand_firmware.ino`
-- Firmware-Version zum Zeitpunkt dieser Doku: **4.20.0**
+- Firmware-Version zum Zeitpunkt dieser Doku: **4.23.0**
 - Bei Abweichungen zwischen diesem Dokument und dem Quellcode gilt der
   Quellcode als maßgeblich.
 - Rev 4.9.0 hat die erste Umsetzungsstufe aus
@@ -102,6 +102,35 @@ kann. Beschreibt den **Ist-Zustand**, keine geplanten Erweiterungen (dafür sieh
   - Gespeicherte Offsets, Schallgeschwindigkeit und Zonen-Sätze werden nicht
     übernommen - **nach dem Update neu kalibrieren**.
 
+- Rev 4.21.0: **Erfassung und Rechenweg getrennt.** `SET ALGO=CLASSIC|RIM`
+  wählt nur noch den Rechenweg, das neue `SET BUFFER=0|1` die Erfassung
+  (5.2, 7.3d): `0` = Sammelfenster ab der ersten Mic-Flanke (bisher
+  CLASSIC), `1` = Piezo als Auslöser, Flanken rückwirkend aus dem
+  Ringpuffer (bisher RIM). Ohne gespeicherten Wert wird `BUFFER` aus `ALGO`
+  abgeleitet (`RIM` → 1), bestehende Geräte verhalten sich also gleich.
+  **Neu möglich:** `CLASSIC` + `BUFFER=1` (keine Flanke geht durch
+  Mündungsknall/Sperrzeit verloren, Auswertung wie CLASSIC) und `RIM` +
+  `BUFFER=0`. `shot` und `config` tragen das Feld `buffer`; `raw.ref` ist
+  nur bei `RIM` + `BUFFER=1` `"piezo"`. Hinweis für den Host: `SET ALGO=RIM`
+  schaltet die Erfassung **nicht** mehr mit um - für das bisherige
+  RIM-Verhalten `SET ALGO=RIM` **und** `SET BUFFER=1` senden.
+
+- Rev 4.22.0: **`ACTION TARGETCHANGE` für den Scheibenwechsel** (neue
+  Scheibe, Umschalten Probe → Wertung), siehe 5.5/7.5. Bei `PAPERAUTO=0`
+  wird nicht vorgeschoben (`"state":"skipped"`). Läuft gerade ein Vorschub
+  (z.B. vom letzten Schuss), wird der Scheibenwechsel vorgemerkt und direkt
+  danach ausgeführt (`"state":"queued"`) statt mit `"paper feed busy"`
+  abgelehnt zu werden. Die ok-Antwort trägt das neue Feld `state`.
+  `TESTSHOOTPAPER` bleibt unverändert.
+
+- Rev 4.23.0: **Serial-to-Ethernet-Adapter als zweiter Ausgabeweg**
+  (Adapter-UART, siehe 2.1). Neu `SET TRANSPORTMODE=WLAN|HYBRID|SERIAL`
+  (Default `WLAN` = Verhalten wie bisher) und `SET LINKBAUD`, beide wirken
+  nach `REBOOT` und gehören zum Netzwerk-Sicherheitsnetz (7.6, `NET
+  CONFIRM`). `SET LINKAUTH=0` schaltet die Signatur auf dem Adapter ab. Neues Telegramm `alive` (4.9) mit Quittung `ALIVE <n>` (5.4).
+  Während `CAL START` kommt zu jedem Kalibrierschuss **immer** ein
+  `raw`-Telegramm, auch bei `RAWLOG=0`. `status` trägt `transport`,
+  `confignet` zusätzlich `transport_active`, `link_baud` und `link_host_ok`.
 ---
 
 ## 1. Systemüberblick
@@ -172,6 +201,43 @@ kann. Beschreibt den **Ist-Zustand**, keine geplanten Erweiterungen (dafür sieh
   `SHOW #<id>`, die dadurch beim Stand-PC in den Timeout lief. Seit Rev
   4.12.0 wird `corr` an jede Zeile bis ca. 1000 Byte angehängt, also an
   alle Telegramme dieser Firmware.
+
+### 2.1 Adapter-UART für Serial-to-Ethernet (seit Rev 4.23.0)
+
+Für Stände ohne nutzbares WLAN kann ein Serial-to-Ethernet-Adapter an einen
+eigenen UART angeschlossen werden. Die USB-Konsole (GPIO1/3) bleibt davon
+getrennt.
+
+| | |
+|---|---|
+| Pins | UART2: ESP32-TX **GPIO33** → RX des Adapters, ESP32-RX **GPIO32** ← TX des Adapters, GND verbinden (`board_layout.h`, `LINK_TX_PIN`/`LINK_RX_PIN`). 3,3-V-Pegel |
+| Format | 8N1, Baudrate `SET LINKBAUD` (Default 115200) |
+| Ausgang | **nur JSON-Telegramme**, eine Zeile je Telegramm, Zeilenende `\n`. Bei gesetztem PSK mit Signatur-Präfix `<16 Hex> ` wie bei TCP, außer bei `SET LINKAUTH=0`. Keine `#`-Konsolenzeilen, kein Text aus `TESTMODE`/`LEVELMODE`, keine Boot-Meldungen |
+| Eingang | Befehle wie über TCP, mit derselben Signaturprüfung (abschaltbar mit `SET LINKAUTH=0`); kein Echo. Eine Zeile mit falscher Signatur wird nur auf dem Adapter mit `{"type":"error","msg":"auth"}` beantwortet |
+| Puffer | kein Offline-Puffer (der UART kennt keinen Verbindungszustand) - Lücken erkennt der Host an `seq` |
+
+Welche Telegramme über welchen Weg gehen, legt `SET TRANSPORTMODE` fest
+(wirkt nach `REBOOT`):
+
+| `TRANSPORTMODE` | TCP über WLAN | Adapter-UART | WLAN |
+|---|---|---|---|
+| `WLAN` (Default) | alle Telegramme | nur Antworten auf Befehle, die über den Adapter kamen | an (falls `SSID` gesetzt) |
+| `HYBRID` | alle Telegramme | alle Telegramme + `alive` | an (falls `SSID` gesetzt) |
+| `SERIAL` | – | alle Telegramme + `alive` | **aus** |
+
+Bei `HYBRID` bekommt ein Host, der beide Wege nutzt, jedes Telegramm zweimal
+und muss über `seq` aussortieren. Die USB-Konsole gibt in jedem Modus alles
+aus (wie bisher).
+
+**Lebenszeichen (`HYBRID`/`SERIAL`):** Alle 30 s sendet der ESP32 auf dem
+Adapter `{"type":"alive","n":<Nr>,...}` (4.9), das erste 3 s nach dem
+Boot. Der Host quittiert mit `ALIVE <Nr>` (5.4). Bleibt die Quittung zweimal
+in Folge aus, gilt der Host als getrennt (`link_host_ok:0` in `confignet`).
+
+**Licht bei `SERIAL`:** nach dem Boot 3 s an, danach aus. Mit der ersten
+Quittung an, nach zwei fehlenden Quittungen wieder aus. `ACTION LIGHT=ON|OFF`
+übersteuert das wie bisher. Bei `WLAN`/`HYBRID` folgt das Licht unverändert
+der TCP-Verbindung.
 
 ## 3. Verbindungslebenszyklus
 
@@ -282,6 +348,7 @@ Bei aktivem MCPWM-Capture (siehe `capture`):
 | `mics` | int | Anzahl Luft-Mikrofonkanäle (Hardware-Konstante, aktuell immer 6) |
 | `buffered` | uint | Anzahl aktuell im Reconnect-Ringpuffer wartender `shot`/`reject`-Zeilen (siehe 3.7) |
 | `test_mode` | 0/1 | ob `SET TESTMODE=1` aktiv ist |
+| `transport` | `"wlan"`/`"hybrid"`/`"serial"` | **seit Rev 4.23.0**: aktiver Ausgabeweg (`SET TRANSPORTMODE`, siehe 2.1) |
 | `capture` | `"isr"`\|`"mcpwm"` | **seit Rev 4.13.0**: **tatsächlich aktive** Zeitstempel-Erfassung der Luft-Mics. Kann trotz `SET CAPTURE=MCPWM` `"isr"` sein, wenn die MCPWM-Initialisierung beim Boot fehlschlug (Grund steht in der seriellen Boot-Ausgabe) |
 | `cap_sync_ns` | int | nur bei `capture:"mcpwm"`: Boot-Prüfung des Gruppen-Syncs (Soft-Catch Gruppe 1 gegen Anker aus Gruppe 0). Der Wert ist die Differenz zweier Callback-Latenzen, normal also nahe 0 (Betrag typ. < 2000). Bei mehr als ±20000 wäre der Boot auf ISR zurückgefallen |
 | `cap_check_ns` | int | nur bei `capture:"mcpwm"`: letzte Gegenprüfung der Zeitbasis (alle 10 s in Ruhephasen). Ebenfalls Differenz zweier Callback-Latenzen, normal nahe 0 (Betrag typ. < 2000) und ohne Trend über die Betriebszeit |
@@ -328,7 +395,7 @@ Gesendet: auf `SHOW`-Befehl, und automatisch am Ende von `CAL START`
  "mic_dist_um":[0,0,0,0,0,0],"mic_enabled":[1,1,1,1,1,1],"cal_shots":10,
  "mic_layout":"angled","bullet_shift_pct":30,"bullet_shift_cap_mm":3.00,
  "cluster_corr":1,"cluster_iter":5,"lsq":0,"lsq_pellet_r_mm":2.25,
- "algo":"classic","pellet_r_mm":2.25,"max_sigma_um":2000,"capture":"isr",
+ "algo":"classic","buffer":0,"pellet_r_mm":2.25,"max_sigma_um":2000,"capture":"isr",
  "walk_k":0.000,"walk_cal":0,"walk_max_us":150,
  "use_piezo":1,"piezo_req":1,"piezo_min_us":100,"piezo_max_us":1400,
  "test_cooldown_ms":3000,"offset_x_um":0,"offset_y_um":0,
@@ -357,7 +424,8 @@ Gesendet nur auf `SHOWNET`-Befehl (nicht automatisch bei Connect).
 {"type":"confignet","mac":"AA:BB:CC:DD:EE:FF","ssid":"MeinWLAN","pass":"****",
  "host":"192.168.1.10","port":9000,"static_ip":0,"ip":"","gateway":"",
  "subnet":"255.255.255.0","dns":"","wifi_ip":"192.168.1.42",
- "tcp_connected":true,"net_pending":false}
+ "tcp_connected":true,"transport":"wlan","transport_active":"wlan",
+ "link_baud":115200,"link_auth":1,"link_host_ok":0,"net_pending":false}
 ```
 
 | Feld | Bedeutung |
@@ -365,7 +433,12 @@ Gesendet nur auf `SHOWNET`-Befehl (nicht automatisch bei Connect).
 | `mac` | wie bei `status` (4.2) |
 | `pass` | **immer maskiert** als `"****"` falls gesetzt, sonst `""` - das tatsächliche Passwort wird nie ausgegeben |
 | `wifi_ip` | aktuelle WLAN-IP oder `"none"` falls nicht verbunden - **live**, keine Konfiguration |
-| `tcp_connected` | `true`/`false` - naturgemäß beim Empfänger dieser Nachricht immer `true` (er empfängt sie ja gerade über diese Verbindung) |
+| `tcp_connected` | `true`/`false` - beim Empfang über TCP naturgemäß immer `true` (er empfängt sie ja gerade über diese Verbindung) |
+| `transport` | **seit Rev 4.23.0**: gespeicherter `SET TRANSPORTMODE` (wirkt ab dem nächsten Boot) |
+| `transport_active` | **seit Rev 4.23.0**: tatsächlich aktiver Ausgabeweg (seit dem letzten Boot) |
+| `link_baud` | **seit Rev 4.23.0**: gespeicherte Baudrate des Adapter-UART (`SET LINKBAUD`) |
+| `link_auth` | **seit Rev 4.23.0**: 1 = Signatur auf dem Adapter-UART aktiv (`SET LINKAUTH`) |
+| `link_host_ok` | **seit Rev 4.23.0**: 1, wenn der Host das letzte `alive` quittiert hat und nicht zwei Quittungen in Folge fehlen (2.1) |
 | `net_pending` | **seit Rev 4.9.0**: `true`, solange eine per `SET SSID/PASS/HOST/PORT/STATIC/IP/GW/SUBNET/DNS` geänderte Netzwerkkonfiguration noch nicht per `NET CONFIRM` bestätigt wurde (siehe 5.6/7.6) |
 | `net_confirm_deadline_s` | nur vorhanden, wenn zusätzlich `net_pending:true` **und** das Gerät bereits mit den neuen Werten gebootet hat (Rücksprung-Watchdog aktiv): verbleibende Sekunden bis zum automatischen Rücksprung auf die zuletzt bestätigte Konfiguration |
 | übrige Felder | 1:1 die per `SET SSID/PASS/HOST/PORT/STATIC/IP/GW/SUBNET/DNS` konfigurierten Werte |
@@ -434,6 +507,7 @@ Stand-PC-Seite):
 |---|---|---|
 | `seq` | uint | fortlaufende Sequenznummer, beginnt bei 1 nach Boot oder `RESET`-Befehl, **überläuft nicht in der Praxis** (uint32). Bei `SET SENDREJECT=0` (Default) zählen nur `shot`-Telegramme, bei `SENDREJECT=1` alle Auslösungen (shot+reject zusammen) |
 | `algo` | `"classic"` oder `"rim"` | **seit Rev 4.11.0**, siehe oben bei `reject` und 4.5b |
+| `buffer` | 0/1 | **seit Rev 4.21.0**: Erfassung (`SET BUFFER`), mit der dieser Schuss erfasst wurde. Bei `algo:"classic"` ist `air_ns` in beiden Fällen relativ zur ersten Flanke |
 | `air_ns` | Array[6] von Arrays | **nur bei `algo:"classic"`** (siehe 4.5b für `algo:"rim"`): pro Mikrofonkanal (Index = Kanal, siehe 7.1) alle erfassten Flankenzeiten in ns relativ zum ersten Ereignis des Fensters (`firstAirCC`); leeres Array `[]` = Kanal hat in diesem Fenster nicht ausgelöst; **erste Flanke pro Kanal** (`air_ns[i][0]`) ist die für die Positionslösung verwendete Zeit; weitere Flanken (Nachschwinger/Mehrfachtrigger) sind rein informativ |
 | `air_w_ns` | Array[6] von int oder `null` | **seit Rev 4.14.0, nur bei aktivem MCPWM-Capture** (`status.capture:"mcpwm"`, sonst fehlt das Feld): Pulsbreite der ersten Flanke je Kanal in ns = Zeit, die das Mic-Signal über der Komparatorschwelle blieb (Maß für die Amplitude). `null` = keine plausible fallende Flanke (z.B. Breite > `WALKMAX`). Grundlage der `WALKK`-Korrektur; `air_ns` selbst bleibt **unkorrigiert** (Rohzeiten) |
 | `x_um_pre`,`y_um_pre`,`precision_um_pre`,`cluster_hits_pre` | — | **nur bei `SET DEBUG=3`**: Roh-Position vor dem Verifizierungsschritt (siehe 7.3), zum Vergleich mit dem finalen Ergebnis |
@@ -472,7 +546,7 @@ Lochrand-Modell). Das Telegrammformat bleibt strukturell gleich (`type`,
 definiert oder entfallen/kommen neu hinzu:
 
 ```json
-{"type":"shot","seq":44,"algo":"rim",
+{"type":"shot","seq":44,"algo":"rim","buffer":1,
  "air_ns":[[-820000,-819200],[-818300],[],[820,940],[-817100],[]],
  "x_um":12480,"y_um":-3190,"sigma_x_um":410,"sigma_y_um":390,
  "rms_ns":145,"t0_ns":-819180,"used_mask":47,"pos_valid":1,
@@ -531,7 +605,7 @@ Parametern nachrechnen.
 |---|---|---|
 | `seq` | uint | identisch zum unmittelbar vorausgehenden `shot` |
 | `algo` | `"classic"`\|`"rim"` | Pfad, der den Schuss ausgewertet hat |
-| `ref` | `"first"`\|`"piezo"` | Zeitnullpunkt aller `*_ns`-Werte: `"first"` (CLASSIC) = erste Flanke des Sammelfensters, identisch zu `air_ns` im `shot`; `"piezo"` (RIM) = Piezo-Flanke |
+| `ref` | `"first"`\|`"piezo"` | Zeitnullpunkt aller `*_ns`-Werte: `"piezo"` nur bei `algo:"rim"` mit `BUFFER=1` (Piezo-Flanke); sonst `"first"` = erste Flanke (bei CLASSIC identisch zu `air_ns` im `shot`, auch bei `BUFFER=1`) |
 | `capture` | `"isr"`\|`"mcpwm"` | aktive Erfassung. Bei `"isr"` sind die `fall_ns`-Listen immer leer |
 | `sound_act_mps`, `walk_k`, `walk_max_us`, `mic_dist_um`, `mic_en` | | zum Schusszeitpunkt aktive Werte (`mic_dist_um`/`mic_en` je Kanal, Index wie 7.1). Seit Rev 4.20.0 `mic_dist_um` statt `ofs_ns` |
 | `mic_pos_um` | Array[6] von [x,y,z] (0.001 mm) | **seit Rev 4.20.0**: tatsächlich gerechnete Mikrofon-Positionen (Anordnung `MIC_LAYOUT` inkl. `DIST<i>`) - der Simulator kann damit direkt rechnen |
@@ -635,6 +709,23 @@ Antwort auf `PING`.
 {"type":"pong"}
 ```
 
+### 4.9 `alive` — Lebenszeichen auf dem Adapter-UART (seit Rev 4.23.0)
+
+Nur auf dem Adapter-UART und nur bei `TRANSPORTMODE=HYBRID|SERIAL` (nicht
+über TCP, nicht auf der USB-Konsole): alle 30 s, das erste 3 s nach dem Boot.
+Der Host quittiert mit `ALIVE <n>` (5.4).
+
+```json
+{"type":"alive","n":12,"lane":1,"uptime_s":363,"host_ok":1}
+```
+
+| Feld | Bedeutung |
+|---|---|
+| `n` | fortlaufende Nummer seit dem Boot (ab 1) |
+| `lane` | Bahnnummer (`SET LANE`) |
+| `uptime_s` | Sekunden seit dem Boot |
+| `host_ok` | 1, solange die Quittungen ankommen (siehe 2.1) |
+
 ## 5. Befehle Stand-PC → ESP32 (Referenz)
 
 Alle Befehle sind einzeilige Texte (siehe Framing, Abschnitt 2). Antworten
@@ -663,6 +754,9 @@ Werte case-sensitiv.
 | `PASS` | Text | `""` | ✅ | WLAN-Passwort |
 | `HOST` | IP/Hostname | `192.168.1.10` | ✅ | Ziel-Host (Stand-PC) |
 | `PORT` | 1-65535 | 9000 | ✅ | TCP-Port des Stand-PC |
+| `TRANSPORTMODE` | `WLAN`\|`HYBRID`\|`SERIAL` | `WLAN` | ✅ | **seit Rev 4.23.0**: Ausgabeweg der Telegramme, siehe 2.1. Wirkt nach `REBOOT`. Antwort `{"type":"ok","set":"transportmode","value":"SERIAL","reboot_required":true}`, bei `HYBRID`/`SERIAL` ohne PSK zusätzlich `warn` |
+| `LINKBAUD` | 9600-921600 | 115200 | ✅ | **seit Rev 4.23.0**: Baudrate des Adapter-UART, wirkt nach `REBOOT` |
+| `LINKAUTH` | 0/1 | 1 | – | **seit Rev 4.23.0**: Signatur auf dem Adapter-UART. `0` = Telegramme ohne Signatur-Präfix, Befehle ohne Prüfung (jeder mit Zugang zum Adapter im LAN kann dann Befehle senden). Wirkt sofort; die `ok`-Antwort geht noch mit der bisherigen Einstellung raus. Bei aktivem `HYBRID`/`SERIAL` und `0` mit `warn`. TCP und USB-Konsole sind davon nicht betroffen |
 | `LANE` | 1-999 | 1 | – | Bahnnummer |
 | `DEBOUNCE` | 10-5000 (ms) | 100 | – | Sperrzeit nach einer Auslösung |
 | `SENDREJECT` | 0/1 | 0 | – | 0 = `reject` nur über Serial, ohne `seq`, zählt nicht in `seq`/`shots`; 1 = `reject` auch per TCP, mit gemeinsamer `seq` (Verhalten bis Rev 4.11.4), siehe 4.5 |
@@ -681,7 +775,8 @@ Werte case-sensitiv.
 | `CLUSTERITER` | 0-10 | 5 | – | **seit Rev 4.12.0**: zusätzliche Durchgänge, in denen der `RADIUS`-Cluster um den jeweils neuen Mittelpunkt neu gebildet wird (Mean-Shift, Abbruch sobald stabil); 0 = einmalig um die Stufe-1-Lösung (bis 4.11.5). Nur `ALGO=CLASSIC` |
 | `LSQ` | 0/1 | 0 | – | **seit Rev 4.12.0**: Endposition zusätzlich per Ausgleichsrechnung über alle ausgelösten Mics verfeinern (braucht ≥ 4 Mics, bei ≥ 5 Echo-Schutz durch probeweises Weglassen eines Mics). Bei Fehlschlag bleibt die Cluster-Position. Nur `ALGO=CLASSIC` |
 | `LSQPELLETR` | 0.0-5.0 (mm) | 2.25 | – | **seit Rev 4.12.0**: Lochrand-Radius für `LSQ` (0 = Punktquelle) - unabhängig von `PELLETR` (`ALGO=RIM`) |
-| `ALGO` | `CLASSIC`\|`RIM` | `CLASSIC` | – | **seit Rev 4.11.0**: Auswertepfad, siehe 4.5b/7.3b. `RIM` ignoriert `PIEZO=0` (Piezo ist dort immer der Trigger) |
+| `ALGO` | `CLASSIC`\|`RIM` | `CLASSIC` | – | **seit Rev 4.11.0**, seit Rev 4.21.0 **nur der Rechenweg**: `CLASSIC` = Dreier-Kombinationen + Cluster, `RIM` = gewichtete Ausgleichsrechnung mit Lochrand-Modell (siehe 4.5b/7.3b). Die Erfassung wählt `BUFFER`. Antwort `{"type":"ok","set":"algo","value":"RIM","buffer":1}` |
+| `BUFFER` | 0\|1 | 0 (ohne gespeicherten Wert: 1 bei `ALGO=RIM`) | – | **seit Rev 4.21.0**: Erfassung. `0` = Sammelfenster ab der ersten Mic-Flanke (Fenster `WINDOW`/`TDOA`, Sperrzeit `DEBOUNCE`/`REJECTLOCK`); `1` = Piezo ist der **einzige** Auslöser (`PIEZO=0` wird ignoriert, Antwort dann mit `warn`), die Mic-Flanken kommen rückwirkend aus dem Ringpuffer - Flanken aus Mündungsknall/Sperrzeit gehen nicht verloren. Siehe 7.3d |
 | `PELLETR` | 0.0-10.0 (mm) | 2.25 | – | Lochrand-Radius für `ALGO=RIM` (0=Punktquelle) |
 | `MAXSIGMA` | 0.0-50.0 (mm) | 2.0 | – | `clean`-Schwelle für `ALGO=RIM` (max. 1-Sigma-Unsicherheit) |
 | `PIEZO` | 0\|1 | 1 | – | Piezo als Trigger-Bestätigung nutzen |
@@ -704,7 +799,7 @@ Werte case-sensitiv.
 | `ZBAND` | 0–100000 | 45000 | 0.001 mm | **seit Rev 4.17.0**: halbe Breite des Schussbands (Grenze Zone B/C bei \|x\| = `ZBAND`) |
 | `ZBLEND` | 0–10000 | 2250 | 0.001 mm | **seit Rev 4.17.0**: lineare Überblendung ± um jede Zonengrenze (ein Diabolo am Rand trifft beide Bereiche) |
 | `ZCAL` | `<A\|B\|C>,<dist0>,…,<dist5>,<offx>,<offy>` bzw. `<A\|B\|C>,OFF` | OFF | 0.001 mm | **seit Rev 4.17.0**: Satz einer Zone, atomar (alle 8 Werte geprüft, dann geschrieben). Seit Rev 4.20.0 ohne Schallgeschwindigkeit: `dist` ±10000 wie `DIST<i>`, `offx/offy` ±50000. `OFF` = Zone nutzt die Basiswerte. Antwort `{"type":"ok","set":"zcal","zone":"A","valid":1}` |
-| `RAWLOG` | 0/1 | 0 | – | **seit Rev 4.16.0**: 1 = zu jedem gültigen Schuss ein `raw`-Telegramm mit allen unkorrigierten Flanken und Parametern (siehe 4.5c). Wirkt sofort |
+| `RAWLOG` | 0/1 | 0 | – | **seit Rev 4.16.0**: 1 = zu jedem gültigen Schuss ein `raw`-Telegramm mit allen unkorrigierten Flanken und Parametern (siehe 4.5c). Wirkt sofort. Seit Rev 4.23.0 kommt `raw` während `CAL START` unabhängig von diesem Wert immer |
 | `DHT` | 0/1 | 0 | – | **seit Rev 4.15.0**: 1 = Schallgeschwindigkeit aus der Temperatur des DHT22 (siehe 7.2; seit Rev 4.20.0 ohne Luftfeuchte), Messung alle 30 s in Ruhephasen, erste Messung ca. 2,5 s nach dem Einschalten. 0 = Ersatztemperatur `TEMP`. Wirkt sofort |
 | `PAPERFEED` | 10.0-100.0 (mm) | 50.0 | – | Vorschubstrecke je Auslösung |
 | `PAPERSPEED` | 0.5-30.0 (mm/s) | 5.0 | – | Geschwindigkeit 1. Hälfte, danach Abbremsrampe |
@@ -757,6 +852,7 @@ Ablauf im Detail siehe Abschnitt 7.4.
 | `REBOOT` | sofortiger Neustart (100 ms Verzögerung nach der Bestätigung) | `{"type":"ok","cmd":"reboot"}`, danach Verbindungsabbruch |
 | `FACTORY` | **löscht den kompletten NVS-Namespace** (alle `SET`-Werte inkl. WLAN-Zugangsdaten!) - erfordert danach `REBOOT` | `{"type":"ok","cmd":"factory","reboot_required":true}` |
 | `RESET` | setzt `shots`-Zähler und `seq`-Zähler auf 0 zurück, keine Konfigurationsänderung | `{"type":"ok","cmd":"reset"}` |
+| `ALIVE [<n>]` | **seit Rev 4.23.0**: Quittung für das Lebenszeichen `alive` (4.9, 2.1). `<n>` = Nummer aus dem `alive`, optional. Steuert bei `TRANSPORTMODE=SERIAL` das Licht | keine |
 | `TESTSHOOTPAPER` | löst genau einen Papiervorschub aus (wie nach einer echten Auslösung), **ohne** `shot`-Telegramm/Zählererhöhung - zum Testen der Mechanik. Fehler, falls bereits ein Vorschub läuft. | `{"type":"ok","cmd":"testshootpaper"}` oder `{"type":"error","msg":"paper feed busy"}` |
 
 ⚠️ **`FACTORY` ist unauthentifiziert erreichbar** - jeder mit TCP-Zugriff auf
@@ -775,7 +871,7 @@ Konfiguration zu ändern.
 | `ACTION LIGHT=ON` | schaltet die Standbeleuchtung (GPIO22) sofort fest an, **pausiert** die automatische Verbindungsanzeige (3.8) komplett | `{"type":"ok","action":"light","state":"on"}` |
 | `ACTION LIGHT=OFF` | wie `ON`, aber fest aus | `{"type":"ok","action":"light","state":"off"}` |
 | `ACTION LIGHT=AUTO` | gibt die Kontrolle zurück an die automatische Verbindungsanzeige | `{"type":"ok","action":"light","state":"auto"}` |
-| `ACTION TARGETCHANGE` | Scheibenwechsel/Papiervorschub - **identischer Codepfad wie `TESTSHOOTPAPER`** (5.4), nur unter einem für den produktiven Bedienfall sprechenden Namen: kein `shot`-Telegramm, kein Zähler-Inkrement, kein Abschluss-Telegramm (siehe 7.5) | `{"type":"ok","action":"targetchange"}` oder `{"type":"error","msg":"paper feed busy"}` |
+| `ACTION TARGETCHANGE` | Scheibenwechsel/Papiervorschub (neue Scheibe, Probe → Wertung) um `PAPERFEED` mm: kein `shot`-Telegramm, kein Zähler-Inkrement, kein Abschluss-Telegramm (siehe 7.5). **Seit Rev 4.22.0:** bei `PAPERAUTO=0` kein Vorschub; läuft gerade ein Vorschub, wird der Scheibenwechsel vorgemerkt und direkt danach ausgeführt (höchstens einer, manuelles Einfädeln verwirft ihn) | `{"type":"ok","action":"targetchange","state":"started"}`, `..."state":"queued"}`, `..."state":"skipped","reason":"paperauto"}` oder (nur während des manuellen Einfädelns) `{"type":"error","msg":"paper feed busy"}` |
 
 `ACTION LIGHT`-Zustand ist **nicht NVS-persistent** - nach jedem Reboot
 (auch nach `NET`-bedingtem Auto-Reboot, siehe 5.6) ist die Beleuchtung immer
@@ -934,17 +1030,10 @@ nicht. Empfohlenes Vorgehen: `CAPTURE=MCPWM`, `CAL RESET`, `WALKCAL=1`,
 
   | Anordnung | oben (AIR2/3) | mitte (AIR4/5) | unten (AIR0/1) | Entfernung zur Scheibenmitte |
   |---|---|---|---|---|
-  | `angled` (Default): auf die Scheibenmitte ausgerichtet | x=∓110,54, y=+75,46, z=25,15 | x=∓114,33, y=0, z=25,76 | x=∓110,54, y=−75,46, z=25,15 | oben/unten 136,18 mm, mitte 117,19 mm |
+  | `angled` (Default): auf die Scheibenmitte ausgerichtet | x=∓110,54, y=+75,46, z=25,15 | x=∓114,33, y=0, z=25,76 | x=∓110,54, y=−75,46, z=25,15 | oben/unten 136,18 mm, mitte 117,19 mm (Messelement/Membran, 3 mm hinter der Mikrofon-Vorderseite) |
   | `flat` (bis Rev 4.19): flach in der Seitenwand | x=∓115, y=+85, z=28 | x=∓115, y=0, z=28 | x=∓115, y=−85, z=28 | 145,72 / 118,36 mm |
 
-  (∓: links negativ, rechts positiv; mm.) Die `angled`-Werte sind die
-  Positionen des Messelements (Membran) aus der Vermessung vom 15.11.2026:
-  gemessen wurde die Mikrofon-Vorderseite (oben/unten x=∓108,1, y=±73,8,
-  z=24,6; mitte x=∓111,4, y=0, z=25,1), das Messelement liegt 3 mm weiter
-  auf der Linie zur Scheibenmitte. Vorher eingetragen waren x=∓109/∓113,
-  y=±75/0, z=24/25 (134,47 / 115,73 mm) - Geräte mit diesem Stand melden
-  diese Positionen in `mic_pos_um`; der Simulator erkennt sie weiterhin als
-  `angled`. Die Kalibrierung (`DIST<i>`)
+  (∓: links negativ, rechts positiv; mm.) Die Kalibrierung (`DIST<i>`)
   verschiebt jedes Mikrofon entlang seiner Linie zur Scheibenmitte, die
   Richtung bleibt fest. `SET STANDOFFPAPER`/`SET MICHALFX` gibt es nicht mehr.
   **Bis Rev 4.11.0** gab es zusätzlich einen
@@ -1005,7 +1094,10 @@ Gilt für `SET ALGO=CLASSIC` (Default). Für `SET ALGO=RIM` siehe 7.3b.
 
 ### 7.3b Auswertungs-Pipeline bei `SET ALGO=RIM` (seit Rev 4.11.0)
 
-Siehe `schusserkennung-rev5.md` für die vollständige Herleitung; Kurzfassung:
+Siehe `schusserkennung-rev5.md` für die vollständige Herleitung; Kurzfassung.
+Seit Rev 4.21.0 gelten die Punkte 1 und 2 nur bei `SET BUFFER=1`; mit
+`BUFFER=0` rechnet RIM mit den Flanken des Sammelfensters (Bezug = erste
+Flanke, Einschlag in `[-maxDist/c, 0]`), siehe 7.3d.
 
 1. **Ringpuffer statt Sammelfenster:** jede Luft-Mic-Flanke wird laufend in
    einem Ringpuffer je Kanal aufgezeichnet, unabhängig von Sperrzeit/
@@ -1057,6 +1149,35 @@ Der Server-Simulator rechnet identisch (`server/sim_zones.go`); die Sätze
 entstehen dort per Foto-Kalibrierung („One-Click“) und werden per `SET ZCAL`
 übertragen. `CAL START` und `CAL IMPORT` ändern nur die Basiswerte, `CAL RESET`
 verwirft zusätzlich die Zonen-Sätze.
+
+### 7.3d Erfassung (`SET BUFFER`) und Rechenweg (`SET ALGO`), seit Rev 4.21.0
+
+| | `ALGO=CLASSIC` | `ALGO=RIM` |
+|---|---|---|
+| `BUFFER=0` (Default) | bisheriges CLASSIC | RIM mit den Flanken des Sammelfensters |
+| `BUFFER=1` | **neu:** Sammelfenster rückwirkend aus dem Ringpuffer, dann CLASSIC | bisheriges RIM |
+
+**`BUFFER=0`:** Die erste Mic-Flanke nach Ablauf der Sperrzeit öffnet das
+Sammelfenster; je Kanal zählen Flanken bis `TDOA` danach. Flanken vor dem
+Fenster oder während der Sperrzeit gehen verloren - öffnet z.B. der
+Mündungsknall das Fenster, fehlen die Einschlag-Flanken (Folge: `reject`).
+
+**`BUFFER=1`:** Die Mics schreiben laufend in einen Ringpuffer (32 Flanken
+je Kanal), ausgelöst wird nur durch das Piezo. Nach der Wartezeit wird
+rückwirkend ausgewertet:
+
+- `ALGO=CLASSIC`: erste Flanke = früheste Mic-Flanke in
+  `[Piezo − PIEZOMAX, Piezo − PIEZOMIN]` (dieselbe Bedingung, die bei
+  `BUFFER=0` für `piezo_ok` gilt), je Kanal die Flanken bis `TDOA` danach.
+  Damit läuft die gewohnte CLASSIC-Auswertung inkl. Zonen, `CAL START` und
+  `clean`-Bewertung. Ein früherer Mündungsknall oder eine Flanke in der
+  Sperrzeit stört nicht mehr.
+- `ALGO=RIM`: wie 7.3b.
+
+Voraussetzung für `BUFFER=1` ist ein funktionierendes Piezo - ohne
+Piezo-Flanke wird nichts ausgewertet. Nach einem Wechsel von `BUFFER` oder
+`ALGO` neu kalibrieren (`CAL START`), da sich die verwendeten Flanken
+ändern können.
 
 ### 7.4 Kalibrierungsablauf (`CAL START`)
 
@@ -1123,11 +1244,13 @@ Entfernungskorrekturen `DIST0..DIST5`, seit Rev 4.20.0 statt der Timing-Offsets
   Überlappung). `TESTSHOOTPAPER` bleibt zusätzlich für Diagnosezwecke
   bestehen - beide Befehle sind austauschbar, nur die Namensgebung
   unterscheidet sich.
-- **Stand-PC (ab 2026-11)** sendet `ACTION TARGETCHANGE` automatisch bei
-  jeder neuen Scheibe und beim Wechsel Probe -> Wertung (höchstens einmal
-  zwischen zwei Schüssen, bei `"paper feed busy"` mit Wiederholung, nicht bei
-  `PAPERAUTO=0`), siehe `standpc/targetchange.go`. Der erste Schuss danach
-  bekommt in der Datenbank `shots.paper_feeds_before=1`.
+- **Seit Rev 4.22.0** unterscheiden sich die beiden: `ACTION TARGETCHANGE`
+  beachtet `PAPERAUTO` (bei 0 kein Vorschub, `"state":"skipped"`) und wird
+  bei laufendem Vorschub vorgemerkt statt abgelehnt (`"state":"queued"`).
+  Der Host kann den Befehl also bei jeder neuen Scheibe und beim Umschalten
+  Probe → Wertung einfach senden, ohne `PAPERAUTO` vorher abzufragen oder
+  bei `busy` zu wiederholen. `TESTSHOOTPAPER` verhält sich wie bisher
+  (unabhängig von `PAPERAUTO`, `"paper feed busy"` bei Überlappung).
 
 ### 7.6 Netzwerk-Sicherheitsnetz (seit Rev 4.9.0)
 
@@ -1137,7 +1260,11 @@ dauerhaft unerreichbar macht - nach Vorbild der "Bestätigen Sie die neue
 Einstellung innerhalb von X Sekunden"-Mechanik gängiger Router.
 
 **Betroffene Keys:** `SSID`, `PASS`, `HOST`, `PORT`, `STATIC`, `IP`, `GW`/
-`GATEWAY`, `SUBNET`, `DNS` (alle mit ✅ in der Tabelle in 5.2).
+`GATEWAY`, `SUBNET`, `DNS` (alle mit ✅ in der Tabelle in 5.2), seit Rev
+4.23.0 auch `TRANSPORTMODE` und `LINKBAUD` (NVS `transport_prv`/
+`lbaud_prv`). Nach einem Wechsel auf `SERIAL` muss `NET CONFIRM` also über
+den Adapter kommen - sonst schaltet das Gerät nach 3 Minuten auf den
+vorherigen Modus (und damit WLAN) zurück.
 
 **Ablauf:**
 

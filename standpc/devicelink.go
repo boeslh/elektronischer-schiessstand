@@ -37,52 +37,135 @@ import (
 
 var ErrDeviceNotConnected = errors.New("kein Geraet verbunden")
 
-// DeviceLink haelt die aktuell aktive Schreibverbindung zum ESP32 (TCP-Conn
-// oder Serial-Port). SetActive/Clear werden von tcp.go/serial.go bei
-// Verbindungsauf-/-abbau aufgerufen; Clear loescht nur, wenn w noch der
-// aktuell aktive Writer ist (verhindert ein Race, falls eine neue
+// Verbindungswege zum ESP32. Bei mehreren gleichzeitig verbundenen Wegen
+// (Firmware TRANSPORTMODE=HYBRID: WLAN + Adapter) gehen Befehle ueber den
+// ersten verfuegbaren in linkPathOrder - die Antwort kommt laut Protokoll
+// ueber denselben Weg zurueck (protokoll-referenz.md 2.1).
+const (
+	PathTCP     = "tcp"     // ESP32 verbindet sich per WLAN (tcp.go)
+	PathAdapter = "adapter" // Stand-PC verbindet sich zum Serial-to-Ethernet-Adapter (adapter.go)
+	PathSerial  = "serial"  // USB-Kabel (serial.go)
+)
+
+var linkPathOrder = []string{PathTCP, PathAdapter, PathSerial}
+
+type linkPath struct {
+	w    io.Writer
+	sign bool // mit PSK signieren (TCP, Adapter mit LINKAUTH=1)
+	// usable: optionale Pruefung, ob ueber den Weg gerade ein Geraet
+	// erreichbar ist (Adapter: TCP-Verbindung steht auch ohne ESP32, siehe
+	// adapter.go) - nil = immer.
+	usable func() bool
+}
+
+// DeviceLink haelt die aktuell aktiven Schreibverbindungen zum ESP32 (je Weg
+// hoechstens eine). SetPath/ClearPath werden von tcp.go/adapter.go/serial.go
+// bei Verbindungsauf-/-abbau aufgerufen; ClearPath loescht nur, wenn w noch
+// der aktive Writer des Wegs ist (verhindert ein Race, falls eine neue
 // Verbindung eine alte beim Schliessen ueberholt).
 type DeviceLink struct {
 	psk []byte // anlagenweiter Pre-Shared Key, leer = Signieren aus (siehe Dateikopf)
 
-	mu     sync.Mutex
-	writer io.Writer
-	isTCP  bool
+	mu    sync.Mutex
+	paths map[string]linkPath
 }
 
 // NewDeviceLink: psk darf leer sein (Feature dann inaktiv, siehe Dateikopf).
 func NewDeviceLink(psk []byte) *DeviceLink { return &DeviceLink{psk: psk} }
 
-func (d *DeviceLink) SetActive(w io.Writer, isTCP bool) {
+func (d *DeviceLink) SetPath(name string, w io.Writer, sign bool, usable func() bool) {
 	d.mu.Lock()
-	d.writer = w
-	d.isTCP = isTCP
+	if d.paths == nil {
+		d.paths = map[string]linkPath{}
+	}
+	d.paths[name] = linkPath{w: w, sign: sign, usable: usable}
 	d.mu.Unlock()
+}
+
+func (d *DeviceLink) ClearPath(name string, w io.Writer) {
+	d.mu.Lock()
+	if p, ok := d.paths[name]; ok && p.w == w {
+		delete(d.paths, name)
+	}
+	d.mu.Unlock()
+}
+
+// SetActive/Clear: bisherige Schnittstelle (TCP bzw. Serial).
+func (d *DeviceLink) SetActive(w io.Writer, isTCP bool) {
+	if isTCP {
+		d.SetPath(PathTCP, w, true, nil)
+	} else {
+		d.SetPath(PathSerial, w, false, nil)
+	}
 }
 
 func (d *DeviceLink) Clear(w io.Writer) {
-	d.mu.Lock()
-	if d.writer == w {
-		d.writer = nil
-	}
-	d.mu.Unlock()
+	d.ClearPath(PathTCP, w)
+	d.ClearPath(PathSerial, w)
 }
 
-// Send schreibt eine Befehlszeile (ohne "\n" - wird hier angehaengt) an die
-// aktuell aktive Verbindung - signiert, wenn es sich um TCP handelt und ein
+// Paths: Namen der aktuell verbundenen Wege (fuer die Admin-GUI).
+func (d *DeviceLink) Paths() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []string
+	for _, n := range linkPathOrder {
+		if _, ok := d.paths[n]; ok {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// HasOtherPath: ob ausser name noch ein anderer Weg verbunden ist.
+func (d *DeviceLink) HasOtherPath(name string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for n := range d.paths {
+		if n != name {
+			return true
+		}
+	}
+	return false
+}
+
+// Send schreibt eine Befehlszeile (ohne "\n" - wird hier angehaengt) ueber
+// den ersten verfuegbaren Weg - signiert, wenn der Weg das verlangt und ein
 // PSK konfiguriert ist (siehe Dateikopf).
 func (d *DeviceLink) Send(line string) error {
 	d.mu.Lock()
-	w := d.writer
-	isTCP := d.isTCP
+	var p linkPath
+	found := false
+	for _, n := range linkPathOrder {
+		if c, ok := d.paths[n]; ok && (c.usable == nil || c.usable()) {
+			p, found = c, true
+			break
+		}
+	}
 	d.mu.Unlock()
-	if w == nil {
+	if !found {
 		return ErrDeviceNotConnected
 	}
-	if isTCP && len(d.psk) > 0 {
+	return d.write(p, line)
+}
+
+// SendVia schreibt gezielt ueber einen Weg (z.B. ALIVE-Quittung ueber den
+// Adapter, auf dem das alive kam).
+func (d *DeviceLink) SendVia(name, line string) error {
+	d.mu.Lock()
+	p, ok := d.paths[name]
+	d.mu.Unlock()
+	if !ok {
+		return ErrDeviceNotConnected
+	}
+	return d.write(p, line)
+}
+
+func (d *DeviceLink) write(p linkPath, line string) error {
+	if p.sign && len(d.psk) > 0 {
 		line = signLine(line, d.psk)
 	}
-	_, err := io.WriteString(w, line+"\n")
+	_, err := io.WriteString(p.w, line+"\n")
 	return err
 }
 

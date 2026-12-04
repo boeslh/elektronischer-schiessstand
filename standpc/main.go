@@ -18,6 +18,7 @@
 package main
 
 import (
+	"net"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -42,14 +43,23 @@ type SensorPos struct {
 type Config struct {
 	LaneNo int `json:"lane_no"`
 
-	// Transport: "serial", "tcp" oder "both"
-	//   serial: ESP32 per USB-Kabel an diesem PC
-	//   tcp:    ESP32 verbindet sich per WLAN/LAN zu diesem PC
-	//   both:   beide Kanaele parallel aktiv (z.B. Umruestphase)
+	// Transport: "serial", "tcp", "both", "adapter" oder "tcp+adapter"
+	//   serial:      ESP32 per USB-Kabel an diesem PC
+	//   tcp:         ESP32 verbindet sich per WLAN/LAN zu diesem PC
+	//   both:        serial + tcp parallel (z.B. Umruestphase)
+	//   adapter:     Stand-PC verbindet sich zum Serial-to-Ethernet-Adapter
+	//                (Firmware ab 4.23.0, TRANSPORTMODE=SERIAL), adapter.go
+	//   tcp+adapter: WLAN und Adapter parallel (TRANSPORTMODE=HYBRID)
 	Transport  string `json:"transport"`
 	SerialPort string `json:"serial_port"` // z.B. "/dev/ttyUSB0"
 	BaudRate   int    `json:"baud_rate"`   // 115200
 	TCPListen  string `json:"tcp_listen"`  // z.B. ":9000"
+	// AdapterAddr: Serial-to-Ethernet-Adapter im TCP-Server-Modus, z.B.
+	// "192.168.2.50:8234" (Transport adapter bzw. tcp+adapter)
+	AdapterAddr string `json:"adapter_addr"`
+	// AdapterAuth: Signatur auf dem Adapter-Weg (Firmware SET LINKAUTH,
+	// Default an). false nur zusammen mit LINKAUTH=0 am Geraet.
+	AdapterAuth *bool `json:"adapter_auth,omitempty"`
 
 	// Anlagenweiter Pre-Shared Key (64 Hex-Zeichen = 32 Byte) fuer die
 	// HMAC-Authentifizierung der TCP-Verbindung zum ESP32 (identisch zu
@@ -272,12 +282,17 @@ func loadConfig(path string) (*Config, error) {
 	switch cfg.Transport {
 	case "":
 		cfg.Transport = "serial" // rueckwaertskompatibel
-	case "serial", "tcp", "both":
+	case "serial", "tcp", "both", "adapter", "tcp+adapter":
 	default:
-		return nil, fmt.Errorf("transport muss serial, tcp oder both sein, "+
+		return nil, fmt.Errorf("transport muss serial, tcp, both, adapter oder tcp+adapter sein, "+
 			"nicht %q", cfg.Transport)
 	}
-	if (cfg.Transport == "tcp" || cfg.Transport == "both") && cfg.TCPListen == "" {
+	if cfg.usesAdapter() {
+		if _, _, err := net.SplitHostPort(cfg.AdapterAddr); err != nil {
+			return nil, fmt.Errorf("transport %q braucht adapter_addr (host:port), nicht %q", cfg.Transport, cfg.AdapterAddr)
+		}
+	}
+	if (cfg.Transport == "tcp" || cfg.Transport == "both" || cfg.Transport == "tcp+adapter") && cfg.TCPListen == "" {
 		cfg.TCPListen = ":9000"
 	}
 	if (cfg.Transport == "serial" || cfg.Transport == "both") &&
@@ -528,6 +543,7 @@ func main() {
 	link := NewDeviceLink(esp32PSK)
 	cmds := NewCommandManager(link)
 	deviceState := NewDeviceState()
+	deviceState.SetPathsFunc(link.Paths)
 
 	// Scorer-Map: je Scheibe einen eigenen Scorer
 	scorers := make(map[int]*Scorer)
@@ -685,10 +701,24 @@ func main() {
 	case "both":
 		go runTCPReader(ctx, cfg, rawCh, link, cmds, deviceState)
 		runSerialReader(ctx, cfg, rawCh, link, cmds, deviceState)
+	case "adapter":
+		runAdapterReader(ctx, cfg, rawCh, link, cmds, deviceState)
+	case "tcp+adapter":
+		go runAdapterReader(ctx, cfg, rawCh, link, cmds, deviceState)
+		runTCPReader(ctx, cfg, rawCh, link, cmds, deviceState)
 	}
 
 	close(rawCh)
 	log.Printf("Beendet.")
+}
+
+func (c *Config) usesAdapter() bool {
+	return c.Transport == "adapter" || c.Transport == "tcp+adapter"
+}
+
+// adapterSigned: Signatur auf dem Adapter-Weg (Default an).
+func (c *Config) adapterSigned() bool {
+	return c.AdapterAuth == nil || *c.AdapterAuth
 }
 
 // processShot: dekodiertes ESP32-Telegramm -> vollstaendiger Shot.

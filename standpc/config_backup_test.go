@@ -20,6 +20,12 @@ func TestDeviceConfigSettings_CoversAllAdminKeys(t *testing.T) {
 			if k.Key == "ZHOLE" {
 				continue // setzt der Stand-PC je Scheibe selbst, bewusst nicht gesichert
 			}
+			if adminKeysFrom421[k.Key] { // BUFFER: erst ab Firmware 4.21.0, unten geprueft
+				if _, ok := got[k.Key]; ok {
+					t.Errorf("Firmware %s: %s gesichert, kennt das Geraet nicht", fw, k.Key)
+				}
+				continue
+			}
 			if _, ok := got[k.Key]; ok == other[k.Key] {
 				t.Errorf("Firmware %s: Schluessel %s gesichert=%v, erwartet %v", fw, k.Key, ok, !other[k.Key])
 			}
@@ -27,6 +33,12 @@ func TestDeviceConfigSettings_CoversAllAdminKeys(t *testing.T) {
 		if want := map[string]string{"4.15": "flat", "4.20": "angled"}[fw]; got["MICLAYOUT"] != want {
 			t.Errorf("Firmware %s: MICLAYOUT=%q, erwartet %q", fw, got["MICLAYOUT"], want)
 		}
+	}
+	c421 := transferTestConfig415()
+	one := 1
+	c421.Buffer = &one
+	if got := deviceConfigSettings(c421); got["BUFFER"] != "1" {
+		t.Errorf("Firmware 4.21: BUFFER=%q, erwartet 1", got["BUFFER"])
 	}
 	c := transferTestConfig415()
 	c.PaperTrigger = "piezo"

@@ -21,6 +21,8 @@ class AppSettings {
   int laneNo;
   int espPort;
   String psk;
+  // Serial-to-Ethernet-Adapter (host:port), leer = nur WLAN
+  String adapter;
   AppSettings({
     required this.url,
     required this.scale,
@@ -28,6 +30,7 @@ class AppSettings {
     this.laneNo = 1,
     this.espPort = 9201,
     this.psk = '',
+    this.adapter = '',
   });
 
   /// Adresse, mit der sich die Anzeige verbindet.
@@ -42,6 +45,7 @@ class AppSettings {
       laneNo: p.getInt('embedded_lane') ?? 1,
       espPort: p.getInt('embedded_esp_port') ?? 9201,
       psk: p.getString('embedded_psk') ?? '',
+      adapter: p.getString('embedded_adapter') ?? '',
     );
   }
 
@@ -53,12 +57,13 @@ class AppSettings {
     await p.setInt('embedded_lane', laneNo);
     await p.setInt('embedded_esp_port', espPort);
     await p.setString('embedded_psk', psk);
+    await p.setString('embedded_adapter', adapter);
   }
 
   /// Eingebauten Stand-PC passend zu den Einstellungen starten bzw. beenden.
   Future<void> applyEmbedded() async {
     if (embedded) {
-      await StandPcHost.start(laneNo: laneNo, espPort: espPort, psk: psk);
+      await StandPcHost.start(laneNo: laneNo, espPort: espPort, psk: psk, adapter: adapter);
     } else {
       await StandPcHost.stop();
     }
@@ -88,6 +93,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _lane = TextEditingController(text: '${widget.settings.laneNo}');
   late final TextEditingController _port = TextEditingController(text: '${widget.settings.espPort}');
   late final TextEditingController _psk = TextEditingController(text: widget.settings.psk);
+  late final TextEditingController _adapter = TextEditingController(text: widget.settings.adapter);
   late double _scale = widget.settings.scale;
   late bool _embedded = widget.settings.embedded;
   String _test = '';
@@ -153,7 +159,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final lane = int.tryParse(_lane.text.trim());
       final port = int.tryParse(_port.text.trim());
       final psk = _psk.text.trim();
+      final adapter = _adapter.text.trim();
       String? err;
+      if (adapter.isNotEmpty && !RegExp(r'^[^\s:]+:\d{1,5}$').hasMatch(adapter)) {
+        err = 'Adapter: Adresse:Port, z.B. 192.168.2.50:8234, oder leer.';
+      }
       if (lane == null || lane < 1 || lane > 99) err = 'Standnummer 1–99 eingeben.';
       if (port == null || port < 1025 || port > 65535) err = 'Port 1025–65535 eingeben.';
       if (psk.isNotEmpty && !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(psk)) {
@@ -167,7 +177,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return;
       }
       final s = AppSettings(url: widget.settings.url, scale: _scale, embedded: true,
-          laneNo: lane!, espPort: port!, psk: psk);
+          laneNo: lane!, espPort: port!, psk: psk, adapter: adapter);
       await s.save();
       await s.applyEmbedded();
       widget.onSaved(s);
@@ -182,7 +192,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final s = AppSettings(url: url, scale: _scale, embedded: false,
-        laneNo: widget.settings.laneNo, espPort: widget.settings.espPort, psk: widget.settings.psk);
+        laneNo: widget.settings.laneNo, espPort: widget.settings.espPort, psk: widget.settings.psk,
+        adapter: widget.settings.adapter);
     await s.save();
     if (widget.settings.embedded) await s.applyEmbedded(); // eingebauten Stand-PC beenden
     widget.onSaved(s);
@@ -220,6 +231,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         decoration: const InputDecoration(
           labelText: 'Schlüssel der Anlage (esp32_psk_hex, optional)',
           hintText: '64 Hex-Zeichen wie in der config.json der Stand-PCs',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _adapter,
+        decoration: const InputDecoration(
+          labelText: 'Serial-to-Ethernet-Adapter (optional)',
+          hintText: 'z.B. 192.168.2.50:8234 – leer = nur WLAN',
+          helperText: 'Firmware ab 4.23, Adapter als TCP-Server; WLAN bleibt zusätzlich aktiv',
           border: OutlineInputBorder(),
         ),
       ),

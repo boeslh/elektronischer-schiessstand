@@ -19,11 +19,13 @@ const embeddedUrl = 'http://127.0.0.1:$embeddedHttpPort';
 class StandPcHost {
   static const _ch = MethodChannel('de.schiessstand.standanzeige/standpc');
 
-  static String config({required int laneNo, required int espPort, required String psk}) {
+  static String config({required int laneNo, required int espPort, required String psk, String adapter = ''}) {
     return const JsonEncoder.withIndent('  ').convert({
       'lane_no': laneNo,
       'standalone': true,
-      'transport': 'tcp',
+      // mit Serial-to-Ethernet-Adapter zusaetzlich zum WLAN (adapter.go)
+      'transport': adapter.trim().isEmpty ? 'tcp' : 'tcp+adapter',
+      if (adapter.trim().isNotEmpty) 'adapter_addr': adapter.trim(),
       'tcp_listen': ':$espPort',
       // auf allen Schnittstellen: der Server holt die Durchgaenge ueber das
       // WLAN ab und kann Disziplinen uebertragen
@@ -48,8 +50,8 @@ class StandPcHost {
     });
   }
 
-  static Future<void> start({required int laneNo, required int espPort, required String psk}) =>
-      _ch.invokeMethod('start', {'config': config(laneNo: laneNo, espPort: espPort, psk: psk)});
+  static Future<void> start({required int laneNo, required int espPort, required String psk, String adapter = ''}) =>
+      _ch.invokeMethod('start', {'config': config(laneNo: laneNo, espPort: espPort, psk: psk, adapter: adapter)});
 
   static Future<void> stop() => _ch.invokeMethod('stop');
 

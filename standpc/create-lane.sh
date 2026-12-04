@@ -18,8 +18,10 @@
 #
 # Optionen:
 #   --lane N           Stand-Nummer (Pflicht, 1–99)
-#   --transport MODE   serial | tcp | both  (Standard: tcp)
+#   --transport MODE   serial | tcp | both | adapter | tcp+adapter  (Standard: tcp)
 #   --serial-port DEV  Serieller Port, z.B. /dev/ttyUSB1  (nur bei serial/both)
+#   --adapter H:P      Serial-to-Ethernet-Adapter (TCP-Server), z.B. 192.168.2.50:8234
+#                      (setzt --transport adapter, falls nicht anders angegeben)
 #   --http-port PORT   Überschreibt auto-berechneten HTTP-Port
 #   --tcp-port  PORT   Überschreibt auto-berechneten ESP32-TCP-Port
 #   --install          Service direkt mit sudo installieren
@@ -29,6 +31,7 @@
 #   ./create-lane.sh --lane 2
 #   ./create-lane.sh --lane 3 --transport serial --serial-port /dev/ttyUSB2
 #   ./create-lane.sh --lane 4 --install
+#   ./create-lane.sh --lane 5 --adapter 192.168.2.55:8234
 # ============================================================================
 set -euo pipefail
 
@@ -39,13 +42,16 @@ TRANSPORT="tcp"
 SERIAL_PORT=""
 HTTP_PORT=""
 TCP_PORT=""
+ADAPTER=""
+TRANSPORT_SET=false
 DO_INSTALL=false
 DO_LIST=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --lane)         LANE_NO="$2";      shift 2 ;;
-    --transport)    TRANSPORT="$2";    shift 2 ;;
+    --transport)    TRANSPORT="$2"; TRANSPORT_SET=true; shift 2 ;;
+    --adapter)      ADAPTER="$2";      shift 2 ;;
     --serial-port)  SERIAL_PORT="$2";  shift 2 ;;
     --http-port)    HTTP_PORT="$2";    shift 2 ;;
     --tcp-port)     TCP_PORT="$2";     shift 2 ;;
@@ -54,6 +60,13 @@ while [[ $# -gt 0 ]]; do
     *) echo "Unbekannte Option: $1" >&2; exit 1 ;;
   esac
 done
+
+if [[ -n "$ADAPTER" ]] && ! $TRANSPORT_SET; then
+  TRANSPORT="adapter"
+fi
+if [[ "$TRANSPORT" == "adapter" || "$TRANSPORT" == "tcp+adapter" ]] && [[ -z "$ADAPTER" ]]; then
+  echo "Transport $TRANSPORT braucht --adapter HOST:PORT" >&2; exit 1
+fi
 
 # ── Liste ────────────────────────────────────────────────────────────────────
 if $DO_LIST; then
@@ -130,7 +143,8 @@ echo "==> Erstelle Lane-$LANE_NO Konfiguration: $CONFIG_FILE"
 echo "    HTTP-Port (Anzeige)  : $HTTP_PORT"
 echo "    TCP-Port  (ESP32)    : $TCP_PORT"
 echo "    Transport            : $TRANSPORT"
-[[ "$TRANSPORT" != "tcp" ]] && echo "    Serieller Port       : $SERIAL_PORT"
+[[ "$TRANSPORT" == "serial" || "$TRANSPORT" == "both" ]] && echo "    Serieller Port       : $SERIAL_PORT"
+[[ -n "$ADAPTER" ]] && echo "    Adapter              : $ADAPTER"
 echo ""
 
 # ── Config-JSON generieren ────────────────────────────────────────────────────
@@ -145,6 +159,8 @@ cfg["http_listen"] = "${HTTP_PORT}"
 cfg["transport"]   = "${TRANSPORT}"
 cfg["tcp_listen"]  = "${TCP_PORT}"
 cfg["serial_port"] = "${SERIAL_PORT}"
+if "${ADAPTER}":
+    cfg["adapter_addr"] = "${ADAPTER}"
 cfg["shot_log_dir"] = "${LOG_DIR}"
 
 with open("${CONFIG_FILE}", "w") as f:

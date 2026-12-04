@@ -232,6 +232,7 @@
 
 <script>
 let configKeys = [];
+let keysFrom421 = [], keysFrom423 = []; // erst ab Firmware 4.21.0 (BUFFER) bzw. 4.23.0 (Adapter)
 let keysFrom420 = [], keysUntil419 = []; // Schluessel nur ab Firmware 4.20.0 bzw. nur bis 4.19
 let networkKeys = [];
 
@@ -302,7 +303,7 @@ const CONFIG_GROUPS = [
   {id: 'zones', name: 'Zonen-Kalibrierung', desc: 'je Bereich eigener Satz (ab Firmware 4.17.0)',
    keys: ['ZONES', 'ZHOLE', 'ZBAND', 'ZBLEND', 'ZCALA', 'ZCALB', 'ZCALC']},
   {id: 'pos', name: 'Positionsbestimmung', desc: 'Auswertepfad, Kugeldurchmesser-Korrektur, Cluster, LSQ',
-   keys: ['ALGO', 'TDOA', 'BSHIFTPCT', 'BSHIFTCAP', 'RADIUS', 'CLUSTERCORR', 'CLUSTERITER', 'LSQ', 'LSQPELLETR', 'PELLETR']},
+   keys: ['ALGO', 'BUFFER', 'TDOA', 'BSHIFTPCT', 'BSHIFTCAP', 'RADIUS', 'CLUSTERCORR', 'CLUSTERITER', 'LSQ', 'LSQPELLETR', 'PELLETR']},
   {id: 'clean', name: 'Gültigkeit & Qualität', desc: 'Mindestzahl Mikrofone, „clean“-Schwellen',
    keys: ['MINMICS', 'OUTLIER', 'MINCLUSTER', 'MAXPRECISION', 'MAXSIGMA']},
   {id: 'mics', name: 'Mikrofone & Erfassung', desc: 'Mikrofone ein/aus, Capture-Modus, Pulsbreiten-Korrektur',
@@ -350,6 +351,7 @@ function renderConfigGroups() {
   // DIST/TEMP statt OFS/SOUNDSPEED/STANDOFFPAPER/MICHALFX), ohne Geraet die neuen
   const fw420 = !lastCfg || lastCfg.mic_dist_um != null;
   const hidden = new Set(fw420 ? keysUntil419 : keysFrom420);
+  if (lastCfg && lastCfg.buffer == null) keysFrom421.forEach(k => hidden.add(k));
   const byKey = new Map(configKeys.filter(k => !hidden.has(k.key)).map(k => [k.key, k]));
   const used = new Set();
   const groups = CONFIG_GROUPS.map(g => {
@@ -407,6 +409,8 @@ async function loadKeys() {
   networkKeys = r.network || [];
   keysFrom420 = r.from_420 || [];
   keysUntil419 = r.until_419 || [];
+  keysFrom421 = r.from_421 || [];
+  keysFrom423 = r.from_423 || [];
   renderConfigGroups();
   renderTable('network-table', networkKeys, 'msg-network');
 }
@@ -447,7 +451,7 @@ const CONFIG_FIELD_MAP = {
   LANE:'lane', DEBOUNCE:'debounce_ms', REJECTLOCK:'reject_lockout_ms', WINDOW:'window_ms', DEBUG:'debug',
   OUTLIER:'outlier_um', RADIUS:'cluster_radius_um', MINCLUSTER:'min_cluster_hits',
   MAXPRECISION:'max_precision_um', MINMICS:'min_mics', TDOA:'tdoa_us',
-  ALGO:'algo', PELLETR:'pellet_r_mm', MAXSIGMA:'max_sigma_um', STANDOFFPAPER:'standoff_paper_mm',
+  ALGO:'algo', BUFFER:'buffer', PELLETR:'pellet_r_mm', MAXSIGMA:'max_sigma_um', STANDOFFPAPER:'standoff_paper_mm',
   MICHALFX:'mic_half_x_mm', BSHIFTPCT:'bullet_shift_pct', BSHIFTCAP:'bullet_shift_cap_mm',
   PIEZO:'use_piezo', PIEZOMIN:'piezo_min_us', PIEZOMAX:'piezo_max_us',
   OFFSETX:'offset_x_um', OFFSETY:'offset_y_um', SOUNDSPEED:'sound_mps', TEMP:'temp_set_c',
@@ -460,6 +464,7 @@ const CONFIG_FIELD_MAP = {
 const NET_FIELD_MAP = {
   SSID:'ssid', PASS:'pass', HOST:'host', PORT:'port', STATIC:'static_ip',
   IP:'ip', GW:'gateway', SUBNET:'subnet', DNS:'dns',
+  TRANSPORTMODE:'transport', LINKBAUD:'link_baud', LINKAUTH:'link_auth',
 };
 
 function currentConfigValue(key, cfg) {
@@ -500,7 +505,8 @@ function currentConfigValue(key, cfg) {
 function currentNetValue(key, cn) {
   if (!cn) return undefined;
   const field = NET_FIELD_MAP[key];
-  return field ? cn[field] : undefined;
+  const v = field ? cn[field] : undefined;
+  return key === 'TRANSPORTMODE' && v ? String(v).toUpperCase() : v;
 }
 
 function esc(s) {
@@ -573,10 +579,27 @@ function renderStatus(s, fillTables) {
     if (cal.state === 'done' || cal.state === 'aborted' || cal.state === 'idle') stopCalPoll();
   }
   if (cn) {
-    html += `<div class="kv"><b>Netzwerk</b>${esc(cn.wifi_ip||'-')} · Verbunden mit Stand-PC: ${cn.tcp_connected ? 'ja' : 'nein'}${cn.net_pending ? ' <span style="color:var(--warn)">- Netzwerkaenderung schwebend</span>' : ''}</div>`;
+    html += `<div class="kv"><b>Netzwerk</b>${esc(cn.wifi_ip||'-')} · WLAN-Verbindung zum Stand-PC: ${cn.tcp_connected ? 'ja' : 'nein'}${cn.net_pending ? ' <span style="color:var(--warn)">- Netzwerkaenderung schwebend</span>' : ''}</div>`;
     document.getElementById('net-status').innerHTML =
       `<b>Aktuelle Netzwerkkonfiguration</b>SSID ${esc(cn.ssid||'-')}, Host ${esc(cn.host)}:${cn.port}, ` +
-      `${cn.static_ip ? 'statisch ' + esc(cn.ip) : 'DHCP'}`;
+      `${cn.static_ip ? 'statisch ' + esc(cn.ip) : 'DHCP'}` +
+      (cn.transport != null ? `<br><b>Ausgabeweg</b>${esc(String(cn.transport_active||'').toUpperCase())}` +
+        (cn.transport && cn.transport !== cn.transport_active ? ` (gespeichert ${esc(String(cn.transport).toUpperCase())}, wirkt nach Neustart)` : '') +
+        ` · Adapter ${cn.link_baud} Baud, Signatur ${cn.link_auth ? 'an' : 'aus'}, Stand-PC quittiert: ${cn.link_host_ok ? 'ja' : 'nein'}` : '');
+  }
+  const ln = s.link;
+  if (ln) {
+    const ok = v => v ? '<span style="color:var(--ok,#3c3)">ja</span>' : '<span style="color:var(--warn)">nein</span>';
+    let t = `<b>Verbindung Stand-PC</b>Wege: ${esc((ln.paths || []).join(', ') || 'keiner')}`;
+    if (ln.adapter_addr) {
+      t += ` · Adapter ${esc(ln.adapter_addr)}: verbunden ${ok(ln.adapter_connected)}`;
+      if (ln.adapter_error && !ln.adapter_connected) t += ` (${esc(ln.adapter_error)})`;
+      t += ln.alive_seen ? ` · Lebenszeichen vor ${ln.alive_age_s} s (Nr. ${ln.alive_n}), Gerät erreichbar ${ok(ln.device_reachable)}`
+                         : ' · noch kein Lebenszeichen (Gerät auf WLAN, alte Firmware oder Adapter falsch eingestellt)';
+    }
+    if (ln.gaps) t += ` · <span style="color:var(--warn)">${ln.gaps} Telegramm(e) fehlen</span>`;
+    if (ln.duplicates) t += ` · ${ln.duplicates} doppelte aussortiert`;
+    html += `<div class="kv">${t}</div>`;
   }
   if (!st && !cfg && !cn && !cal) {
     html = '<div class="kv" style="color:var(--dim)">Kein Geraet verbunden.</div>';
@@ -588,7 +611,9 @@ function renderStatus(s, fillTables) {
   renderZones(cfg, s.zones);
   if (fillTables) {
     if (cfg) renderConfigGroups();
-    if (cn) renderTable('network-table', networkKeys, 'msg-network', k => currentNetValue(k, cn));
+    // Adapter-Schluessel nur bei Firmware ab 4.23.0 (confignet mit "transport")
+    if (cn) renderTable('network-table', cn.transport == null ? networkKeys.filter(k => !keysFrom423.includes(k.key)) : networkKeys,
+                        'msg-network', k => currentNetValue(k, cn));
   }
 }
 

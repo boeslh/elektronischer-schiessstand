@@ -41,6 +41,9 @@ func runSerialReader(ctx context.Context, cfg *Config, out chan<- RawShot, link 
 		log.Printf("Serial: verbunden mit %s @ %d Baud",
 			cfg.SerialPort, cfg.BaudRate)
 		if link != nil {
+			if state != nil {
+				state.PathConnected(link.HasOtherPath(PathSerial))
+			}
 			link.SetActive(port, false)
 		}
 

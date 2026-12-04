@@ -212,6 +212,8 @@ func currentSettingValue(c *ConfigTelegram, key string) (string, bool) {
 		return f2(*c.LSQPelletRMm), true
 	case "ALGO":
 		return strings.ToUpper(c.Algo), true
+	case "BUFFER": // seit Firmware Rev 4.21.0
+		return optItoa(c.Buffer)
 	case "PELLETR":
 		return f2(c.PelletRMm), true
 	case "MAXSIGMA":
@@ -330,6 +332,7 @@ var firmwareOptionalKeys = map[string]bool{
 	"CLUSTERCORR": true, "CLUSTERITER": true, "LSQ": true, "LSQPELLETR": true,
 	"CAPTURE": true, "WALKK": true, "WALKCAL": true, "WALKMAX": true, "DHT": true, "RAWLOG": true,
 	"ZONES": true, "ZHOLE": true, "ZBAND": true, "ZBLEND": true, "ZCALA": true, "ZCALB": true, "ZCALC": true,
+	"BUFFER": true,
 }
 
 // layoutMismatch: Fehlermeldung, wenn die Freigabe fuer eine andere

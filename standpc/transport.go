@@ -53,6 +53,13 @@ func dispatchLine(line []byte, out chan<- RawShot, cmds *CommandManager, state *
 			return
 		}
 		if state != nil {
+			// HYBRID (WLAN + Adapter): dasselbe Telegramm kommt zweimal
+			if !state.acceptSeq(raw.Seq, false) {
+				return
+			}
+			if raw.Type == "shot" {
+				state.NoteShot(raw.SoundActMps != nil)
+			}
 			raw.Ctx = state.ShotContext()
 		}
 		// Beide Telegrammtypen bekommen seit Firmware Rev 4.6.1 eine
@@ -74,6 +81,9 @@ func dispatchLine(line []byte, out chan<- RawShot, cmds *CommandManager, state *
 			log.Printf("raw-Telegramm unparsbar: %.80s", line)
 			return
 		}
+		if state != nil && !state.acceptSeq(h.Seq, true) {
+			return
+		}
 		select {
 		case out <- RawShot{Type: "raw", Seq: h.Seq, RawEdges: append(json.RawMessage(nil), line...)}:
 		default:
@@ -82,6 +92,7 @@ func dispatchLine(line []byte, out chan<- RawShot, cmds *CommandManager, state *
 	case "status":
 		var st StatusTelegram
 		if err := json.Unmarshal(line, &st); err == nil && state != nil {
+			state.NoteUptime(int(st.UptimeS))
 			state.SetStatus(st)
 		}
 		log.Printf("ESP32: %s", line)
@@ -120,6 +131,13 @@ func dispatchLine(line []byte, out chan<- RawShot, cmds *CommandManager, state *
 			}
 		}
 		log.Printf("ESP32: %s", line)
+	case "alive":
+		// Lebenszeichen auf dem Adapter-UART (Firmware Rev 4.23.0) - die
+		// Quittung ALIVE <n> sendet adapter.go ueber denselben Weg
+		var a aliveTelegram
+		if err := json.Unmarshal(line, &a); err == nil && state != nil {
+			state.NoteAlive(a.N, a.UptimeS)
+		}
 	case "ready", "pong", "ok", "cand", "net":
 		log.Printf("ESP32: %s", line)
 	case "error":
@@ -146,4 +164,12 @@ func salvageJSON(line []byte) []byte {
 		end = i
 	}
 	return nil
+}
+
+// aliveTelegram: {"type":"alive","n":12,"lane":1,"uptime_s":363,"host_ok":1}
+type aliveTelegram struct {
+	N       int `json:"n"`
+	Lane    int `json:"lane"`
+	UptimeS int `json:"uptime_s"`
+	HostOk  int `json:"host_ok"`
 }

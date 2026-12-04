@@ -34,6 +34,9 @@ import (
 
 const configBackupInterval = 10 * time.Minute
 
+// configBackupQuiet: regelmaessige Sicherung erst, wenn so lange kein Schuss kam.
+const configBackupQuiet = 5 * time.Minute
+
 // deviceConfigSettings: komplette Konfiguration als Firmware-SET-Schluessel
 // -> Wert (Schluesselumfang = Konfigurationstabelle der Admin-GUI).
 func deviceConfigSettings(c *ConfigTelegram) map[string]string {
@@ -132,6 +135,12 @@ func (ws *WebServer) runConfigBackupLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+			// nicht waehrend geschossen wird (Adapter nicht mit Befehlen
+			// stoeren) - in einer Minute erneut pruefen
+			if ws.deviceState != nil && ws.deviceState.ShotWithin(configBackupQuiet) {
+				timer.Reset(time.Minute)
+				continue
+			}
 			ws.requestConfigSnapshot()
 			timer.Reset(configBackupInterval)
 		}

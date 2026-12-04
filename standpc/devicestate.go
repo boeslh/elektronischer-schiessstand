@@ -93,6 +93,7 @@ type ConfigTelegram struct {
 	LSQ               *int     `json:"lsq,omitempty"`
 	LSQPelletRMm      *float64 `json:"lsq_pellet_r_mm,omitempty"`
 	Algo              string   `json:"algo"`
+	Buffer            *int     `json:"buffer,omitempty"` // Erfassung SET BUFFER (seit Rev 4.21.0)
 	PelletRMm         float64  `json:"pellet_r_mm"`
 	MaxSigmaUm        int64    `json:"max_sigma_um"`
 	UsePiezo          int      `json:"use_piezo"`
@@ -199,7 +200,13 @@ type ConfignetTelegram struct {
 	TCPConnected        bool   `json:"tcp_connected"`
 	NetPending          bool   `json:"net_pending"`
 	NetConfirmDeadlineS *int   `json:"net_confirm_deadline_s,omitempty"`
-	Corr                *int   `json:"corr,omitempty"`
+	// seit Firmware Rev 4.23.0 (Serial-to-Ethernet-Adapter, 2.1)
+	Transport       string `json:"transport,omitempty"`        // gespeichert (ab naechstem Boot)
+	TransportActive string `json:"transport_active,omitempty"` // seit dem letzten Boot aktiv
+	LinkBaud        *int   `json:"link_baud,omitempty"`
+	LinkAuth        *int   `json:"link_auth,omitempty"`
+	LinkHostOk      *int   `json:"link_host_ok,omitempty"`
+	Corr            *int   `json:"corr,omitempty"`
 }
 
 // CalTelegram: siehe Abschnitt 4.6. "mac" bei state="done" seit Rev 4.9.0 -
@@ -264,6 +271,10 @@ type DeviceState struct {
 	// onConfig: wie onCalDone, fuer jedes empfangene config-Telegramm
 	// (Konfigurationssicherung, siehe config_backup.go).
 	onConfig func(ConfigTelegram)
+
+	// link: Verbindungszustand, alive, seq-Filter (linkstate.go)
+	link  linkState
+	paths func() []string
 }
 
 func NewDeviceState() *DeviceState { return &DeviceState{} }
@@ -390,12 +401,27 @@ type DeviceStateSnapshot struct {
 	Confignet *ConfignetTelegram `json:"confignet"`
 	Cal       *CalTelegram       `json:"cal"`
 	Zones     *ZonesTelegram     `json:"zones,omitempty"`
+	Link      *LinkInfo          `json:"link,omitempty"`
 }
 
 func (d *DeviceState) Snapshot() DeviceStateSnapshot {
 	d.mu.RLock()
-	defer d.mu.RUnlock()
-	return DeviceStateSnapshot{Status: d.status, Config: d.config, Confignet: d.confignet, Cal: d.cal, Zones: d.zones}
+	snap := DeviceStateSnapshot{Status: d.status, Config: d.config, Confignet: d.confignet, Cal: d.cal, Zones: d.zones}
+	paths := d.paths
+	d.mu.RUnlock()
+	if paths != nil {
+		li := d.linkInfo(paths())
+		snap.Link = &li
+	}
+	return snap
+}
+
+// SetPathsFunc: Quelle der verbundenen Wege (DeviceLink.Paths) fuer den
+// Snapshot - einmalig in main() gesetzt.
+func (d *DeviceState) SetPathsFunc(f func() []string) {
+	d.mu.Lock()
+	d.paths = f
+	d.mu.Unlock()
 }
 
 // CurrentMAC: bequemer Zugriff auf die zuletzt bekannte Geraete-ID (fuer den
@@ -436,7 +462,10 @@ func runStatusPoll(ctx context.Context, cmds *CommandManager, state *DeviceState
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if state.DHTActive() {
+			// Ab Firmware 4.16.0 bringt jeder Schuss seine Schallgeschwindigkeit
+			// selbst mit - dann ist die Abfrage ueberfluessig (kein Verkehr
+			// zum ESP32 waehrend des Schiessens, wichtig beim Adapter).
+			if state.DHTActive() && !state.ShotsCarrySound() {
 				cmds.SendCommand("STATUS", 0) // Antwort aktualisiert den DeviceState ueber dispatchLine
 			}
 		}

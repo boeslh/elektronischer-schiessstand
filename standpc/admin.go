@@ -56,7 +56,8 @@ var adminConfigKeys = []adminConfigKey{
 	{"MAXPRECISION", "0-500000 (0.001mm)", "2000", false, "Max. precision_um fuer clean (nur ALGO=CLASSIC)"},
 	{"MINMICS", "3-6", "5", false, "Mindestzahl Mics, sonst reject"},
 	{"TDOA", "100-5000 (us)", "750", false, "Geometrie-Plausibilitaetsfenster"},
-	{"ALGO", "CLASSIC|RIM", "CLASSIC", false, "Auswertepfad - RIM: Ringpuffer+Piezo-Anker-Trigger, robuster gegen Muendungsknall"},
+	{"ALGO", "CLASSIC|RIM", "CLASSIC", false, "Rechenweg - CLASSIC: Dreier-Kombinationen + Cluster, RIM: Ausgleichsrechnung mit Lochrand-Modell (ab Firmware 4.21.0 nur noch der Rechenweg, die Erfassung waehlt BUFFER)"},
+	{"BUFFER", "0|1", "0 (bei ALGO=RIM ohne gespeicherten Wert 1)", false, "Erfassung: 0 = Sammelfenster ab der ersten Mic-Flanke, 1 = Piezo loest aus, Flanken rueckwirkend aus dem Ringpuffer (robust gegen Muendungsknall). Danach neu kalibrieren (ab Firmware 4.21.0)"},
 	{"PELLETR", "0.0-10.0 (mm)", "2.25", false, "Akustischer Lochrand-Radius fuer ALGO=RIM (2.25 = 4,5mm-Diabolo, 0=Punktquelle)"},
 	{"MAXSIGMA", "0.0-50.0 (mm)", "2.0", false, "'clean'-Schwelle fuer ALGO=RIM (Gegenstueck zu MAXPRECISION/RADIUS/MINCLUSTER)"},
 	{"BSHIFTPCT", "0-100 (%)", "30", false, "Kugeldurchmesser-Korrektur, 0=aus"},
@@ -136,7 +137,7 @@ func keyList(m map[string]bool) []string {
 	return out
 }
 
-// adminNetworkKeys: die 9 Keys, die das Netzwerk-Sicherheitsnetz ausloesen
+// adminNetworkKeys: Keys des Netzwerk-Sicherheitsnetzes (Neustart + NET CONFIRM)
 // (siehe protokoll-referenz.md Abschnitt 7.6) - eigener Tabellenabschnitt
 // "Netzwerk" mit Warnhinweis zum 3-Minuten-Bestaetigungsfenster.
 var adminNetworkKeys = []adminConfigKey{
@@ -149,7 +150,16 @@ var adminNetworkKeys = []adminConfigKey{
 	{"GW", "IPv4", "\"\"", true, "Gateway"},
 	{"SUBNET", "IPv4-Maske", "255.255.255.0", true, "Subnetzmaske"},
 	{"DNS", "IPv4 oder leer", "\"\" (=Gateway)", true, "DNS-Server"},
+	{"TRANSPORTMODE", "WLAN|HYBRID|SERIAL", "WLAN", true, "Ausgabeweg: WLAN = nur TCP, HYBRID = TCP + Serial-to-Ethernet-Adapter, SERIAL = nur Adapter (WLAN aus). SERIAL erst, wenn der Stand-PC den Adapter erreicht; NET CONFIRM danach ueber den Adapter (ab Firmware 4.23.0)"},
+	{"LINKBAUD", "9600-921600", "115200", true, "Baudrate des Adapter-UART (GPIO33/32), muss zum Adapter passen (ab Firmware 4.23.0)"},
+	{"LINKAUTH", "0|1", "1", false, "Signatur auf dem Adapter-UART; 0 nur zusammen mit \"adapter_auth\": false in der Stand-PC-Konfiguration (ab Firmware 4.23.0)"},
 }
+
+// adminKeysFrom421/From423: erst ab dieser Firmware bekannt - die Admin-GUI
+// blendet sie bei aelteren Geraeten aus (erkennbar am fehlenden Feld im
+// config- bzw. confignet-Telegramm).
+var adminKeysFrom421 = map[string]bool{"BUFFER": true}
+var adminKeysFrom423 = map[string]bool{"TRANSPORTMODE": true, "LINKBAUD": true, "LINKAUTH": true}
 
 func (ws *WebServer) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin", ws.handleAdminPage)
@@ -263,6 +273,8 @@ func (ws *WebServer) handleAdminKeys(w http.ResponseWriter, r *http.Request) {
 		"network":   adminNetworkKeys,
 		"from_420":  keyList(adminKeysFrom420),
 		"until_419": keyList(adminKeysUntil419),
+		"from_421":  keyList(adminKeysFrom421),
+		"from_423":  keyList(adminKeysFrom423),
 	})
 }
 
@@ -320,8 +332,41 @@ func (ws *WebServer) handleAdminSet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ungueltiger Body", http.StatusBadRequest)
 		return
 	}
+	if msg := ws.checkTransportSetting(body.Key, body.Value); msg != "" {
+		http.Error(w, msg, http.StatusConflict)
+		return
+	}
 	ws.sendAdminCommand(w, setCommand(body.Key, body.Value))
 	go ws.requestConfigSnapshot() // Aenderung im Konfigurationsverlauf festhalten
+}
+
+// checkTransportSetting: Schutz vor einer Einstellung, nach der der Stand-PC
+// das Geraet nicht mehr erreicht (Firmware 4.23.0, Adapter). "" = erlaubt.
+func (ws *WebServer) checkTransportSetting(key, value string) string {
+	v := strings.ToUpper(strings.TrimSpace(value))
+	switch strings.ToUpper(key) {
+	case "TRANSPORTMODE":
+		if v != "SERIAL" { // HYBRID ist ohne Adapter am Stand-PC harmlos (laeuft ueber WLAN weiter)
+			return ""
+		}
+		if !ws.cfg.usesAdapter() {
+			return "Der Stand-PC ist nicht fuer den Adapter eingerichtet (config.json: \"transport\": \"adapter\" bzw. \"tcp+adapter\" und \"adapter_addr\") - zuerst dort einrichten."
+		}
+		if ws.deviceState == nil || !ws.deviceState.AdapterAliveRecent() {
+			return "SERIAL erst einstellen, wenn ueber den Adapter Lebenszeichen ankommen (zuerst TRANSPORTMODE=HYBRID, Neustart, Bestaetigen) - sonst ist das Geraet nach dem Neustart nicht erreichbar und springt nach 3 Minuten zurueck."
+		}
+	case "LINKAUTH":
+		if !ws.cfg.usesAdapter() {
+			return ""
+		}
+		if v == "0" && ws.cfg.adapterSigned() {
+			return "Der Stand-PC signiert auf dem Adapter-Weg (config.json \"adapter_auth\" fehlt/true) - mit LINKAUTH=0 waeren Telegramme und Befehle unsigniert und wuerden verworfen. Zuerst \"adapter_auth\": false setzen."
+		}
+		if v == "1" && !ws.cfg.adapterSigned() {
+			return "Der Stand-PC ist auf unsignierten Adapter-Betrieb eingestellt (\"adapter_auth\": false) - zuerst dort umstellen."
+		}
+	}
+	return ""
 }
 
 // handleAdminCal: CAL START/ABORT/RESET - fuer den atomaren Restore siehe

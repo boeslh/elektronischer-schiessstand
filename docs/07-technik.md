@@ -248,6 +248,52 @@ die Zonen-Sätze werden angezeigt. Das Passwort wird zentral in den
 [Einstellungen](08-verwaltung.md#einstellungen) gesetzt und an alle Stände
 verteilt.
 
+## Anbindung über Serial-to-Ethernet-Adapter
+
+Ab Firmware 4.23 kann die Messplatine statt über WLAN (oder zusätzlich) über
+einen Serial-to-Ethernet-Adapter an das Netzwerk angebunden werden. Der
+Adapter hängt an einem eigenen UART der Platine (ESP32-TX GPIO33 → RX des
+Adapters, GPIO32 ← TX, GND; 3,3-V-Pegel, 115200 8N1 ohne Flusskontrolle).
+
+**Adapter einstellen:** feste IP-Adresse, Betriebsart **TCP-Server** (der
+Stand-PC verbindet sich dorthin), Registrier-/Heartbeat-Pakete und
+Modbus-Funktionen des Adapters aus, Web-Oberfläche mit Passwort.
+
+**Stand-PC einstellen** (`config.json` des Stands):
+
+| Eintrag | Bedeutung |
+|---|---|
+| `"transport": "adapter"` | nur Adapter (Gerät auf `TRANSPORTMODE=SERIAL`) |
+| `"transport": "tcp+adapter"` | WLAN und Adapter parallel (`HYBRID`) – doppelte Telegramme werden aussortiert |
+| `"adapter_addr": "192.168.2.50:8234"` | Adresse und Port des Adapters |
+| `"adapter_auth": false` | nur zusammen mit `SET LINKAUTH=0` am Gerät (sonst weglassen, Telegramme bleiben signiert) |
+
+Neuer Stand: `./create-lane.sh --lane 5 --adapter 192.168.2.55:8234`. In der
+Android-App (eingebauter Stand-PC) gibt es dafür das Feld
+„Serial-to-Ethernet-Adapter“; WLAN bleibt dort zusätzlich aktiv.
+
+**Umstellen eines Geräts** (Admin-Seite → Netzwerk):
+
+1. Stand-PC auf `tcp+adapter` einstellen und neu starten.
+2. `TRANSPORTMODE=HYBRID`, Neustart des Geräts, **Bestätigen**. Die
+   Statuszeile „Verbindung Stand-PC“ muss jetzt Lebenszeichen über den
+   Adapter zeigen.
+3. Optional `TRANSPORTMODE=SERIAL` (WLAN aus), Neustart, **Bestätigen** – die
+   Admin-Seite lässt das erst zu, wenn über den Adapter Lebenszeichen
+   ankommen. Danach kann der Stand-PC auf `adapter` umgestellt werden.
+
+Der Stand-PC quittiert das Lebenszeichen des Geräts (alle 30 s); bei
+`SERIAL` hängt das Licht davon ab. Kommt zwei Mal kein Lebenszeichen, gilt
+das Gerät als nicht erreichbar. Von sich aus sendet der Stand-PC während des
+Schießens keine Befehle: die Statusabfrage entfällt, wenn die Schüsse ihre
+Schallgeschwindigkeit selbst mitbringen, und die regelmäßige Sicherung der
+Gerätekonfiguration wartet, bis 5 Minuten kein Schuss kam. Befehle gibt es nur
+bei Bedienung (Admin-Seite, Kalibrierung) und beim Scheibenwechsel
+(Leervorschub).
+
+Auf dem Adapter-Weg puffert das Gerät nicht: Ist die Verbindung unterbrochen,
+gehen Schüsse verloren. Die Admin-Seite zeigt fehlende Telegramme an.
+
 ## Wertmaschine
 
 Die Wertmaschine bindet eine Disag-Auswertemaschine (RM III) für
