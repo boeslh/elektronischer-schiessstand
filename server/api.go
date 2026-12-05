@@ -79,9 +79,11 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("GET /{$}", serveHTML(webSub, "index.html"))
 	mux.HandleFunc("GET /lanes", a.serveHTMLGated(webSub, "lanes.html", "lanes"))
 	mux.HandleFunc("GET /disciplines", a.serveHTMLGated(webSub, "disciplines.html", "disciplines"))
+	mux.HandleFunc("GET /scheibendruck", a.serveHTMLGated(webSub, "scheibendruck.html", "disciplines"))
 	mux.HandleFunc("GET /settings", a.serveHTMLGated(webSub, "settings.html", "settings"))
 	mux.Handle("GET /settings.js", http.FileServer(http.FS(webSub)))
 	mux.Handle("GET /role.js", http.FileServer(http.FS(webSub)))
+	mux.Handle("GET /glueck.js", http.FileServer(http.FS(webSub)))
 	mux.HandleFunc("GET /events", a.live.HandleSSE)
 
 	mux.HandleFunc("GET /api/role", a.h(a.getRole))
@@ -123,6 +125,12 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("GET /api/update/status", a.h(a.getUpdateStatus))
 	mux.HandleFunc("POST /api/update/start", a.h(a.postUpdateStart))
 	mux.HandleFunc("POST /api/update/rollback", a.h(a.postUpdateRollback))
+	mux.HandleFunc("GET /api/firmware/status", a.h(a.getFirmwareStatus))
+	mux.HandleFunc("POST /api/firmware/build", a.h(a.postFirmwareBuild))
+	mux.HandleFunc("POST /api/firmware/ota", a.h(a.postFirmwareOTA))
+	mux.HandleFunc("GET /api/firmware/bin/{name}", a.getFirmwareBin)
+	mux.HandleFunc("GET /api/lanes/{no}/ota-job", a.h(a.getLaneOTAJob))
+	mux.HandleFunc("POST /api/lanes/{no}/ota-status", a.h(a.postLaneOTAStatus))
 	mux.HandleFunc("GET /import-export", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := a.requireAdmin(w, r); err != nil {
 			writeAccessDeniedPage(w, err)
@@ -329,6 +337,8 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("PUT /api/preisschiessen/{id}/gewinne", a.h(a.setGewinne))
 
 	mux.HandleFunc("GET /api/targets", a.h(a.listTargets))
+	mux.HandleFunc("GET /api/targets/geometries", a.h(a.listTargetGeometries))
+	mux.HandleFunc("GET /api/glueck/druck.pdf", a.glueckDruckPDF)
 	mux.HandleFunc("GET /api/disciplines", a.h(a.listDisciplines))
 	mux.HandleFunc("GET /api/disciplines/full", a.h(a.listDisciplinesFull))
 	mux.HandleFunc("POST /api/disciplines", a.h(a.createDiscipline))
@@ -651,6 +661,22 @@ func (a *APIServer) listTargets(w http.ResponseWriter, r *http.Request) (any, er
 	return a.store.ListTargets(r.Context())
 }
 
+// listTargetGeometries: Zeichnung aller Scheiben (id -> Geometrie) für die
+// grafische Scheibenauswahl. Scheiben ohne ladbare Geometrie fehlen.
+func (a *APIServer) listTargetGeometries(w http.ResponseWriter, r *http.Request) (any, error) {
+	list, err := a.store.ListTargets(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]TargetGeometry, len(list))
+	for _, t := range list {
+		if geo, err := a.store.targetGeometryByID(r.Context(), t.ID); err == nil {
+			out[t.ID] = geo
+		}
+	}
+	return out, nil
+}
+
 func (a *APIServer) listDisciplinesFull(w http.ResponseWriter, r *http.Request) (any, error) {
 	return a.store.ListDisciplinesFull(r.Context())
 }
@@ -667,6 +693,9 @@ func (a *APIServer) createDiscipline(w http.ResponseWriter, r *http.Request) (an
 		body.ShotsPerSeries = 10
 	}
 	body.Active = true
+	if err := a.store.normalizeGlueckDiscipline(r.Context(), &body); err != nil {
+		return nil, err
+	}
 	id, err := a.store.CreateDiscipline(r.Context(), body)
 	if err != nil {
 		return nil, err
@@ -681,6 +710,9 @@ func (a *APIServer) updateDiscipline(w http.ResponseWriter, r *http.Request) (an
 		return nil, errors.New("name und target_id sind erforderlich")
 	}
 	body.ID = r.PathValue("id")
+	if err := a.store.normalizeGlueckDiscipline(r.Context(), &body); err != nil {
+		return nil, err
+	}
 	if err := a.store.UpdateDiscipline(r.Context(), body); err != nil {
 		return nil, err
 	}
@@ -863,14 +895,14 @@ func (a *APIServer) simulateSession(w http.ResponseWriter, r *http.Request) (any
 	if err != nil {
 		return nil, err
 	}
-	matchTarget, err := a.store.LoadTargetDef(r.Context(), targetID)
+	matchTarget, err := a.store.LoadSessionTargetDef(r.Context(), sessionID, targetID)
 	if err != nil {
 		return nil, err
 	}
 	scorerMatch := NewScorer(matchTarget)
 	scorerSighting := scorerMatch
 	if sightingTargetID != "" {
-		sightingTarget, err := a.store.LoadTargetDef(r.Context(), sightingTargetID)
+		sightingTarget, err := a.store.LoadSessionTargetDef(r.Context(), sessionID, sightingTargetID)
 		if err != nil {
 			return nil, err
 		}
@@ -2001,6 +2033,7 @@ func (a *APIServer) pushDisciplinesToStandPC(w http.ResponseWriter, r *http.Requ
 		ShotsPerSeries int    `json:"shots_per_series"`
 		DecimalScoring bool   `json:"decimal_scoring"`
 		Anzeige        string `json:"anzeige"`
+		GlueckWertung  string `json:"glueck_wertung,omitempty"`
 	}
 
 	idSet := map[string]bool{}
@@ -2017,6 +2050,9 @@ func (a *APIServer) pushDisciplinesToStandPC(w http.ResponseWriter, r *http.Requ
 			continue
 		}
 		targetNo, ok := matchTargetNoByName(d.TargetName)
+		if g := glueckByNo(d.TargetGlueckNo); g != nil {
+			targetNo, ok = g.No, true // Glücksscheibe: Katalognummer
+		}
 		if !ok {
 			continue // Scheibenname enthaelt keines der bekannten Kuerzel LG/ZS/SP/LP
 		}
@@ -2032,11 +2068,12 @@ func (a *APIServer) pushDisciplinesToStandPC(w http.ResponseWriter, r *http.Requ
 			ShotsPerSeries: d.ShotsPerSeries,
 			DecimalScoring: d.DecimalScoring,
 			Anzeige:        d.Anzeige,
+			GlueckWertung:  d.GlueckWertung,
 		})
 	}
 
 	if len(defs) == 0 {
-		return nil, &httpError{code: 400, msg: "keine übertragbaren Disziplinen (Scheibenname enthält keines der Kürzel LG/ZS/SP/LP)"}
+		return nil, &httpError{code: 400, msg: "keine übertragbaren Disziplinen (Scheibenname enthält keines der Kürzel LG/ZS/SP/LP und ist keine Glücksscheibe)"}
 	}
 
 	if body.Default == "" && len(defs) > 0 {

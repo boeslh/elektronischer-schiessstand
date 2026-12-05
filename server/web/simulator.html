@@ -1653,7 +1653,7 @@ const targetSvg = document.getElementById('targetSvg');
 function renderTargetSVG(geo, shots) {
   while (targetSvg.firstChild) targetSvg.removeChild(targetSvg.firstChild);
   lastRenderShots = shots || [];
-  if (!geo || !geo.rings || !geo.rings.length) {
+  if (!geo || ((!geo.rings || !geo.rings.length) && !geo.glueck)) {
     lastOuterR = 0;
     const t = document.createElementNS(SVG_NS, 'text');
     t.setAttribute('x', 0); t.setAttribute('y', 0);
@@ -1666,62 +1666,70 @@ function renderTargetSVG(geo, shots) {
     return;
   }
 
-  const rings  = [...geo.rings].sort((a, b) => b.d - a.d);
-  const outerR = rings[0].d / 2;
-  lastOuterR = outerR;
-  applyViewBox();
+  let outerR;
+  if (geo.glueck) { // Glücksscheibe (glueck.js)
+    outerR = geo.glueck.window_r || 85;
+    lastOuterR = outerR;
+    applyViewBox();
+    drawGlueck(targetSvg, geo.glueck);
+  } else {
+    const rings  = [...geo.rings].sort((a, b) => b.d - a.d);
+    outerR = rings[0].d / 2;
+    lastOuterR = outerR;
+    applyViewBox();
 
-  const strokeW = Math.max(outerR * 0.004, 0.08);
+    const strokeW = Math.max(outerR * 0.004, 0.08);
 
-  const bg = document.createElementNS(SVG_NS, 'circle');
-  bg.setAttribute('r', outerR); bg.setAttribute('fill', '#e8e4dc');
-  targetSvg.appendChild(bg);
+    const bg = document.createElementNS(SVG_NS, 'circle');
+    bg.setAttribute('r', outerR); bg.setAttribute('fill', '#e8e4dc');
+    targetSvg.appendChild(bg);
 
-  let darkR = 0;
-  for (const r of rings) if (r.filled) darkR = Math.max(darkR, r.d / 2);
-  if (darkR > 0) {
-    const sp = document.createElementNS(SVG_NS, 'circle');
-    sp.setAttribute('r', darkR); sp.setAttribute('fill', '#1c1c1c');
-    targetSvg.appendChild(sp);
-  }
-
-  for (const r of rings) {
-    const c = document.createElementNS(SVG_NS, 'circle');
-    c.setAttribute('r', r.d / 2); c.setAttribute('fill', 'none');
-    c.setAttribute('stroke', r.filled ? '#888' : '#555');
-    c.setAttribute('stroke-width', strokeW);
-    targetSvg.appendChild(c);
-  }
-
-  if (geo.inner10_d > 0) {
-    const inn = document.createElementNS(SVG_NS, 'circle');
-    inn.setAttribute('r', geo.inner10_d / 2); inn.setAttribute('fill', 'none');
-    inn.setAttribute('stroke', '#888'); inn.setAttribute('stroke-width', strokeW);
-    if (geo.inner10_dashed) {
-      const dl = strokeW * 5;
-      inn.setAttribute('stroke-dasharray', `${dl} ${dl}`);
+    let darkR = 0;
+    for (const r of rings) if (r.filled) darkR = Math.max(darkR, r.d / 2);
+    if (darkR > 0) {
+      const sp = document.createElementNS(SVG_NS, 'circle');
+      sp.setAttribute('r', darkR); sp.setAttribute('fill', '#1c1c1c');
+      targetSvg.appendChild(sp);
     }
-    targetSvg.appendChild(inn);
-  }
 
-  const labelPositions = [{nx:0,ny:-1},{nx:1,ny:0},{nx:0,ny:1},{nx:-1,ny:0}];
-  const minStep = rings.reduce((m, r, i) =>
-    i < rings.length-1 ? Math.min(m, (r.d - rings[i+1].d)/2) : m, Infinity);
-  const fontSize = Math.max((minStep === Infinity ? outerR*0.1 : minStep) * 0.58, outerR * 0.045);
-  for (let i = 0; i < rings.length; i++) {
-    const r = rings[i];
-    if (r.v < 1 || r.v > 8) continue; // die 9 steht auf Original-Scheiben nicht (zu gedraengt)
-    const outerRadius = r.d / 2;
-    const innerRadius = (i+1 < rings.length) ? rings[i+1].d/2 : 0;
-    const labelR = (outerRadius + innerRadius) / 2;
-    for (const p of labelPositions) {
-      const t = document.createElementNS(SVG_NS, 'text');
-      t.setAttribute('x', p.nx*labelR); t.setAttribute('y', p.ny*labelR);
-      t.setAttribute('text-anchor', 'middle'); t.setAttribute('dominant-baseline', 'middle');
-      t.setAttribute('font-size', fontSize); t.setAttribute('font-family', 'sans-serif');
-      t.setAttribute('fill', r.filled ? '#bbb' : '#555'); t.setAttribute('pointer-events', 'none');
-      t.textContent = r.v;
-      targetSvg.appendChild(t);
+    for (const r of rings) {
+      const c = document.createElementNS(SVG_NS, 'circle');
+      c.setAttribute('r', r.d / 2); c.setAttribute('fill', 'none');
+      c.setAttribute('stroke', r.filled ? '#888' : '#555');
+      c.setAttribute('stroke-width', strokeW);
+      targetSvg.appendChild(c);
+    }
+
+    if (geo.inner10_d > 0) {
+      const inn = document.createElementNS(SVG_NS, 'circle');
+      inn.setAttribute('r', geo.inner10_d / 2); inn.setAttribute('fill', 'none');
+      inn.setAttribute('stroke', '#888'); inn.setAttribute('stroke-width', strokeW);
+      if (geo.inner10_dashed) {
+        const dl = strokeW * 5;
+        inn.setAttribute('stroke-dasharray', `${dl} ${dl}`);
+      }
+      targetSvg.appendChild(inn);
+    }
+
+    const labelPositions = [{nx:0,ny:-1},{nx:1,ny:0},{nx:0,ny:1},{nx:-1,ny:0}];
+    const minStep = rings.reduce((m, r, i) =>
+      i < rings.length-1 ? Math.min(m, (r.d - rings[i+1].d)/2) : m, Infinity);
+    const fontSize = Math.max((minStep === Infinity ? outerR*0.1 : minStep) * 0.58, outerR * 0.045);
+    for (let i = 0; i < rings.length; i++) {
+      const r = rings[i];
+      if (r.v < 1 || r.v > 8) continue; // die 9 steht auf Original-Scheiben nicht (zu gedraengt)
+      const outerRadius = r.d / 2;
+      const innerRadius = (i+1 < rings.length) ? rings[i+1].d/2 : 0;
+      const labelR = (outerRadius + innerRadius) / 2;
+      for (const p of labelPositions) {
+        const t = document.createElementNS(SVG_NS, 'text');
+        t.setAttribute('x', p.nx*labelR); t.setAttribute('y', p.ny*labelR);
+        t.setAttribute('text-anchor', 'middle'); t.setAttribute('dominant-baseline', 'middle');
+        t.setAttribute('font-size', fontSize); t.setAttribute('font-family', 'sans-serif');
+        t.setAttribute('fill', r.filled ? '#bbb' : '#555'); t.setAttribute('pointer-events', 'none');
+        t.textContent = r.v;
+        targetSvg.appendChild(t);
+      }
     }
   }
 
@@ -2293,6 +2301,7 @@ function esc(s) {
   return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 </script>
+<script src="/glueck.js"></script>
 <script src="/simulator-foto.js"></script>
 <script src="/role.js"></script>
 </body>

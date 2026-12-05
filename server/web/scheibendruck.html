@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scheiben drucken – Schießstand</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, sans-serif; background: #111; color: #e0e0e0; min-height: 100vh; }
+header { background: #1a1a2e; border-bottom: 2px solid #e94560; padding: 14px 24px; display: flex; align-items: center; gap: 16px; }
+header a.back { color: #e94560; text-decoration: none; font-size: 1.2rem; }
+header a.back:hover { color: #ff6b81; }
+header h1 { font-size: 1.4rem; color: #e94560; }
+.container { max-width: 1430px; margin: 0 auto; padding: 20px 16px 40px; }
+.toolbar { position: sticky; top: 0; z-index: 5; background: #1a1a2e; border: 1px solid #2a2a4a; border-radius: 8px; padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.toolbar input[type=search], .toolbar input[type=number] { background: #111; border: 1px solid #3a3a5a; border-radius: 5px; color: #e0e0e0; padding: 6px 10px; font-size: .9rem; }
+.toolbar input[type=search] { width: 200px; }
+.toolbar input[type=number] { width: 64px; }
+.toolbar label { font-size: .85rem; color: #a0a0c0; display: flex; align-items: center; gap: 6px; }
+.toolbar input[type=checkbox] { width: 16px; height: 16px; accent-color: #e94560; }
+.btn { border: none; border-radius: 6px; padding: 7px 14px; cursor: pointer; font-size: .85rem; background: #2a2a4a; color: #c0c0e0; }
+.btn:hover { background: #3a3a5a; }
+.btn-main { background: #e94560; color: #fff; font-size: .95rem; padding: 8px 18px; margin-left: auto; }
+.btn-main:hover { background: #c73652; }
+.btn-main:disabled { background: #4a2a35; color: #999; cursor: default; }
+.info { margin: 14px 2px 0; font-size: .8rem; color: #888; line-height: 1.45; }
+h2 { font-size: .8rem; color: #a0a0c0; text-transform: uppercase; letter-spacing: .08em; margin: 22px 0 10px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.item { position: relative; background: #1a1a2e; border: 2px solid #2a2a4a; border-radius: 8px; padding: 8px; cursor: pointer; text-align: center; user-select: none; }
+.item:hover { border-color: #6a6aaa; }
+.item.sel { border-color: #e94560; background: #2a1420; }
+.item svg { width: 100%; aspect-ratio: 1; display: block; }
+.item .name { font-size: .78rem; margin-top: 6px; line-height: 1.25; }
+.item .sub { font-size: .7rem; color: #888; margin-top: 2px; }
+.item .tick { position: absolute; top: 6px; left: 6px; width: 22px; height: 22px; border-radius: 50%; background: #111; border: 2px solid #3a3a5a; color: #fff; font-size: 14px; line-height: 18px; }
+.item.sel .tick { background: #e94560; border-color: #e94560; }
+.item .one { position: absolute; top: 6px; right: 6px; background: #2a2a5a; color: #90caf9; border: none; border-radius: 5px; padding: 2px 7px; font-size: .7rem; cursor: pointer; }
+.item .one:hover { background: #3a3a7a; }
+.empty { color: #666; font-size: .9rem; padding: 30px 0; }
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="/disciplines" title="Zurück zu den Disziplinen">&#8592;</a>
+  <h1>Scheiben drucken</h1>
+</header>
+<div class="container">
+  <div class="toolbar">
+    <input type="search" id="filter" placeholder="Filter…" oninput="render()">
+    <button class="btn" onclick="selectAll(true)">Alle sichtbaren wählen</button>
+    <button class="btn" onclick="selectAll(false)">Auswahl aufheben</button>
+    <label>Anzahl je Scheibe <input type="number" id="anzahl" value="1" min="1" max="50"></label>
+    <label><input type="checkbox" id="sichtkreis" checked> Sichtkreis Ø 170 mm</label>
+    <label title="Hintergrundfläche weglassen (Farbe sparen) – Ziele bekommen eine dünne Kontur"><input type="checkbox" id="hintergrund" checked> Hintergrund</label>
+    <label title="Uhr-Marken am Rand des Sichtkreises (eigene Scheiben)"><input type="checkbox" id="marken" checked> Randmarken</label>
+    <button class="btn btn-main" id="btn-pdf" onclick="openPDF(selectedNos())" disabled>PDF erstellen</button>
+  </div>
+  <div class="info">
+    Je Scheibe eine A4-Seite in Originalgröße: Karte 176 × 176 mm mit Schnittlinie, vier
+    Befestigungslöchern Ø 9 mm (Lochabstand 141 mm, wie bei den Meyton-Karten) und einer
+    100-mm-Kontrollstrecke. Beim Drucken „Tatsächliche Größe“ bzw. 100 % wählen.
+    Angeboten werden die Glücksscheiben – Ringscheiben werden als Originalscheiben gekauft.
+  </div>
+  <div id="body"><div class="empty">Scheiben werden geladen…</div></div>
+</div>
+
+<script src="/glueck.js"></script>
+<script>
+let scheiben = [];          // Katalogeinträge (glueck) mit Namen aus targets
+const sel = new Set();      // gewählte Katalognummern
+
+async function load() {
+  try {
+    const [tRes, gRes] = await Promise.all([fetch('/api/targets'), fetch('/api/targets/geometries')]);
+    const targets = (await tRes.json()) || [], geos = (await gRes.json()) || {};
+    scheiben = targets.filter(t => t.glueck && geos[t.id] && geos[t.id].glueck)
+      .map(t => ({name: t.name.replace(/^Glück: /, ''), g: geos[t.id].glueck}))
+      .sort((a, b) => a.g.no - b.g.no);
+  } catch (e) {
+    document.getElementById('body').innerHTML = '<div class="empty">Scheiben konnten nicht geladen werden.</div>';
+    return;
+  }
+  render();
+}
+
+function visible() {
+  const q = document.getElementById('filter').value.trim().toLowerCase();
+  return scheiben.filter(s => !q || s.name.toLowerCase().includes(q) || String(s.g.no).includes(q));
+}
+
+function render() {
+  const groups = [
+    {title: 'Eigene Glücksscheiben – voll', f: s => s.g.source === 'eigen' && s.g.no < 200},
+    {title: 'Eigene Glücksscheiben – halb', f: s => s.g.source === 'eigen' && s.g.no >= 200},
+    {title: 'Meyton-Vordrucke (Nachdruck)', f: s => s.g.source === 'vordruck'},
+  ];
+  const body = document.getElementById('body');
+  body.innerHTML = '';
+  const vis = visible();
+  for (const grp of groups) {
+    const list = vis.filter(grp.f);
+    if (!list.length) continue;
+    const h = document.createElement('h2');
+    h.textContent = grp.title;
+    body.appendChild(h);
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+    for (const s of list) grid.appendChild(tile(s));
+    body.appendChild(grid);
+  }
+  if (!vis.length) body.innerHTML = '<div class="empty">Keine Scheibe passt zum Filter.</div>';
+  updateButton();
+}
+
+function tile(s) {
+  const no = s.g.no;
+  const item = document.createElement('div');
+  item.className = 'item' + (sel.has(no) ? ' sel' : '');
+  item.title = 'Klick: für den Druck auswählen';
+  item.onclick = () => { sel.has(no) ? sel.delete(no) : sel.add(no); item.classList.toggle('sel', sel.has(no)); tick.textContent = sel.has(no) ? '✓' : ''; updateButton(); };
+  const tick = document.createElement('div');
+  tick.className = 'tick';
+  tick.textContent = sel.has(no) ? '✓' : '';
+  const one = document.createElement('button');
+  one.className = 'one';
+  one.textContent = 'PDF';
+  one.title = 'Nur diese Scheibe als PDF';
+  one.onclick = e => { e.stopPropagation(); openPDF([no]); };
+  const svg = document.createElementNS(GLUECK_NS, 'svg');
+  const W = s.g.window_r || 85, p = 1.5;
+  svg.setAttribute('viewBox', `${-W-p} ${-W-p} ${2*W+2*p} ${2*W+2*p}`);
+  drawGlueck(svg, s.g);
+  const name = document.createElement('div');
+  name.className = 'name';
+  name.textContent = no + ' · ' + s.name;
+  const sub = document.createElement('div');
+  sub.className = 'sub';
+  sub.textContent = `Werte ${s.g.min_v} … ${s.g.max_v}`;
+  item.append(tick, one, svg, name, sub);
+  return item;
+}
+
+function selectAll(on) {
+  for (const s of visible()) on ? sel.add(s.g.no) : sel.delete(s.g.no);
+  if (!on && !document.getElementById('filter').value.trim()) sel.clear();
+  render();
+}
+
+function selectedNos() {
+  return scheiben.map(s => s.g.no).filter(no => sel.has(no));
+}
+
+function updateButton() {
+  const b = document.getElementById('btn-pdf');
+  const n = sel.size;
+  b.disabled = n === 0;
+  b.textContent = n ? `PDF erstellen (${n} Scheibe${n === 1 ? '' : 'n'})` : 'PDF erstellen';
+}
+
+function openPDF(nos) {
+  if (!nos.length) return;
+  const q = new URLSearchParams();
+  for (const no of nos) q.append('no', no);
+  q.set('anzahl', Math.max(1, parseInt(document.getElementById('anzahl').value, 10) || 1));
+  q.set('sichtkreis', document.getElementById('sichtkreis').checked ? '1' : '0');
+  q.set('hintergrund', document.getElementById('hintergrund').checked ? '1' : '0');
+  q.set('marken', document.getElementById('marken').checked ? '1' : '0');
+  window.open('/api/glueck/druck.pdf?' + q.toString(), '_blank');
+}
+
+load();
+</script>
+<script src="/role.js"></script>
+</body>
+</html>

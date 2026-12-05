@@ -20,6 +20,7 @@ import (
 type StatusTelegram struct {
 	Type       string `json:"type"`
 	Version    string `json:"version"`
+	Board      string `json:"board,omitempty"` // Platinenlayout (seit Rev 4.19.0), fuer die Wahl des Firmware-Images
 	MAC        string `json:"mac"`
 	Lane       int    `json:"lane"`
 	UptimeS    uint64 `json:"uptime_s"`

@@ -357,6 +357,7 @@ class _Sidebar extends StatelessWidget {
     final shots = st.shots;
     final last = shots.isNotEmpty ? shots.last : null;
     final masked = st.masked;
+    final glueck = st.target?.glueck != null;
 
     String lastRing = '–';
     String lastInfo = 'Warte auf ersten Schuss';
@@ -364,8 +365,10 @@ class _Sidebar extends StatelessWidget {
       lastRing = masked ? '–' : (st.decimal ? last.decimal.toStringAsFixed(1) : '${last.ring}');
       lastInfo = masked
           ? 'Schuss ${shots.length}'
-          : 'Schuss ${shots.length} · x ${last.xMm.toStringAsFixed(1)} / y ${last.yMm.toStringAsFixed(1)} mm'
-              '${last.innerTen ? ' · Innenzehner' : ''}';
+          : glueck
+              ? 'Schuss ${shots.length} · ${last.glueckZiel.isEmpty ? 'kein Ziel getroffen' : last.glueckZiel}'
+              : 'Schuss ${shots.length} · x ${last.xMm.toStringAsFixed(1)} / y ${last.yMm.toStringAsFixed(1)} mm'
+                  '${last.innerTen ? ' · Innenzehner' : ''}';
     }
 
     final n = st.shotsPerSeries;
@@ -394,7 +397,7 @@ class _Sidebar extends StatelessWidget {
     final rows = <TableRow>[
       TableRow(
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.line))),
-        children: ['#', 'Ring', 'Zehntel', 'Teiler']
+        children: ['#', glueck ? 'Punkte' : 'Ring', glueck ? 'Ziel' : 'Zehntel', 'Teiler']
             .map((h) => Padding(
                   padding: EdgeInsets.symmetric(vertical: 6 * ui.k, horizontal: 10 * ui.k),
                   child: Text(h,
@@ -409,7 +412,8 @@ class _Sidebar extends StatelessWidget {
       final first = i == shots.length - 1;
       final vals = masked
           ? ['${i + 1}', '–', '–', '–']
-          : ['${i + 1}', '${s.ring}', s.decimal.toStringAsFixed(1), s.centerDistance.toStringAsFixed(1)];
+          : ['${i + 1}', '${s.ring}', glueck ? (s.glueckZiel.isEmpty ? '–' : s.glueckZiel) : s.decimal.toStringAsFixed(1),
+              s.centerDistance.toStringAsFixed(1)];
       rows.add(TableRow(
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.line))),
         children: [
@@ -479,7 +483,7 @@ class _Sidebar extends StatelessWidget {
           children: [
             Text(total, style: TextStyle(fontSize: fe + 15 * ui.k, fontWeight: FontWeight.w700, color: C.acc)),
             SizedBox(width: 8 * ui.k),
-            Text('RINGE GESAMT', style: TextStyle(fontSize: 11 * ui.k, color: C.dim, letterSpacing: 1)),
+            Text(st.target?.glueck != null ? 'PUNKTE GESAMT' : 'RINGE GESAMT', style: TextStyle(fontSize: 11 * ui.k, color: C.dim, letterSpacing: 1)),
           ],
         ),
       ),

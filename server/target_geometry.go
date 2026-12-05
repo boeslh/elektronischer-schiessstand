@@ -32,6 +32,9 @@ func (s *Store) resolveTargetGeometry(ctx context.Context, sessionID string) (Ta
 	if err != nil {
 		return TargetGeometry{}, err
 	}
+	if target.Glueck != nil { // Glücksscheibe: Zeichnung aus dem Katalog (glueck.go)
+		return TargetGeometry{Name: target.Glueck.Name, Glueck: target.Glueck}, nil
+	}
 	// Der Scheibenname ist massgeblich - disciplines.standpc_target_no ist
 	// abgeschafft, enthaelt in Bestandsdaten aber noch veraltete Nummern
 	// (z.B. LGA-30 -> 2 = ZS) und wird nur noch als letzter Ausweg genutzt
@@ -45,6 +48,24 @@ func (s *Store) resolveTargetGeometry(ctx context.Context, sessionID string) (Ta
 	return targetGeometryFromRings(target), nil
 }
 
+// targetGeometryByID: Zeichnung einer Scheibe ohne Session-Bezug (für die
+// grafische Scheibenauswahl in web/disciplines.html): Glücksscheibe aus dem
+// Katalog, sonst die bekannte Ringscheibe zum Namen, sonst die DB-Ringe.
+func (s *Store) targetGeometryByID(ctx context.Context, targetID string) (TargetGeometry, error) {
+	t, err := s.LoadTargetDef(ctx, targetID)
+	if err != nil {
+		return TargetGeometry{}, err
+	}
+	if t.Glueck != nil {
+		return TargetGeometry{Name: t.Name, Glueck: t.Glueck}, nil
+	}
+	if geo, ok := matchTargetGeometryByName(t.Name); ok {
+		geo.Name = t.Name
+		return geo, nil
+	}
+	return targetGeometryFromRings(t), nil
+}
+
 // TargetGeometry: visuelle Scheibenbeschreibung fuer den Browser - Feldnamen
 // identisch zu standpc/targets.go, damit dasselbe Frontend-Rendering
 // (SVG-Aufbau) wiederverwendet werden kann.
@@ -53,6 +74,8 @@ type TargetGeometry struct {
 	InnerTenD      float64    `json:"inner10_d"`
 	InnerTenDashed bool       `json:"inner10_dashed"`
 	Rings          []RingGeom `json:"rings"`
+	// Glücksscheibe: Zeichnung und Werte (web/glueck.js drawGlueck), Rings leer
+	Glueck *GlueckTarget `json:"glueck,omitempty"`
 }
 
 type RingGeom struct {

@@ -163,6 +163,9 @@ type TargetGeo struct {
 	InnerTenD      float64    `json:"inner10_d"`
 	InnerTenDashed bool       `json:"inner10_dashed"`
 	Rings          []RingGeom `json:"rings"`
+	// Glücksscheibe: Katalogeintrag vom Stand-Server, unverändert an
+	// drawGlueck (glueck.js) weitergereicht
+	Glueck json.RawMessage `json:"glueck,omitempty"`
 }
 
 type RingGeom struct {

@@ -459,6 +459,9 @@ func (s *Store) onlineTile(ctx context.Context, e *RundenwettkampfEntry, st *onl
 		return
 	}
 	key := geo.Name
+	if geo.Glueck != nil { // voll/halb haben denselben Namen
+		key = fmt.Sprintf("glueck-%d", geo.Glueck.No)
+	}
 	if key == "" {
 		key = "scheibe"
 	}

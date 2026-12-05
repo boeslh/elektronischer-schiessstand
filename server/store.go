@@ -372,17 +372,32 @@ type DisciplineFull struct {
 	// gesetzt haben, je nachdem an welchem Wertungs-PC (rmiii vs.
 	// rmiv/rmiii-win) sie erfasst wird.
 	RMIVConfigOverride string `json:"rmiv_config_override"`
+	// Glücksscheiben (migrations/099): TargetGlueckNo = Katalognummer der
+	// gewählten Scheibe (nur lesend, nil = Ringscheibe), GlueckWertung =
+	// Wertungsmethode (zentrum/lochrand-best/lochrand-summe, "" = Vorschlag
+	// der Scheibe).
+	TargetGlueckNo *int   `json:"target_glueck_no"`
+	GlueckWertung  string `json:"glueck_wertung"`
 }
 
 // TargetRef wird fuer Auswahlfelder in der Disziplin-Verwaltung benoetigt.
 type TargetRef struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Glücksscheibe: Katalognummer, vorgeschlagene Wertungsmethode und
+	// Herkunft ("eigen"/"vordruck") - nil bei Ringscheiben.
+	Glueck *TargetGlueckRef `json:"glueck,omitempty"`
+}
+
+type TargetGlueckRef struct {
+	No      int    `json:"no"`
+	Scoring string `json:"scoring"`
+	Source  string `json:"source"`
 }
 
 func (s *Store) ListTargets(ctx context.Context) ([]TargetRef, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, name FROM targets ORDER BY name`)
+		`SELECT id, name, glueck_no FROM targets ORDER BY glueck_no NULLS FIRST, name`)
 	if err != nil {
 		return nil, err
 	}
@@ -390,8 +405,14 @@ func (s *Store) ListTargets(ctx context.Context) ([]TargetRef, error) {
 	var out []TargetRef
 	for rows.Next() {
 		var t TargetRef
-		if err := rows.Scan(&t.ID, &t.Name); err != nil {
+		var no *int
+		if err := rows.Scan(&t.ID, &t.Name, &no); err != nil {
 			return nil, err
+		}
+		if g := glueckByNo(no); g != nil {
+			t.Glueck = &TargetGlueckRef{No: g.No, Scoring: g.Scoring, Source: g.Source}
+		} else if no != nil {
+			continue // Katalogscheibe gibt es in dieser Version nicht mehr
 		}
 		out = append(out, t)
 	}
@@ -407,7 +428,8 @@ func (s *Store) ListDisciplinesFull(ctx context.Context) ([]DisciplineFull, erro
 		       d.match_time_s, d.combined_time, d.sighting_time_s, d.active, COALESCE(d.notes,''),
 		       d.standpc_target_no, d.anzeige,
 		       d.scoring_mode, d.wertmaschine_caliber_mm,
-		       COALESCE(d.rmiii_config_override,''), COALESCE(d.rmiv_config_override,'')
+		       COALESCE(d.rmiii_config_override,''), COALESCE(d.rmiv_config_override,''),
+		       t.glueck_no, COALESCE(d.glueck_wertung,'')
 		FROM disciplines d
 		LEFT JOIN targets t ON t.id = d.target_id
 		ORDER BY d.active DESC, d.name`)
@@ -427,6 +449,7 @@ func (s *Store) ListDisciplinesFull(ctx context.Context) ([]DisciplineFull, erro
 			&d.StandPCTargetNo, &d.Anzeige,
 			&d.ScoringMode, &d.WertmaschineCaliberMM,
 			&d.RMIIIConfigOverride, &d.RMIVConfigOverride,
+			&d.TargetGlueckNo, &d.GlueckWertung,
 		); err != nil {
 			return nil, err
 		}
@@ -451,16 +474,16 @@ func (s *Store) CreateDiscipline(ctx context.Context, d DisciplineFull) (string,
 		   match_shot_count, max_sighting_shots, shots_per_series,
 		   decimal_scoring, match_time_s, active, notes, anzeige,
 		   scoring_mode, wertmaschine_caliber_mm, rmiii_config_override, rmiv_config_override,
-		   combined_time, sighting_time_s)
+		   combined_time, sighting_time_s, glueck_wertung)
 		VALUES ($1, NULLIF($2,''), $3, $4,
 		        $5, $6, $7, $8, $9, $10, NULLIF($11,''), $12, $13, $14, NULLIF($15,''), NULLIF($16,''),
-		        COALESCE($17, TRUE), $18)
+		        COALESCE($17, TRUE), $18, NULLIF($19,''))
 		RETURNING id`,
 		d.Name, d.RuleNo, d.DistanceM, d.TargetID,
 		d.MatchShotCount, d.MaxSightingShots, d.ShotsPerSeries,
 		d.DecimalScoring, d.MatchTimeS, d.Active, d.Notes, anzeige,
 		scoringMode, d.WertmaschineCaliberMM, d.RMIIIConfigOverride, d.RMIVConfigOverride,
-		d.CombinedTime, d.SightingTimeS,
+		d.CombinedTime, d.SightingTimeS, d.GlueckWertung,
 	).Scan(&id)
 	return id, err
 }
@@ -494,13 +517,14 @@ func (s *Store) UpdateDiscipline(ctx context.Context, d DisciplineFull) error {
 		  rmiii_config_override   = NULLIF($17,''),
 		  rmiv_config_override    = NULLIF($18,''),
 		  combined_time           = COALESCE($19, combined_time),
-		  sighting_time_s         = CASE WHEN $19::bool IS NULL THEN sighting_time_s ELSE $20 END
+		  sighting_time_s         = CASE WHEN $19::bool IS NULL THEN sighting_time_s ELSE $20 END,
+		  glueck_wertung          = NULLIF($21,'')
 		WHERE id = $12`,
 		d.Name, d.RuleNo, d.DistanceM, d.TargetID,
 		d.MatchShotCount, d.MaxSightingShots, d.ShotsPerSeries,
 		d.DecimalScoring, d.MatchTimeS, d.Active, d.Notes, d.ID, d.StandPCTargetNo, anzeige,
 		scoringMode, d.WertmaschineCaliberMM, d.RMIIIConfigOverride, d.RMIVConfigOverride,
-		d.CombinedTime, d.SightingTimeS,
+		d.CombinedTime, d.SightingTimeS, d.GlueckWertung,
 	)
 	return err
 }
@@ -706,7 +730,8 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 	var eventName, eventType, targetName string
 	var trialShots, scoringShots, shotsPerSeries int
 	var decimalScoring bool
-	var anzeige string
+	var anzeige, glueckWertung string
+	var glueckNo *int
 	var lastShotNo, probeCount, wertungShotsFired int
 	var maintenance bool
 	var stechenNo, baseRings int
@@ -731,6 +756,7 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 		       COALESCE(ev.name,''), COALESCE(ev.type::text,''),
 		       COALESCE(d.max_sighting_shots,-1), d.match_shot_count,
 		       d.shots_per_series, d.decimal_scoring, tg.name, d.anzeige,
+		       tg.glueck_no, COALESCE(d.glueck_wertung,''),
 		       COALESCE((SELECT MAX(shot_no) FROM shots WHERE session_id=se.id), 0),
 		       COALESCE((SELECT COUNT(*) FROM shots
 		                 WHERE session_id=se.id AND kind='sighting' AND status='valid'), 0),
@@ -751,6 +777,7 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 		&sensorPos, &plateAngle, &soundSpeed, &offX, &offY,
 		&eventName, &eventType,
 		&trialShots, &scoringShots, &shotsPerSeries, &decimalScoring, &targetName, &anzeige,
+		&glueckNo, &glueckWertung,
 		&lastShotNo, &probeCount, &wertungShotsFired)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil // Stand frei -> Stand-PC arbeitet ohne Session
@@ -764,6 +791,11 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 	// Feld - siehe target_geometry.go matchTargetNoByName. 0 = unbekannt,
 	// Stand-PC faellt dann lokal auf Scheibe 1 (LG) zurueck.
 	targetNo, _ := matchTargetNoByName(targetName)
+	// Glücksscheibe: Katalognummer (101.., siehe glueck.go) - der Stand-PC
+	// kennt denselben Katalog und wertet mit glueck_wertung.
+	if g := glueckByNo(glueckNo); g != nil {
+		targetNo = g.No
+	}
 	// mode: Signal an den Stand-PC, per Standsteuerung (Server) ausgeloeste
 	// Probe->Wertung-Umschaltungen zu uebernehmen (siehe standpc/session.go
 	// poll(), Feld serverSession.Mode) - ohne dieses Feld bleibt ein am
@@ -826,6 +858,7 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 		"shots_per_series": shotsPerSeries,
 		"decimal_scoring":  decimalScoring,
 		"target_no":        targetNo,
+		"glueck_wertung":   glueckWertung,
 		// Anzeige-Modus (voll/teilverdeckt/verdeckt) - der Stand-PC blendet
 		// Ring/Zehntel/Teiler (und bei "verdeckt" das Trefferbild) je nach
 		// Wert aus, siehe standpc/web.go maskShot.
@@ -2883,12 +2916,14 @@ func (s *Store) SessionTargets(ctx context.Context, sessionID string) (targetID,
 // die Wertung im Simulator (simulator.go: TargetDef/Scorer).
 func (s *Store) LoadTargetDef(ctx context.Context, targetID string) (*TargetDef, error) {
 	var t TargetDef
+	var glueckNo *int
 	if err := s.pool.QueryRow(ctx, `
-		SELECT name, caliber_mm, edge_scoring, COALESCE(inner_ten_d_mm,0)
+		SELECT name, caliber_mm, edge_scoring, COALESCE(inner_ten_d_mm,0), glueck_no
 		FROM targets WHERE id=$1::uuid`, targetID).Scan(
-		&t.Name, &t.CaliberMM, &t.EdgeScoring, &t.InnerTenDMM); err != nil {
+		&t.Name, &t.CaliberMM, &t.EdgeScoring, &t.InnerTenDMM, &glueckNo); err != nil {
 		return nil, err
 	}
+	t.Glueck = glueckByNo(glueckNo)
 	rows, err := s.pool.Query(ctx, `
 		SELECT ring_value, diameter_mm FROM target_rings WHERE target_id=$1::uuid`, targetID)
 	if err != nil {

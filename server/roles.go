@@ -461,7 +461,7 @@ func (s *Store) CorrectShotValue(ctx context.Context, sessionID string, shotNo i
 	if kind == "sighting" && sightingTargetID != "" {
 		useTargetID = sightingTargetID
 	}
-	target, err := s.LoadTargetDef(ctx, useTargetID)
+	target, err := s.LoadSessionTargetDef(ctx, sessionID, useTargetID)
 	if err != nil {
 		return nil, err
 	}
@@ -556,14 +556,14 @@ func (s *Store) ApplySessionRecalibration(ctx context.Context, sessionID string,
 	if err != nil {
 		return 0, err
 	}
-	matchTarget, err := s.LoadTargetDef(ctx, targetID)
+	matchTarget, err := s.LoadSessionTargetDef(ctx, sessionID, targetID)
 	if err != nil {
 		return 0, err
 	}
 	scorerMatch := NewScorer(matchTarget)
 	scorerSighting := scorerMatch
 	if sightingTargetID != "" {
-		sightingTarget, err := s.LoadTargetDef(ctx, sightingTargetID)
+		sightingTarget, err := s.LoadSessionTargetDef(ctx, sessionID, sightingTargetID)
 		if err != nil {
 			return 0, err
 		}

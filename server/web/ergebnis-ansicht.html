@@ -530,6 +530,15 @@ function buildTarget(target) {
   while (svg.firstChild) svg.removeChild(svg.firstChild);
   shotLayer = null;
   currentOuterR = 0;
+  if (target && target.glueck) { // Glücksscheibe (glueck.js)
+    drawGlueck(svg, target.glueck);
+    currentOuterR = target.glueck.window_r || 85;
+    shotLayer = document.createElementNS(NS, 'g');
+    svg.appendChild(shotLayer);
+    correctionLayer = document.createElementNS(NS, 'g');
+    svg.appendChild(correctionLayer);
+    return;
+  }
   if (!target || !target.rings || !target.rings.length) return;
 
   const rings  = [...target.rings].sort((a, b) => b.d - a.d);
@@ -787,6 +796,7 @@ window.addEventListener('schiessstand-role-ready', () => {
   } else bl.style.display = 'none';
 });
 </script>
+<script src="/glueck.js"></script>
 <script src="/role.js"></script>
 </body>
 </html>

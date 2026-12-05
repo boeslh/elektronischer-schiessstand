@@ -149,6 +149,18 @@ func (d *DeviceLink) Send(line string) error {
 	return d.write(p, line)
 }
 
+// ActivePath: Weg, ueber den Send gerade schreiben wuerde ("" = keiner).
+func (d *DeviceLink) ActivePath() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, n := range linkPathOrder {
+		if c, ok := d.paths[n]; ok && (c.usable == nil || c.usable()) {
+			return n
+		}
+	}
+	return ""
+}
+
 // SendVia schreibt gezielt ueber einen Weg (z.B. ALIVE-Quittung ueber den
 // Adapter, auf dem das alive kam).
 func (d *DeviceLink) SendVia(name, line string) error {
@@ -303,4 +315,27 @@ func (c *CommandManager) SendCommand(cmd string, timeout time.Duration) ([]json.
 			return nil, fmt.Errorf("keine Antwort innerhalb von %s", timeout)
 		}
 	}
+}
+
+// Start sendet cmd mit Korrelations-ID und liefert die Antwortzeilen ueber
+// einen Kanal, ohne auf eine Ruhephase zu warten (SendCommand wartet nach
+// jeder Antwort commandQuietPeriod nach - fuer viele kurze Befehle wie
+// OTA DATA zu langsam). done() gibt die ID wieder frei.
+func (c *CommandManager) Start(cmd string) (<-chan []byte, func(), error) {
+	c.mu.Lock()
+	c.nextID++
+	id := c.nextID
+	ch := make(chan []byte, 8)
+	c.pending[id] = ch
+	c.mu.Unlock()
+	done := func() {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+	}
+	if err := c.link.Send(fmt.Sprintf("%s #%d", cmd, id)); err != nil {
+		done()
+		return nil, nil, err
+	}
+	return ch, done, nil
 }

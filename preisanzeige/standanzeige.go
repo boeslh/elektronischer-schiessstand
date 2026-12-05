@@ -332,6 +332,10 @@ func loadTileShots(ctx context.Context, pool *pgxpool.Pool, sessionID string) (s
 
 // loadTileGeo: Ringgeometrie der Scheibe fuer die Kachel.
 func loadTileGeo(ctx context.Context, pool *pgxpool.Pool, t *standTile, targetID, targetName string, innerTenD float64) {
+	if g := loadGlueckTarget(ctx, pool, targetID); g != nil {
+		t.Geo.Glueck = g
+		return
+	}
 	cutoff := fillCutoffForTargetName(targetName)
 	t.Geo.InnerTenD = innerTenD
 	rrows, err := pool.Query(ctx, `SELECT ring_value, diameter_mm FROM target_rings WHERE target_id=$1 ORDER BY diameter_mm DESC`, targetID)
@@ -484,7 +488,7 @@ func standanzeigeHead(gridSize int) string {
 
 // standTargetJS: Trefferbild-Zeichnung (drawStandTarget) - gemeinsam fuer
 // die Raster-Standanzeige und RWK-Dynamisch (rwk_dynamisch.go).
-const standTargetJS = `// Muss VOR den Kachel-Markup stehen (siehe renderStandTile: jede Kachel ruft
+var standTargetJS = glueckJS + `// Muss VOR den Kachel-Markup stehen (siehe renderStandTile: jede Kachel ruft
 // drawStandTarget() direkt in einem eigenen <script>-Tag auf, sobald der
 // Parser dort ankommt) - stand die Funktion frueher in standanzeigeFoot
 // (also NACH allen Kacheln), war sie beim ersten Aufruf noch undefiniert
@@ -509,8 +513,33 @@ const STAND_CALIBER = 4.5;
 const STAND_SHOT_STROKE_W = STAND_CALIBER * 0.025;
 const STAND_SHOT_R = STAND_CALIBER / 2 - STAND_SHOT_STROKE_W / 2;
 
+// Glücksscheibe (geo.glueck, Katalog siehe glueck.go): ganze Scheibe mit
+// Frontblende zeigen (kein Auto-Zoom - die Ziele liegen über die ganze
+// Fläche verteilt), Treffer einfarbig.
+function drawStandGlueck(svg, g, shots) {
+  const W = g.window_r || 85, pad = W * 0.03, NS = 'http://www.w3.org/2000/svg';
+  svg.setAttribute('viewBox', (-(W+pad))+' '+(-(W+pad))+' '+(2*(W+pad))+' '+(2*(W+pad)));
+  drawGlueck(svg, g);
+  for (const s of shots) {
+    if (s.x_mm == null || s.y_mm == null) continue;
+    const c = document.createElementNS(NS,'circle');
+    c.setAttribute('cx', s.x_mm); c.setAttribute('cy', -s.y_mm); c.setAttribute('r', STAND_SHOT_R);
+    c.setAttribute('fill', '#e04040'); c.setAttribute('fill-opacity','0.9');
+    c.setAttribute('stroke', '#ffffff'); c.setAttribute('stroke-width', STAND_SHOT_STROKE_W * 2);
+    svg.appendChild(c);
+    const t = document.createElementNS(NS,'text');
+    t.setAttribute('x', s.x_mm); t.setAttribute('y', -s.y_mm);
+    t.setAttribute('text-anchor', 'middle'); t.setAttribute('dominant-baseline', 'central');
+    t.setAttribute('font-size', STAND_CALIBER*0.42); t.setAttribute('font-family', 'sans-serif');
+    t.setAttribute('font-weight', 'bold'); t.setAttribute('fill', '#FFFFFF');
+    t.textContent = String(s.no);
+    svg.appendChild(t);
+  }
+}
+
 function drawStandTarget(svgID, geo, shots) {
   const svg = document.getElementById(svgID);
+  if (svg && geo && geo.glueck) { drawStandGlueck(svg, geo.glueck, shots || []); return; }
   if (!svg || !geo || !geo.rings || !geo.rings.length) return;
   shots = shots || [];
   const NS = 'http://www.w3.org/2000/svg';

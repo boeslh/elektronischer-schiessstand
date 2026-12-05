@@ -1105,6 +1105,10 @@ type TargetDef struct {
 	EdgeScoring bool
 	InnerTenDMM float64
 	Rings       []RingDef
+	// Glücksscheibe (targets.glueck_no gesetzt): Wertung nach Katalog statt
+	// nach Ringen, GlueckMethod aus der Disziplin ("" = Vorschlag der Scheibe).
+	Glueck       *GlueckTarget
+	GlueckMethod string
 }
 
 type RingDef struct {
@@ -1139,6 +1143,10 @@ func NewScorer(t *TargetDef) *Scorer {
 }
 
 func (s *Scorer) Score(xMM, yMM float64) ScoreResult {
+	if g := s.target.Glueck; g != nil {
+		h := g.ScoreGlueck(xMM, yMM, s.target.CaliberMM, s.target.GlueckMethod)
+		return ScoreResult{Ring: h.Value, Decimal: float64(h.Value), CenterDistance: h.CenterDistance}
+	}
 	r := math.Hypot(xMM, yMM)
 
 	res := ScoreResult{CenterDistance: math.Round(r*100*10) / 10}
@@ -1170,6 +1178,13 @@ func (s *Scorer) Score(xMM, yMM float64) ScoreResult {
 // ganzer Ring (Rand des Rings, bei Randwertung zzgl. halbem Kaliber). Ring 0
 // (bzw. Zehntel unter 1,0): 5 mm ausserhalb des aeussersten Rings.
 func (s *Scorer) WorstTeiler(value float64, decimal bool) float64 {
+	if g := s.target.Glueck; g != nil {
+		t, ok := g.WorstTeilerGlueck(int(math.Round(value)), s.target.CaliberMM, s.target.GlueckMethod)
+		if !ok { // Wert gibt es auf der Scheibe nicht (z.B. Summe): 5 mm außerhalb
+			t, _ = g.WorstTeilerGlueck(0, s.target.CaliberMM, s.target.GlueckMethod)
+		}
+		return t
+	}
 	if len(s.rings) == 0 {
 		return 0
 	}

@@ -23,6 +23,7 @@ import (
 	"sort"
 
 	"github.com/go-pdf/fpdf"
+	"strconv"
 )
 
 // pdfShot: Schuss mit bereits aufgeloesten effektiven Werten (Korrektur hat
@@ -226,7 +227,7 @@ func computeAutoViewR(shots []pdfShot, outerR float64) float64 {
 // computeViewR() in web/ergebnis-ansicht.html) - moeglichst randlos, damit
 // die Grafik den verfuegbaren Platz maximal ausnutzt.
 func drawTargetGraphic(pdf *fpdf.Fpdf, geo TargetGeometry, caliberMM float64, cx, cy, boxHalf float64, shots []pdfShot) {
-	if len(geo.Rings) == 0 {
+	if len(geo.Rings) == 0 && geo.Glueck == nil {
 		return
 	}
 	// Im Auto-Zoom kann der eingeblendete Scheibenausschnitt (viewR) viel
@@ -245,7 +246,12 @@ func drawTargetGraphic(pdf *fpdf.Fpdf, geo TargetGeometry, caliberMM float64, cx
 
 	rings := append([]RingGeom{}, geo.Rings...)
 	sort.Slice(rings, func(i, j int) bool { return rings[i].D > rings[j].D }) // groesster Durchmesser zuerst
-	outerR := rings[0].D / 2
+	outerR := 0.0
+	if geo.Glueck != nil {
+		outerR = geo.Glueck.WindowR
+	} else {
+		outerR = rings[0].D / 2
+	}
 	if outerR <= 0 {
 		return
 	}
@@ -256,6 +262,17 @@ func drawTargetGraphic(pdf *fpdf.Fpdf, geo TargetGeometry, caliberMM float64, cx
 	scale := boxHalf / viewHalf
 
 	circleXY := func(mmX, mmY float64) (float64, float64) { return cx + mmX*scale, cy - mmY*scale }
+
+	if geo.Glueck != nil {
+		drawGlueckPDF(pdf, geo.Glueck, cx, cy, scale)
+	} else {
+		drawRingsPDF(pdf, geo, rings, outerR, cx, cy, scale, boxHalf)
+	}
+	drawShotsPDF(pdf, shots, caliberMM, scale, circleXY)
+}
+
+// drawRingsPDF: Ringscheibe (Hintergrund, Spiegel, Ringe, Nummern, Innenzehner).
+func drawRingsPDF(pdf *fpdf.Fpdf, geo TargetGeometry, rings []RingGeom, outerR, cx, cy, scale, boxHalf float64) {
 
 	// Hintergrund - deutlich heller als das gedruckte Scheibenpapier, damit
 	// sich die Schuesse (auch ausserhalb des Spiegels) klar davon abheben.
@@ -325,7 +342,10 @@ func drawTargetGraphic(pdf *fpdf.Fpdf, geo TargetGeometry, caliberMM float64, cx
 		pdf.Circle(cx, cy, geo.InnerTenD/2*scale, "D")
 		pdf.SetDashPattern([]float64{}, 0)
 	}
+}
 
+// drawShotsPDF: Schuesse mit Schussnummer.
+func drawShotsPDF(pdf *fpdf.Fpdf, shots []pdfShot, caliberMM, scale float64, circleXY func(x, y float64) (float64, float64)) {
 	// Schuesse: Randfarbe + Fuellfarbe nach Ring (identisch zu
 	// shotColorByRing()/COLORS in web/ergebnis-ansicht.html), mit
 	// Schussnummer in Kontrastfarbe darauf - macht Treffer auch im dunklen
@@ -453,14 +473,24 @@ func buildEinzelergebnisPDF(header SessionResultHeader, shots []pdfShot, geo Tar
 	pdf.Line(left, pdf.GetY(), left+leftW, pdf.GetY())
 	pdf.Ln(5)
 
+	// Glücksscheiben: nur Punkte (kein Zehntelwert, kein Innenzehner)
+	glueck := geo.Glueck != nil
+	wertung := func(sh []pdfShot) string {
+		if glueck {
+			return fmt.Sprintf("%d Punkte", ringSum(sh))
+		}
+		return fmtWertung(header.DecimalScoring, ringSum(sh), decimalSum(sh))
+	}
 	pdf.SetX(left)
 	pdf.SetFont("Helvetica", "B", 12)
 	pdf.CellFormat(leftW, 7, tr("Gesamtergebnis"), "", 1, "L", false, 0, "")
 	pdf.SetFont("Helvetica", "", 10)
 	pdf.SetX(left)
-	pdf.CellFormat(leftW, 6, tr("Ergebnis Gesamt: "+fmtWertung(header.DecimalScoring, ringSum(shots), decimalSum(shots))), "", 1, "L", false, 0, "")
-	pdf.SetX(left)
-	pdf.CellFormat(leftW, 6, tr(fmt.Sprintf("Innenzehner: %d", innerTenCount(shots))), "", 1, "L", false, 0, "")
+	pdf.CellFormat(leftW, 6, tr("Ergebnis Gesamt: "+wertung(shots)), "", 1, "L", false, 0, "")
+	if !glueck {
+		pdf.SetX(left)
+		pdf.CellFormat(leftW, 6, tr(fmt.Sprintf("Innenzehner: %d", innerTenCount(shots))), "", 1, "L", false, 0, "")
+	}
 	pdf.SetX(left)
 	pdf.MultiCell(leftW, 6, tr("5 Beste Teiler: "+bestTeilerLine(shots, 5)), "", "L", false)
 	leftBottom := pdf.GetY()
@@ -499,7 +529,7 @@ func buildEinzelergebnisPDF(header SessionResultHeader, shots []pdfShot, geo Tar
 
 		pdf.SetXY(textX, rowTop)
 		pdf.SetFont("Helvetica", "B", 11)
-		label := fmt.Sprintf("Serie %d: %s", ser.No, fmtWertung(header.DecimalScoring, ringSum(ser.Shots), decimalSum(ser.Shots)))
+		label := fmt.Sprintf("Serie %d: %s", ser.No, wertung(ser.Shots))
 		pdf.CellFormat(textAreaW, 7, tr(label), "", 1, "L", false, 0, "")
 
 		shotsY := rowTop + 9
@@ -525,7 +555,7 @@ func buildEinzelergebnisPDF(header SessionResultHeader, shots []pdfShot, geo Tar
 			pdf.SetFont("Helvetica", "", 9)
 			pdf.SetTextColor(110, 110, 110)
 			for j, s := range ser.Shots {
-				if s.Status == "annulled" {
+				if s.Status == "annulled" || glueck {
 					continue
 				}
 				v := deFloat1(s.Decimal)
@@ -596,4 +626,178 @@ func (a *APIServer) getSessionPDF(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", `inline; filename="`+pdfFilenameSafe(header.ShooterName)+`.pdf"`)
 	w.Write(data)
+}
+
+// drawGlueckPDF: Glücksscheibe (Katalog glueck.go) wie web/glueck.js –
+// Hintergrund, Ziele, Deko, Werte, Uhr-Marken; außerhalb des Blendenkreises
+// (Ø 170 mm) abgeschnitten.
+func drawGlueckPDF(pdf *fpdf.Fpdf, g *GlueckTarget, cx, cy, scale float64) {
+	W := g.WindowR
+	pdf.ClipCircle(cx, cy, W*scale, false)
+	drawGlueckShapesPDF(pdf, g, cx, cy, scale, glueckPDFOpts{})
+	pdf.ClipEnd()
+	pdf.SetDrawColor(26, 26, 26)
+	pdf.SetLineWidth(math.Max(0.8*scale, 0.1))
+	pdf.Circle(cx, cy, W*scale, "D")
+	pdf.SetTextColor(0, 0, 0)
+}
+
+// glueckPDFOpts: Druckvarianten (glueck_druck.go); Nullwert = wie Anzeige.
+type glueckPDFOpts struct {
+	OhneHintergrund bool // Flächenhintergrund (Bg[0]) weglassen, Farbe sparen
+	OhneMarken      bool // Uhr-Marken am Rand des Sichtkreises weglassen
+}
+
+// glueckKonturMM: Mindest-Konturstärke der Ziele beim Druck ohne Hintergrund.
+const glueckKonturMM = 0.6
+
+// glueckPDFHell: sehr helle, kaum farbige Farbe (Karten-Creme, Hellgrau,
+// Weiß) – kräftige helle Farben wie Sterngelb zählen nicht dazu.
+func glueckPDFHell(c [3]int) bool {
+	lo, hi := min(c[0], c[1], c[2]), max(c[0], c[1], c[2])
+	return 0.299*float64(c[0])+0.587*float64(c[1])+0.114*float64(c[2]) > 200 && hi-lo < 60
+}
+
+// drawGlueckShapesPDF: alle Formen der Scheibe (Hintergrund, Ziele, Deko,
+// Werte, Uhr-Marken) ohne Blende – auch für den Druck in Originalgröße
+// (glueck_druck.go, scale 1).
+//
+// OhneHintergrund: die Fläche Bg[0] (Sichtkreis bzw. ganze Karte) und Böden
+// bis an den Ausschnittrand (IsGlueckWindowFill) entfallen.
+// Damit die Scheibe auf weißem Papier lesbar bleibt, werden helle Füllungen
+// weiß, Ziele ohne Kontur bekommen eine dünne Kontur, und bei Scheiben mit
+// dunklem Hintergrund (Sterne, Dart) werden helle Texte außerhalb der Ziele
+// (Deko-Ebene) dunkel.
+func drawGlueckShapesPDF(pdf *fpdf.Fpdf, g *GlueckTarget, cx, cy, scale float64, o glueckPDFOpts) {
+	pt := func(x, y float64) fpdf.PointType { return fpdf.PointType{X: cx + x*scale, Y: cy - y*scale} }
+	W := g.WindowR
+	dunklerHg := false
+	if len(g.Bg) > 0 {
+		if c, ok := hexRGB(g.Bg[0].Fill); ok {
+			dunklerHg = !glueckPDFHell(c) && 0.299*float64(c[0])+0.587*float64(c[1])+0.114*float64(c[2]) < 110
+		}
+	}
+	const (
+		rolleZone = iota
+		rolleDeko
+		rolleSonst
+	)
+	ink := [3]int{35, 31, 28}
+	shapeAs := func(s GShape, rolle int) {
+		fill, hasFill := hexRGB(s.Fill)
+		stroke, hasStroke := hexRGB(s.Stroke)
+		if o.OhneHintergrund {
+			if s.K == "t" {
+				if dunklerHg && rolle == rolleDeko && glueckPDFHell(fill) {
+					fill = ink
+				}
+			} else if hasFill && glueckPDFHell(fill) {
+				fill = [3]int{255, 255, 255}
+			}
+			// Ziele brauchen ohne Hintergrund eine kräftige Kontur, damit
+			// man sie beim Zielen erkennt (z. B. gelbe Sterne auf Weiß).
+			if rolle == rolleZone && s.K != "t" {
+				if !hasStroke {
+					stroke, hasStroke = ink, true
+				}
+				s.SW = math.Max(s.SW, glueckKonturMM/math.Max(scale, 1e-9))
+			}
+		}
+		style := ""
+		if hasFill && s.K != "l" {
+			pdf.SetFillColor(fill[0], fill[1], fill[2])
+			style += "F"
+		}
+		if hasStroke {
+			pdf.SetDrawColor(stroke[0], stroke[1], stroke[2])
+			sw := s.SW
+			if sw == 0 {
+				sw = 0.3
+			}
+			pdf.SetLineWidth(math.Max(sw*scale, 0.05))
+			style += "D"
+		}
+		switch s.K {
+		case "c":
+			if style != "" {
+				p := pt(s.X, s.Y)
+				pdf.Circle(p.X, p.Y, s.R*scale, style)
+			}
+		case "p":
+			if style != "" {
+				pts := make([]fpdf.PointType, len(s.Pts))
+				for i, q := range s.Pts {
+					pts[i] = pt(q[0], q[1])
+				}
+				pdf.Polygon(pts, style)
+			}
+		case "l":
+			if hasStroke {
+				for i := 1; i < len(s.Pts); i++ {
+					a, b := pt(s.Pts[i-1][0], s.Pts[i-1][1]), pt(s.Pts[i][0], s.Pts[i][1])
+					pdf.Line(a.X, a.Y, b.X, b.Y)
+				}
+			}
+		case "t":
+			p := pt(s.X, s.Y)
+			fs := s.FS * scale
+			if fs < 0.8 {
+				return // zu klein zum Lesen
+			}
+			pdf.SetTextColor(fill[0], fill[1], fill[2])
+			pdf.SetFont("Helvetica", "B", 0)
+			pdf.SetFontUnitSize(fs)
+			pdf.SetXY(p.X-fs*2, p.Y-fs/2)
+			pdf.CellFormat(fs*4, fs, s.Text, "", 0, "CM", false, 0, "")
+		}
+	}
+	for i, s := range g.Bg {
+		if o.OhneHintergrund && (i == 0 || IsGlueckWindowFill(&s)) {
+			continue
+		}
+		shapeAs(s, rolleSonst)
+	}
+	for _, z := range g.Zones {
+		shapeAs(z.Shape, rolleZone)
+	}
+	for _, s := range g.Fg {
+		shapeAs(s, rolleDeko)
+	}
+	for _, z := range g.Zones {
+		if z.Label != nil {
+			shapeAs(*z.Label, rolleSonst)
+		}
+	}
+	if g.Orient && !o.OhneMarken {
+		pdf.SetDrawColor(85, 85, 85)
+		for i := 0; i < 12; i++ {
+			a := float64(i) * math.Pi / 6
+			L := 4.5
+			if i%3 == 0 {
+				L = 9
+			}
+			p1, p2 := pt(W*math.Sin(a), W*math.Cos(a)), pt((W-L)*math.Sin(a), (W-L)*math.Cos(a))
+			pdf.SetLineWidth(0.6 * scale)
+			pdf.Line(p1.X, p1.Y, p2.X, p2.Y)
+		}
+	}
+}
+
+// hexRGB: "#rrggbb" oder Kurzform "#rgb" -> RGB; false bei leer/ungültig.
+func hexRGB(h string) ([3]int, bool) {
+	var c [3]int
+	if len(h) == 4 && h[0] == '#' { // #rgb -> #rrggbb (Seile, Konturen #333, Text #fff)
+		h = "#" + h[1:2] + h[1:2] + h[2:3] + h[2:3] + h[3:4] + h[3:4]
+	}
+	if len(h) != 7 || h[0] != '#' {
+		return c, false
+	}
+	for i := 0; i < 3; i++ {
+		v, err := strconv.ParseUint(h[1+2*i:3+2*i], 16, 8)
+		if err != nil {
+			return c, false
+		}
+		c[i] = int(v)
+	}
+	return c, true
 }

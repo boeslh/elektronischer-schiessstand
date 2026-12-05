@@ -220,6 +220,8 @@ type updateDevice struct {
 	Reachable bool     `json:"reachable"`
 	Connected bool     `json:"connected"`
 	Firmware  string   `json:"firmware,omitempty"`
+	Board     string   `json:"board,omitempty"`      // Platinenlayout (status.board)
+	MicLayout string   `json:"mic_layout,omitempty"` // Mikrofon-Anordnung (config.mic_layout)
 	Transport string   `json:"transport,omitempty"`
 	Level     string   `json:"level"`             // ok | hinweis | fehler | unbekannt
 	Missing   []string `json:"missing,omitempty"` // Funktionen, die diese Firmware nicht hat
@@ -267,11 +269,14 @@ func (a *APIServer) updateDevices(ctx context.Context, fw *releaseFirmware) []up
 			}
 			var info struct {
 				Firmware        string `json:"firmware"`
+				Board           string `json:"board"`
+				MicLayout       string `json:"mic_layout"`
 				Connected       bool   `json:"connected"`
 				TransportActive string `json:"transport_active"`
 			}
 			json.NewDecoder(resp.Body).Decode(&info)
 			d.Reachable, d.Connected, d.Firmware, d.Transport = true, info.Connected, info.Firmware, info.TransportActive
+			d.Board, d.MicLayout = info.Board, info.MicLayout
 		}(&out[i], urls[i])
 	}
 	wg.Wait()

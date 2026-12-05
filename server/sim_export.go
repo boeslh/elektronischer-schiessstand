@@ -326,13 +326,13 @@ func (a *APIServer) exportSimulation(w http.ResponseWriter, r *http.Request) (an
 	if err != nil {
 		return nil, err
 	}
-	matchTarget, err := a.store.LoadTargetDef(ctx, targetID)
+	matchTarget, err := a.store.LoadSessionTargetDef(ctx, sessionID, targetID)
 	if err != nil {
 		return nil, err
 	}
 	sightingTarget := matchTarget
 	if sightingTargetID != "" {
-		if sightingTarget, err = a.store.LoadTargetDef(ctx, sightingTargetID); err != nil {
+		if sightingTarget, err = a.store.LoadSessionTargetDef(ctx, sessionID, sightingTargetID); err != nil {
 			return nil, err
 		}
 	}

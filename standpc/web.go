@@ -57,6 +57,7 @@ type WebServer struct {
 
 	cmds              *CommandManager // Befehlsversand an den ESP32 (siehe devicelink.go)
 	targetChange      targetChanger   // automatischer Leervorschub (targetchange.go)
+	ota               otaRunner       // Firmware-Update per OTA (ota.go)
 	deviceState       *DeviceState    // zuletzt bekannter status/config/confignet/cal (siehe devicestate.go)
 	adminPasswordFile string          // Zieldatei fuer Persistenz des vom Server gepushten Passwort-Hash
 
@@ -232,6 +233,7 @@ func maskShot(s Shot, anzeige string) Shot {
 	s.Decimal = 0
 	s.CenterDistance = 0
 	s.InnerTen = false
+	s.GlueckZiel = ""
 	if anzeige == "verdeckt" {
 		s.XMM, s.YMM = 0, 0
 	}
@@ -856,6 +858,10 @@ func (ws *WebServer) handleDevice(w http.ResponseWriter, r *http.Request) {
 		if snap.Status != nil {
 			out["firmware"] = snap.Status.Version
 			out["mac"] = snap.Status.MAC
+			out["board"] = snap.Status.Board
+		}
+		if snap.Config != nil {
+			out["mic_layout"] = snap.Config.MicLayout
 		}
 		if snap.Link != nil {
 			out["connected"] = len(snap.Link.Paths) > 0

@@ -15,6 +15,9 @@ REPO="$(dirname "$DOCS")"
 echo "==> Web-Oberflaechen"
 "$DOCS/.venv/bin/python" "$DOCS/tools/screenshots.py"
 
+echo "==> Glücksscheiben-Katalog"
+"$DOCS/.venv/bin/python" "$DOCS/tools/glueck_katalog.py"
+
 echo "==> Kommunikationsdiagramm (Bild + draw.io)"
 "$DOCS/.venv/bin/python" "$DOCS/tools/kommunikation_diagramm.py"
 

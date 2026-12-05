@@ -1,6 +1,7 @@
 {
   "_kommentar": "Versionsdatei fuer die Update-Kachel (server/update.go). Bei jedem Release: neuen Eintrag OBEN in releases anlegen, version anpassen, committen und Tag v<version> pushen. firmware.min = aeltere Firmware wird nicht mehr unterstuetzt (leer = keine Untergrenze), firmware.empfohlen = fuer alle Funktionen noetig, firmware.funktionen = welche Funktion ab welcher Firmware.",
   "repo": "boeslh/elektronischer-schiessstand",
+  "firmware_repo": "boeslh/schiessstand-firmware",
   "version": "1.0.0",
   "releases": [
     {

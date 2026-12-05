@@ -24,6 +24,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type ringGeoJSON struct {
@@ -36,6 +38,19 @@ type targetGeoJSON struct {
 	Rings          []ringGeoJSON `json:"rings"`
 	InnerTenD      float64       `json:"inner10_d"`
 	InnerTenDashed bool          `json:"inner10_dashed"`
+	// Glücksscheibe (targets.glueck_no): Zeichnung und Werte aus dem
+	// Katalog (glueck.go), Rings leer
+	Glueck *GlueckTarget `json:"glueck,omitempty"`
+}
+
+// loadGlueckTarget: Katalogscheibe zur Scheibe targetID oder nil
+// (Ringscheibe, oder DB noch ohne Migration 099).
+func loadGlueckTarget(ctx context.Context, pool *pgxpool.Pool, targetID string) *GlueckTarget {
+	var no *int
+	if pool.QueryRow(ctx, `SELECT glueck_no FROM targets WHERE id=$1`, targetID).Scan(&no) != nil || no == nil {
+		return nil
+	}
+	return GlueckCatalog()[*no]
 }
 
 type shotJSON struct {
@@ -124,6 +139,7 @@ func (h *siteHandler) handleSchussbild(w http.ResponseWriter, r *http.Request) {
 	cutoff := fillCutoffForTargetName(targetName)
 	var geo targetGeoJSON
 	geo.InnerTenD = innerTenD
+	geo.Glueck = loadGlueckTarget(ctx, h.pool, targetID)
 	rrows, err := h.pool.Query(ctx,
 		`SELECT ring_value, diameter_mm FROM target_rings WHERE target_id=$1 ORDER BY diameter_mm DESC`, targetID)
 	if err != nil {
@@ -194,6 +210,7 @@ func (h *siteHandler) handleSchussbild(w http.ResponseWriter, r *http.Request) {
 		"{{BACK_HREF}}", fmt.Sprintf("%s/teilnehmer/%d", h.base(), teilnehmerNr),
 		"{{SHOTS_JSON}}", string(shotsJSON),
 		"{{GEO_JSON}}", string(geoJSON),
+		"{{GLUECK_JS}}", glueckJS,
 		"{{SHOTS_PER_SERIES}}", fmt.Sprintf("%d", shotsPerSeries),
 		"{{DECIMAL_SCORING}}", fmt.Sprintf("%v", decimalScoring),
 	).Replace(schussbildPageTemplate)
@@ -315,6 +332,7 @@ const schussbildPageTemplate = `<!DOCTYPE html>
 </div>
 
 <script>
+{{GLUECK_JS}}
 const shotsPerSeries = {{SHOTS_PER_SERIES}};
 const decimalScoring = {{DECIMAL_SCORING}};
 const RAW_SHOTS = {{SHOTS_JSON}};
@@ -450,6 +468,13 @@ function buildTarget(target) {
   while (svg.firstChild) svg.removeChild(svg.firstChild);
   shotLayer = null;
   currentOuterR = 0;
+  if (target && target.glueck) { // Glücksscheibe (glueck.js)
+    drawGlueck(svg, target.glueck);
+    currentOuterR = target.glueck.window_r || 85;
+    shotLayer = document.createElementNS(NS, 'g');
+    svg.appendChild(shotLayer);
+    return;
+  }
   if (!target || !target.rings || !target.rings.length) return;
 
   const rings  = [...target.rings].sort((a, b) => b.d - a.d);
@@ -532,6 +557,7 @@ function contrastColor(hex) {
 }
 function shotColorByRing(s) {
   if (s.status !== 'valid') return COLORS.annulled;
+  if (GEO && GEO.glueck) return COLORS.ring10; // Punkte, keine Ringe
   const ring = effRing(s);
   if (ring >= 10) return COLORS.ring10;
   if (ring === 9)  return COLORS.ring9;

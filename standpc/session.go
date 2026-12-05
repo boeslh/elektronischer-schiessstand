@@ -69,6 +69,8 @@ type serverSession struct {
 	ShotsPerSeries int  `json:"shots_per_series"`
 	DecimalScoring bool `json:"decimal_scoring"`
 	TargetNo       int  `json:"target_no"`
+	// Wertungsmethode bei Glücksscheiben (siehe glueck.go)
+	GlueckWertung string `json:"glueck_wertung"`
 	// Anzeige: "voll" (Standard), "teilverdeckt" (Trefferbild grafisch, aber
 	// Ring/Zehntel/Teiler als "-"), "verdeckt" (auch kein Trefferbild) -
 	// siehe server/store.go ActiveSessionForLane und web.go maskShot.
@@ -783,6 +785,7 @@ func (m *SessionManager) pollCycle(client *http.Client, url, psURL, devModeURL s
 	m.tickTiming()
 	m.pollPreisschiessen(client, psURL)
 	m.pollDevMode(client, devModeURL)
+	m.web.pollOTA(client) // Firmware-Update-Auftrag der Update-Kachel (ota.go)
 }
 
 // PollNow zieht Session-, Preisschiessen- und Entwicklermodus-Zustand sofort
@@ -979,6 +982,7 @@ func (m *SessionManager) poll(client *http.Client, url string) {
 		ShotsPerSeries: s.ShotsPerSeries,
 		DecimalScoring: s.DecimalScoring,
 		Anzeige:        s.Anzeige,
+		GlueckWertung:  s.GlueckWertung,
 	})
 	if m.discipline != nil {
 		log.Printf("Session: Disziplin %s (Probe %d / Wertung %d)",

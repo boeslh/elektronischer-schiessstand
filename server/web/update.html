@@ -77,6 +77,29 @@
     <table><thead><tr><th>Stand</th><th>Firmware</th><th>Bewertung</th></tr></thead><tbody id="fw-body"></tbody></table>
   </div>
 
+  <div class="section" id="sec-fw">
+    <h2>Firmware der Messplatinen aktualisieren (OTA)</h2>
+    <div class="row">
+      <div><div class="hint" style="margin:0">neuester Stand (main)</div><div class="ver" id="fw-main">–</div></div>
+      <div class="hint" id="fw-main-info" style="margin:0;flex:1"></div>
+      <button class="btn-sec" onclick="fwLoad(true)">Erneut prüfen</button>
+      <button class="btn" id="fw-build-btn" onclick="fwBuild()">Firmware bauen</button>
+    </div>
+    <div class="hint">
+      Gebaut wird auf diesem Server (PlatformIO; beim ersten Mal werden mehrere GB Werkzeuge geladen, das dauert).
+      Je Platine und Mikrofon-Anordnung der verbundenen Geräte entsteht ein eigenes Image. Übertragen wird über den
+      jeweiligen Stand-PC; der Stand muss frei sein. Nach dem Neustart bestätigt der Stand-PC die neue Firmware – kommt
+      keine Bestätigung, startet das Gerät nach 3 Minuten von selbst wieder die bisherige. Geräte mit Firmware vor
+      4.24.0 einmalig per USB aktualisieren.
+    </div>
+    <div id="fw-build"></div>
+    <details id="fw-log-wrap"><summary>Build-Protokoll</summary><pre class="log" id="fw-log"></pre></details>
+    <table style="margin-top:12px"><thead><tr><th>Stand</th><th>Firmware / Platine</th><th>Version übertragen</th><th>Update</th><th></th></tr></thead><tbody id="fw-dev"></tbody></table>
+    <h3>Gebaute Versionen</h3>
+    <div class="hint">Jede einmal gebaute Firmware bleibt erhalten und kann später wieder übertragen werden (Up- und Downgrade, frühestens 4.24.0).</div>
+    <div id="fw-images"></div>
+  </div>
+
   <div class="section" id="sec-update" style="display:none">
     <h2>Update ausführen</h2>
     <div class="hint">
@@ -252,7 +275,104 @@ async function poll() {
   } catch (e) { /* Server startet gerade neu - weiter warten */ }
 }
 
+// ── Firmware (OTA) ───────────────────────────────────────────────────────
+let F = null, fwTimer = null;
+async function fwLoad(refresh) {
+  try {
+    F = await api('/firmware/status' + (refresh ? '?refresh=1' : ''));
+    fwRender();
+  } catch (e) {
+    document.getElementById('fw-build').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
+  }
+}
+
+function fwRender() {
+  const m = F.main || {};
+  document.getElementById('fw-main').textContent = m.version || '–';
+  document.getElementById('fw-main-info').innerHTML = m.error ? `<span class="lvl-fehler">${esc(m.error)}</span>`
+    : `${esc(m.repo || '')} · Commit ${esc((m.commit || m.sha || '').slice(0, 7))}${m.date ? ' vom ' + new Date(m.date).toLocaleString('de-DE') : ''}<br>${esc(m.message || '')}`;
+  const b = F.build || {};
+  const built = (F.images || []).filter(i => i.version === m.version);
+  document.getElementById('fw-build-btn').disabled = b.running || !m.version;
+  document.getElementById('fw-build-btn').textContent = built.length ? 'Neu bauen' : 'Firmware bauen';
+  let h = '';
+  if (b.running) h = `<div class="msg warn"><span class="spinner"></span> ${esc(b.step || 'läuft')}</div>`;
+  else if (b.error) h = `<div class="msg err">Bauen fehlgeschlagen: ${esc(b.error)}</div>`;
+  else if (b.step === 'fertig') h = `<div class="msg ok">Firmware ${esc(b.version)} gebaut.</div>`;
+  document.getElementById('fw-build').innerHTML = h;
+  const imgs = (F.images || []).slice().sort((a, b) => cmpVer(b.version, a.version) || (b.built > a.built ? 1 : -1));
+  document.getElementById('fw-images').innerHTML = imgs.length ? `<table><thead><tr><th>Version</th><th>Commit</th><th>Platine / Mikrofone</th><th>Gebaut</th><th>Größe</th></tr></thead><tbody>${
+    imgs.map(i => `<tr><td>${esc(i.version)}</td><td>${esc((i.commit || '').slice(0, 7))}</td><td>${esc(i.board)} / ${esc(i.mic_layout)}</td>
+      <td>${i.built ? new Date(i.built).toLocaleString('de-DE') : ''}</td><td>${Math.round(i.size / 1024)} KB</td></tr>`).join('')}</tbody></table>`
+    : '<div class="hint">Noch nichts gebaut.</div>';
+  document.getElementById('fw-log').textContent = (F.build_log || []).join('\n');
+  if (b.error) document.getElementById('fw-log-wrap').open = true;
+
+  const chosen = {};
+  document.querySelectorAll('[id^="fw-sel-"]').forEach(e => chosen[e.id] = e.value);
+  const stateTxt = {pending: 'wartet auf den Stand-PC', uploading: 'wird übertragen', confirming: 'Neustart / Bestätigung', done: 'fertig', failed: 'fehlgeschlagen'};
+  document.getElementById('fw-dev').innerHTML = (F.devices || []).map(d => {
+    const o = d.ota;
+    const active = o && !['done', 'failed'].includes(o.state);
+    let st = '';
+    if (o) {
+      const pct = o.job && o.job.size && o.state === 'uploading' ? ` ${Math.round(100 * o.written / o.job.size)} %` : '';
+      st = `<span class="${o.state === 'failed' ? 'lvl-fehler' : o.state === 'done' ? 'lvl-ok' : 'lvl-hinweis'}">${active ? '<span class="spinner"></span> ' : ''}${esc(stateTxt[o.state] || o.state)}${pct}</span>`
+        + `<div class="hint" style="margin:2px 0 0">${esc(o.from || '')} → ${esc(o.job ? o.job.version : '')}${o.message ? ' · ' + esc(o.message) : ''}</div>`;
+    }
+    const can = d.ota_capable && d.image && !d.busy && !active && d.reachable;
+    const opts = (d.images || []).map(i => {
+      const c = cmpVer(i.version, d.firmware || '');
+      const what = c > 0 ? 'Upgrade' : c < 0 ? 'Downgrade' : 'gleiche Version';
+      return `<option value="${esc(i.name)}">${esc(i.version)} (${esc((i.commit || '').slice(0, 7))}) – ${what}</option>`;
+    }).join('');
+    return `<tr><td>Stand ${d.lane_no}${d.name ? ' – ' + esc(d.name) : ''}</td>
+      <td>${esc(d.firmware || '–')}${d.board ? `<div class="hint" style="margin:2px 0 0">Platine ${esc(d.board)}, ${esc(d.mic_layout || '?')}${d.transport ? ', ' + esc(d.transport) : ''}</div>` : ''}</td>
+      <td>${opts ? `<select id="fw-sel-${d.lane_no}" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font-size:12px">${opts}</select>` : '–'}
+          ${d.hint ? `<div class="hint" style="margin:2px 0 0">${esc(d.hint)}</div>` : ''}${d.note && !d.firmware ? `<div class="hint" style="margin:2px 0 0">${esc(d.note)}</div>` : ''}</td>
+      <td>${st}${d.busy ? '<div class="hint" style="margin:2px 0 0">Stand belegt</div>' : ''}</td>
+      <td class="actions"><button class="btn-sec" ${can ? '' : 'disabled'} onclick="fwOTA(${d.lane_no})">Übertragen</button></td></tr>`;
+  }).join('') || '<tr><td colspan="5" class="hint">keine Stände</td></tr>';
+
+  Object.entries(chosen).forEach(([id, v]) => {
+    const e = document.getElementById(id);
+    if (e && [...e.options].some(x => x.value === v)) e.value = v;
+  });
+  const running = b.running || (F.devices || []).some(d => d.ota && !['done', 'failed'].includes(d.ota.state));
+  if (running && !fwTimer) fwTimer = setInterval(() => fwLoad(false), 3000);
+  if (!running && fwTimer) { clearInterval(fwTimer); fwTimer = null; }
+}
+
+async function fwBuild() {
+  if (!confirm('Firmware ' + ((F.main || {}).version || '') + ' (neuester Stand von main) auf dem Server bauen?\n\nBeim ersten Mal werden mehrere GB Werkzeuge geladen – das kann eine Weile dauern.')) return;
+  try {
+    await api('/firmware/build', {method: 'POST'});
+    fwLoad(false);
+  } catch (e) { alert('Fehler: ' + e.message); }
+}
+
+function cmpVer(a, b) {
+  const p = v => String(v || '').split('.').map(n => parseInt(n, 10) || 0);
+  const x = p(a), y = p(b);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0) ? 1 : -1;
+  return 0;
+}
+
+async function fwOTA(lane) {
+  const d = (F.devices || []).find(x => x.lane_no === lane);
+  const sel = document.getElementById('fw-sel-' + lane);
+  const im = d && (d.images || []).find(i => sel && i.name === sel.value);
+  if (!im) return;
+  const kind = cmpVer(im.version, d.firmware) < 0 ? 'Downgrade' : cmpVer(im.version, d.firmware) > 0 ? 'Upgrade' : 'Erneut übertragen';
+  if (!confirm(`${kind}: Firmware ${im.version} (${(im.commit || '').slice(0, 7)}) auf Stand ${lane} übertragen (bisher ${d.firmware})?\n\nWährend der Übertragung (WLAN unter 1 Minute, Adapter 2–3 Minuten) und dem Neustart kann an diesem Stand nicht geschossen werden.`)) return;
+  try {
+    await api('/firmware/ota', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({lane_no: lane, image: im.name})});
+    fwLoad(false);
+  } catch (e) { alert('Fehler: ' + e.message); }
+}
+
 load(false);
+fwLoad(false);
 </script>
 <script src="/role.js"></script>
 </body>

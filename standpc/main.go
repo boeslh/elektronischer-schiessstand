@@ -145,6 +145,9 @@ type DisciplineDef struct {
 	ScoringShots   int    `json:"scoring_shots"`    // Wertungsschuesse
 	ShotsPerSeries int    `json:"shots_per_series"` // Schuesse je Serie
 	DecimalScoring bool   `json:"decimal_scoring"`  // Zehntelwertung aktiv
+	// GlueckWertung: Wertungsmethode bei Glücksscheiben (target_no >= 101,
+	// siehe glueck.go) - "" = Vorschlag der Scheibe.
+	GlueckWertung string `json:"glueck_wertung,omitempty"`
 	// Anzeige: ""/"voll" (Standard) | "teilverdeckt" | "verdeckt" - siehe
 	// web.go maskShot. Leer wird wie "voll" behandelt (aeltere/lokale
 	// Disziplindefinitionen ohne dieses Feld).
@@ -430,6 +433,9 @@ type Shot struct {
 	Decimal        float64 `json:"decimal"`
 	InnerTen       bool    `json:"inner_ten"`
 	CenterDistance float64 `json:"center_distance"` // Abstand Mitte in 1/100 mm
+	// GlueckZiel: getroffenes Ziel bei Glücksscheiben (z.B. "Stern", "T20"),
+	// nur für die Anzeige, nicht in der DB.
+	GlueckZiel string `json:"glueck_ziel,omitempty"`
 
 	Mode string `json:"mode"` // "probe" | "wertung"
 	// Disziplin der Session zum Schusszeitpunkt - fuer den spaeteren Import
@@ -573,6 +579,31 @@ func main() {
 		log.Fatalf("FATAL: Keine Scheibendefinition verfuegbar")
 	}
 
+	// Glücksscheiben (glueck.go): für Anzeige (/targets) in die Scheibenliste,
+	// Scorer je Scheibe und Wertungsmethode bei Bedarf (scorerFor).
+	for no, g := range GlueckCatalog() {
+		targets[strconv.Itoa(no)] = TargetGeometry{Name: g.Name, Glueck: g}
+	}
+	glueckScorers := map[string]*Scorer{}
+	scorerFor := func(disc *DisciplineDef) *Scorer {
+		if disc == nil {
+			return fallbackScorer
+		}
+		if g := GlueckCatalog()[disc.TargetNo]; g != nil {
+			key := fmt.Sprintf("%d/%s", disc.TargetNo, disc.GlueckWertung)
+			if s, ok := glueckScorers[key]; ok {
+				return s
+			}
+			s := NewGlueckScorer(g, cfg.CaliberMM, disc.GlueckWertung)
+			glueckScorers[key] = s
+			return s
+		}
+		if s, ok := scorers[disc.TargetNo]; ok {
+			return s
+		}
+		return fallbackScorer
+	}
+
 	web := NewWebServer(cfg, dc.Disciplines, targets, *fontSizes, fontFile,
 		cmds, deviceState, adminPasswordHash, adminPasswordFile)
 	deviceState.SetCalDoneHandler(func(c CalTelegram) {
@@ -610,12 +641,7 @@ func main() {
 	go func() {
 		for raw := range pairedCh {
 			// Scorer zur aktuellen Disziplin waehlen; Fallback = config.json-Target
-			sc := fallbackScorer
-			if disc := sessions.CurrentDiscipline(); disc != nil {
-				if s, ok := scorers[disc.TargetNo]; ok {
-					sc = s
-				}
-			}
+			sc := scorerFor(sessions.CurrentDiscipline())
 			shot := processShot(raw, sc)
 			shot.PaperFeedsBefore = web.ConsumeTargetChange()
 
@@ -780,5 +806,6 @@ func processShot(raw RawShot, scorer *Scorer) Shot {
 	shot.Decimal = res.Decimal
 	shot.InnerTen = res.InnerTen
 	shot.CenterDistance = res.CenterDistance
+	shot.GlueckZiel = res.GlueckZiel
 	return shot
 }

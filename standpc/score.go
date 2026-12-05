@@ -20,6 +20,10 @@ import (
 )
 
 type Scorer struct {
+	// Glücksscheibe: Wertung nach Katalog (glueck.go) statt nach Ringen
+	glueck       *GlueckTarget
+	glueckMethod string
+
 	target     *TargetDef
 	rings      []RingDef // nach Durchmesser aufsteigend sortiert (10 zuerst)
 	ringStepMM float64   // radialer Abstand zwischen zwei Ringlinien
@@ -30,6 +34,14 @@ type ScoreResult struct {
 	Decimal  float64
 	InnerTen bool
 	CenterDistance float64
+	GlueckZiel     string // getroffenes Ziel (nur Glücksscheiben)
+}
+
+// NewGlueckScorer: Scorer für eine Glücksscheibe; method = Wertungsmethode
+// der Disziplin ("" = Vorschlag der Scheibe).
+func NewGlueckScorer(g *GlueckTarget, caliberMM float64, method string) *Scorer {
+	return &Scorer{glueck: g, glueckMethod: method,
+		target: &TargetDef{Name: g.Name, CaliberMM: caliberMM}}
 }
 
 func NewScorer(t *TargetDef) *Scorer {
@@ -47,6 +59,11 @@ func NewScorer(t *TargetDef) *Scorer {
 }
 
 func (s *Scorer) Score(xMM, yMM float64) ScoreResult {
+	if s.glueck != nil {
+		h := s.glueck.ScoreGlueck(xMM, yMM, s.target.CaliberMM, s.glueckMethod)
+		return ScoreResult{Ring: h.Value, Decimal: float64(h.Value),
+			CenterDistance: h.CenterDistance, GlueckZiel: h.ZoneName}
+	}
 	r := math.Hypot(xMM, yMM) // Abstand Lochmitte -> Scheibenmitte
 
 	// Teiler: Abstand Lochmitte->Scheibenmitte in 1/100 mm, ohne Randabzug

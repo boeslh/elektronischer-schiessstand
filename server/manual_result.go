@@ -214,8 +214,8 @@ func (s *Store) worstTeilerFunc(ctx context.Context, sessionID string) func(Manu
 		log.Printf("Teiler aus Ringwert: Disziplin der Session %s: %v", sessionID, err)
 		return nil
 	}
-	t, err := s.LoadTargetDef(ctx, targetID)
-	if err != nil || len(t.Rings) == 0 {
+	t, err := s.LoadSessionTargetDef(ctx, sessionID, targetID)
+	if err != nil || (len(t.Rings) == 0 && t.Glueck == nil) {
 		log.Printf("Teiler aus Ringwert: Scheibe %s: %v", targetID, err)
 		return nil
 	}

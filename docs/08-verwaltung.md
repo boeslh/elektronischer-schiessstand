@@ -95,6 +95,19 @@ zurückgespielt; alles, was seitdem erfasst wurde, ist danach nicht mehr in der
 Datenbank. Die Kachel zeigt vorher, welcher Fall vorliegt, und der aktuelle
 Stand wird vor der Rückkehr noch einmal gesichert.
 
+**Firmware der Messplatinen (OTA):** Der Bereich zeigt den neuesten Stand
+des Firmware-Repositorys (Branch `main`) mit Version und Commit. **Firmware
+bauen** übersetzt ihn auf dem Server (PlatformIO; beim ersten Mal werden
+mehrere GB Werkzeuge geladen). Je Platine und Mikrofon-Anordnung der
+verbundenen Geräte entsteht ein eigenes Image. **Übertragen** spielt es über
+den Stand-PC auf das Gerät eines freien Stands (WLAN unter einer Minute,
+Adapter 2–3 Minuten); nach dem Neustart prüft der Stand-PC die Version und
+bestätigt sie. Ohne Bestätigung startet das Gerät nach 3 Minuten wieder die
+bisherige Firmware. Jede einmal gebaute Firmware bleibt mit Version und Commit
+erhalten; je Stand lässt sich jede passende Version auswählen (Upgrade oder
+Downgrade). OTA gibt es ab Firmware 4.24.0 – ältere Geräte einmalig
+per USB aktualisieren.
+
 Voraussetzungen: Internetzugang des Server-Rechners und der Update-Dienst,
 der einmalig mit dem Installationspaket ab Version 0.9.9
 (`sudo ./install.sh`) eingerichtet wird. Ausgeführt wird das Update von

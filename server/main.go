@@ -90,6 +90,10 @@ func main() {
 		return
 	}
 
+	if err := store.syncGlueckTargets(ctx); err != nil {
+		log.Printf("WARNUNG Glücksscheiben nicht in targets übernommen (Migration 099 fehlt?): %v", err)
+	}
+
 	live := NewLiveHub()
 	go live.RunListener(ctx, *dsn) // pg LISTEN shot_fired -> SSE
 	go NewOnlineSync(store).Run(ctx) // Online-Anzeige im Internet (online_sync.go)

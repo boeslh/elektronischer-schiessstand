@@ -159,7 +159,7 @@ echo "╚═══════════════════════�
 # <komponente>/install-service.sh-Skripten fuer "sudo -u <user>" gebraucht,
 # curl fuer den Go-Download (Schritt 4), openssl fuer PSK/Passwort-Erzeugung.
 section "1/7 Basis-Pakete"
-apt_ensure sudo curl ca-certificates openssl python3
+apt_ensure sudo curl ca-certificates openssl python3 python3-venv git
 
 # ── 1b. Systembenutzer ───────────────────────────────────────────────────────
 section "2/7 Systembenutzer"

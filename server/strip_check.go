@@ -228,7 +228,7 @@ func (a *APIServer) stripBandDecimals(r *http.Request, sessionID string, res *st
 			return sc
 		}
 		var sc *Scorer
-		if t, err := a.store.LoadTargetDef(ctx, id); err == nil && t != nil {
+		if t, err := a.store.LoadSessionTargetDef(ctx, sessionID, id); err == nil && t != nil {
 			sc = NewScorer(t)
 		}
 		scorers[id] = sc

@@ -14,6 +14,9 @@ type TargetGeometry struct {
 	InnerTenD      float64    `json:"inner10_d"`      // 0 = kein separater Innenzehner-Kreis
 	InnerTenDashed bool       `json:"inner10_dashed"` // gestrichelte Linie (Scheibe 4 + 7)
 	Rings          []RingGeom `json:"rings"`
+	// Glücksscheibe (glueck.go): Zeichnung und Werte für die Anzeige; Rings
+	// ist dann leer.
+	Glueck *GlueckTarget `json:"glueck,omitempty"`
 }
 
 // RingGeom: ein einzelner Ring, aus der CSV-Spalte "Gefüllt" abgeleitet.

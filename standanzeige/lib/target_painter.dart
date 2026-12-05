@@ -74,7 +74,7 @@ class TargetPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final t = target;
-    if (t == null || t.rings.isEmpty || viewR <= 0) return;
+    if (t == null || (t.rings.isEmpty && t.glueck == null) || viewR <= 0) return;
     final pad = max(viewR * 0.07, kCaliber * 0.8);
     final half = viewR + pad;
     final scale = min(size.width, size.height) / (2 * half);
@@ -84,6 +84,16 @@ class TargetPainter extends CustomPainter {
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(scale);
 
+    if (t.glueck != null) {
+      _paintGlueck(canvas, t.glueck!);
+    } else {
+      _paintRings(canvas, t);
+    }
+    _paintShots(canvas);
+    canvas.restore();
+  }
+
+  void _paintRings(Canvas canvas, TargetGeom t) {
     final rings = t.rings;
     final outerR = t.outerR;
     final strokeW = max(outerR * 0.004, 0.08);
@@ -149,7 +159,10 @@ class TargetPainter extends CustomPainter {
       }
     }
 
-    // 6. Schuesse der aktuellen Serie
+  }
+
+  // Schuesse der aktuellen Serie
+  void _paintShots(Canvas canvas) {
     if (!hideShots && shots.isNotEmpty) {
       final serStart = ((shots.length - 1) ~/ perSeries) * perSeries;
       final series = shots.sublist(serStart);
@@ -174,7 +187,90 @@ class TargetPainter extends CustomPainter {
         _text(canvas, '${serStart + i + 1}', c, kCaliber * 0.42, txt, FontWeight.bold);
       }
     }
-    canvas.restore();
+  }
+
+  // Glücksscheibe wie standpc/web/index.html drawGlueck: Hintergrund,
+  // Orientierungskreuz, Ziele, Deko, Werte, Uhr-Marken, Frontblende.
+  void _paintGlueck(Canvas canvas, GlueckGeom g) {
+    final w = g.windowR;
+    void shape(GShapeD s) {
+      final fill = s.fill.isEmpty ? null : parseHexColor(s.fill, Colors.transparent);
+      final stroke = s.stroke.isEmpty ? null : parseHexColor(s.stroke, Colors.transparent);
+      final sw = s.sw > 0 ? s.sw : 0.3;
+      Paint fp() => Paint()..color = fill!;
+      Paint sp() => Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = sw
+        ..color = stroke!;
+      switch (s.k) {
+        case 'c':
+          final c = Offset(s.x, -s.y);
+          if (fill != null) canvas.drawCircle(c, s.r, fp());
+          if (stroke != null) canvas.drawCircle(c, s.r, sp());
+        case 'p':
+        case 'l':
+          if (s.pts.isEmpty) return;
+          final path = Path()..moveTo(s.pts.first.dx, -s.pts.first.dy);
+          for (final p in s.pts.skip(1)) {
+            path.lineTo(p.dx, -p.dy);
+          }
+          if (s.k == 'p') {
+            path.close();
+            if (fill != null) canvas.drawPath(path, fp());
+          }
+          if (stroke != null) canvas.drawPath(path, sp());
+        case 't':
+          _text(canvas, s.text, Offset(s.x, -s.y), s.fs, fill ?? Colors.black, FontWeight.bold);
+      }
+    }
+
+    for (final s in g.bg) {
+      shape(s);
+    }
+    if (g.orient) {
+      final p = Paint()
+        ..strokeWidth = 0.3
+        ..color = const Color(0x40000000);
+      for (var x = -w; x < w; x += 4) {
+        canvas.drawLine(Offset(x, 0), Offset(min(x + 2, w), 0), p);
+        canvas.drawLine(Offset(0, x), Offset(0, min(x + 2, w)), p);
+      }
+    }
+    for (final s in g.zones) {
+      shape(s);
+    }
+    for (final s in g.fg) {
+      shape(s);
+    }
+    for (final s in g.labels) {
+      shape(s);
+    }
+    if (g.orient) {
+      for (var i = 0; i < 12; i++) {
+        final a = i * pi / 6;
+        final l = i % 3 == 0 ? 9.0 : 4.5;
+        canvas.drawLine(
+            Offset(w * sin(a), -w * cos(a)),
+            Offset((w - l) * sin(a), -(w - l) * cos(a)),
+            Paint()
+              ..strokeWidth = i % 3 == 0 ? 0.9 : 0.6
+              ..color = const Color(0xFF555555));
+      }
+    }
+    // Frontblende: alles außerhalb des Kreises abdecken
+    final b = w + 400;
+    final blende = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Rect.fromLTRB(-b, -b, b, b))
+      ..addOval(Rect.fromCircle(center: Offset.zero, radius: w));
+    canvas.drawPath(blende, Paint()..color = const Color(0xFF3B3B3B));
+    canvas.drawCircle(
+        Offset.zero,
+        w,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = const Color(0xFF1A1A1A));
   }
 
   // Text in Scheibenkoordinaten (mm). Flutter rendert Schrift erst ab einer

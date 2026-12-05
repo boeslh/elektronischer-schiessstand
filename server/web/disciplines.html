@@ -11,6 +11,8 @@ header { background: #1a1a2e; border-bottom: 2px solid #e94560; padding: 14px 24
 header a.back { color: #e94560; text-decoration: none; font-size: 1.2rem; }
 header a.back:hover { color: #ff6b81; }
 header h1 { font-size: 1.4rem; color: #e94560; }
+header a.hdr-btn { margin-left: auto; background: #2a2a5a; color: #90caf9; border: 1px solid #3a3a5a; border-radius: 6px; padding: 6px 14px; font-size: .85rem; text-decoration: none; }
+header a.hdr-btn:hover { background: #3a3a7a; }
 .container { max-width: 1430px; margin: 0 auto; padding: 24px 16px; display: grid; grid-template-columns: 1fr 380px; gap: 24px; }
 @media (max-width: 800px) { .container { grid-template-columns: 1fr; } }
 
@@ -60,12 +62,35 @@ form textarea { resize: vertical; min-height: 56px; }
 .msg.ok  { background: #1a3a2a; color: #81c784; }
 .msg.err { background: #3a1a1a; color: #ef9a9a; }
 .hint { font-size: .75rem; color: #666; margin-top: 3px; }
+/* --- Grafische Scheibenauswahl --- */
+.target-row { display: flex; gap: 6px; }
+.target-row select { flex: 1; min-width: 0; }
+.btn-tpick { flex: none; width: 38px; background: #2a2a5a; color: #90caf9; border: 1px solid #3a3a5a; border-radius: 5px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.btn-tpick:hover { background: #3a3a7a; }
+.tp-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.72); z-index: 1000; display: none; align-items: center; justify-content: center; padding: 24px; }
+.tp-overlay.open { display: flex; }
+.tp-panel { background: #1a1a2e; border: 1px solid #3a3a5a; border-radius: 10px; width: min(1180px, 100%); max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.6); }
+.tp-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid #2a2a4a; }
+.tp-head h3 { font-size: 1rem; color: #e94560; flex: 1; }
+.tp-head input { background: #111; border: 1px solid #3a3a5a; border-radius: 5px; color: #e0e0e0; padding: 6px 10px; font-size: .9rem; width: 220px; }
+.tp-close { background: #2a2a4a; color: #a0a0c0; border: none; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: .9rem; }
+.tp-close:hover { background: #3a3a5a; }
+.tp-body { overflow-y: auto; padding: 6px 18px 18px; }
+.tp-body h4 { font-size: .78rem; color: #a0a0c0; text-transform: uppercase; letter-spacing: .08em; margin: 16px 0 8px; }
+.tp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.tp-item { background: #111; border: 2px solid #2a2a4a; border-radius: 8px; padding: 8px; cursor: pointer; text-align: center; }
+.tp-item:hover { border-color: #6a6aaa; }
+.tp-item.sel { border-color: #e94560; background: #2a1420; }
+.tp-item svg { width: 100%; aspect-ratio: 1; display: block; }
+.tp-item .tp-name { font-size: .75rem; margin-top: 6px; color: #e0e0e0; line-height: 1.25; }
+.tp-empty { color: #666; font-size: .85rem; padding: 20px 0; }
 </style>
 </head>
 <body>
 <header>
   <a class="back" href="/" title="Zurück">&#8592;</a>
   <h1>Disziplinen</h1>
+  <a class="hdr-btn" href="/scheibendruck" title="Glücksscheiben in Originalgröße als PDF drucken">&#128424; Scheiben drucken</a>
 </header>
 
 <div class="container">
@@ -112,9 +137,23 @@ form textarea { resize: vertical; min-height: 56px; }
       </div>
 
       <label for="f-target">Scheibe *</label>
-      <select id="f-target" required onchange="autoUpdateRMIIIString()">
-        <option value="">– bitte wählen –</option>
-      </select>
+      <div class="target-row">
+        <select id="f-target" required onchange="autoUpdateRMIIIString(); updateGlueckFields(true)">
+          <option value="">– bitte wählen –</option>
+        </select>
+        <button type="button" class="btn-tpick" onclick="openTargetPicker()" title="Scheibe grafisch auswählen">
+          <svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/></svg>
+        </button>
+      </div>
+      <div id="glueck-field" style="display:none">
+        <label for="f-glueck-wertung">Wertungsmethode (Glücksscheibe)</label>
+        <select id="f-glueck-wertung">
+          <option value="zentrum">Zentrum – es zählt das Ziel unter der Lochmitte</option>
+          <option value="lochrand-best">Lochrand – bester Wert aller berührten Ziele</option>
+          <option value="lochrand-summe">Lochrand – Summe aller berührten Ziele</option>
+        </select>
+        <div class="hint" id="glueck-hint"></div>
+      </div>
 
       <label for="f-scoring-mode">Wertungsart</label>
       <select id="f-scoring-mode" onchange="updateScoringModeFields()">
@@ -210,7 +249,7 @@ form textarea { resize: vertical; min-height: 56px; }
       </div>
       <div class="hint">Wie die Zeit im Wettkampf wirkt (nur Uhrzeit / Countdown / harte Grenze), wird beim Wettkampf eingestellt.</div>
 
-      <div class="check-row">
+      <div class="check-row" id="decimal-row">
         <input type="checkbox" id="f-decimal" onchange="autoUpdateRMIIIString()">
         <label for="f-decimal">Zehntelwertung</label>
       </div>
@@ -238,6 +277,19 @@ form textarea { resize: vertical; min-height: 56px; }
   </div>
 </div>
 
+<!-- Grafische Scheibenauswahl (Overlay, die Seite bleibt erhalten) -->
+<div class="tp-overlay" id="tp-overlay" onclick="if (event.target === this) closeTargetPicker()">
+  <div class="tp-panel" role="dialog" aria-modal="true" aria-labelledby="tp-title">
+    <div class="tp-head">
+      <h3 id="tp-title">Scheibe auswählen</h3>
+      <input type="search" id="tp-filter" placeholder="Filter…" oninput="renderTargetPicker()">
+      <button type="button" class="tp-close" onclick="closeTargetPicker()">Schließen</button>
+    </div>
+    <div class="tp-body" id="tp-body"></div>
+  </div>
+</div>
+
+<script src="/glueck.js"></script>
 <script>
 let disciplines = [];
 let targets = [];
@@ -253,17 +305,185 @@ async function load() {
   renderTable();
 }
 
+// Scheibenauswahl: Ringscheiben oben, Glücksscheiben (targets.glueck_no,
+// siehe server/glueck.go) in eigenen Gruppen.
 function renderTargetSelect(selectedID) {
   const sel = document.getElementById('f-target');
   const cur = selectedID || sel.value;
   sel.innerHTML = '<option value="">– bitte wählen –</option>';
+  const groups = {
+    ring:     sel,
+    eigen:    document.createElement('optgroup'),
+    vordruck: document.createElement('optgroup'),
+  };
+  groups.eigen.label = 'Glücksscheiben – elektronisch (leeres Band)';
+  groups.vordruck.label = 'Glücksscheiben – Vordruck (Meyton-Karten)';
   for (const t of targets) {
     const opt = document.createElement('option');
     opt.value = t.id;
     opt.textContent = t.name;
     if (t.id === cur) opt.selected = true;
-    sel.appendChild(opt);
+    (t.glueck ? groups[t.glueck.source] || groups.eigen : sel).appendChild(opt);
   }
+  for (const k of ['eigen', 'vordruck'])
+    if (groups[k].children.length) sel.appendChild(groups[k]);
+  updateGlueckFields(false);
+}
+
+// ---- Grafische Scheibenauswahl ----------------------------------------
+// Zeichnungen aller Scheiben kommen einmalig von /api/targets/geometries
+// (Ringscheiben wie im Simulator, Glücksscheiben über glueck.js drawGlueck).
+let targetGeos = null;
+
+async function openTargetPicker() {
+  document.getElementById('tp-overlay').classList.add('open');
+  document.getElementById('tp-filter').value = '';
+  if (!targetGeos) {
+    document.getElementById('tp-body').innerHTML = '<div class="tp-empty">Scheiben werden geladen…</div>';
+    try {
+      const r = await fetch('/api/targets/geometries');
+      if (!r.ok) throw new Error(r.status);
+      targetGeos = await r.json() || {};
+    } catch (e) {
+      document.getElementById('tp-body').innerHTML = '<div class="tp-empty">Scheiben konnten nicht geladen werden.</div>';
+      return;
+    }
+  }
+  renderTargetPicker();
+  const sel = document.querySelector('.tp-item.sel');
+  if (sel) sel.scrollIntoView({block: 'center'});
+  document.getElementById('tp-filter').focus();
+}
+
+function closeTargetPicker() {
+  document.getElementById('tp-overlay').classList.remove('open');
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('tp-overlay').classList.contains('open')) closeTargetPicker();
+});
+
+function renderTargetPicker() {
+  if (!targetGeos) return;
+  const cur = document.getElementById('f-target').value;
+  const q = document.getElementById('tp-filter').value.trim().toLowerCase();
+  const groups = [
+    {key: 'ring', title: 'Ringscheiben'},
+    {key: 'eigen', title: 'Glücksscheiben – elektronisch (leeres Band)'},
+    {key: 'vordruck', title: 'Glücksscheiben – Vordruck (Meyton-Karten)'},
+  ];
+  const body = document.getElementById('tp-body');
+  body.innerHTML = '';
+  let n = 0;
+  for (const g of groups) {
+    const list = targets.filter(t => (t.glueck ? t.glueck.source : 'ring') === g.key &&
+      (!q || t.name.toLowerCase().includes(q)));
+    if (!list.length) continue;
+    const h = document.createElement('h4');
+    h.textContent = g.title;
+    body.appendChild(h);
+    const grid = document.createElement('div');
+    grid.className = 'tp-grid';
+    for (const t of list) {
+      const item = document.createElement('div');
+      item.className = 'tp-item' + (t.id === cur ? ' sel' : '');
+      item.title = t.name;
+      item.onclick = () => pickTarget(t.id);
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      drawPickerTarget(svg, targetGeos[t.id]);
+      const name = document.createElement('div');
+      name.className = 'tp-name';
+      name.textContent = t.name;
+      item.appendChild(svg); item.appendChild(name);
+      grid.appendChild(item);
+      n++;
+    }
+    body.appendChild(grid);
+  }
+  if (!n) body.innerHTML = '<div class="tp-empty">Keine Scheibe passt zum Filter.</div>';
+}
+
+function pickTarget(id) {
+  const sel = document.getElementById('f-target');
+  if (sel.value !== id) {
+    sel.value = id;
+    autoUpdateRMIIIString();
+    updateGlueckFields(true);
+  }
+  closeTargetPicker();
+}
+
+// drawPickerTarget: Vorschaubild einer Scheibe (Ringe oder Glücksscheibe).
+function drawPickerTarget(svg, geo) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const add = (tag, attrs) => {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    svg.appendChild(e);
+    return e;
+  };
+  if (geo && geo.glueck) {
+    const W = geo.glueck.window_r || 85, p = 1.5;
+    svg.setAttribute('viewBox', `${-W-p} ${-W-p} ${2*W+2*p} ${2*W+2*p}`);
+    drawGlueck(svg, geo.glueck);
+    return;
+  }
+  const rings = geo && geo.rings ? [...geo.rings].sort((a, b) => b.d - a.d) : [];
+  if (!rings.length) {
+    svg.setAttribute('viewBox', '-50 -50 100 100');
+    add('circle', {r: 46, fill: '#1e1e2e', stroke: '#3a3a5a', 'stroke-width': 1});
+    add('text', {'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 11, fill: '#888',
+      'font-family': 'sans-serif'}).textContent = 'ohne Grafik';
+    return;
+  }
+  const R = rings[0].d / 2, p = R * 0.04, sw = Math.max(R * 0.006, 0.1);
+  svg.setAttribute('viewBox', `${-R-p} ${-R-p} ${2*R+2*p} ${2*R+2*p}`);
+  add('circle', {r: R, fill: '#f4f1e8'});
+  let dark = 0;
+  for (const r of rings) if (r.filled) dark = Math.max(dark, r.d / 2);
+  if (dark > 0) add('circle', {r: dark, fill: '#1c1c1c'});
+  for (const r of rings) {
+    const inDark = r.d / 2 <= dark + 1e-6;
+    add('circle', {r: r.d / 2, fill: 'none', stroke: inDark ? '#bbb' : '#333', 'stroke-width': sw});
+  }
+  if (geo.inner10_d > 0) {
+    const a = {r: geo.inner10_d / 2, fill: 'none', stroke: '#bbb', 'stroke-width': sw};
+    if (geo.inner10_dashed) a['stroke-dasharray'] = `${sw * 4} ${sw * 4}`;
+    add('circle', a);
+  }
+  // Ringzahlen 1–8 rechts neben der Mitte (wie auf der Papierscheibe)
+  let step = Infinity;
+  for (let i = 0; i < rings.length - 1; i++) step = Math.min(step, (rings[i].d - rings[i + 1].d) / 2);
+  const fs = Math.max(step * 0.6, R * 0.05);
+  for (let i = 0; i < rings.length; i++) {
+    const r = rings[i];
+    if (r.v < 1 || r.v > 8) continue;
+    const inner = i + 1 < rings.length ? rings[i + 1].d / 2 : 0, x = (r.d / 2 + inner) / 2;
+    add('text', {x, y: 0, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': fs,
+      'font-family': 'sans-serif', fill: r.d / 2 <= dark + 1e-6 ? '#bbb' : '#333'}).textContent = r.v;
+  }
+}
+
+function selectedGlueck() {
+  const t = targets.find(x => x.id === document.getElementById('f-target').value);
+  return t && t.glueck ? t.glueck : null;
+}
+
+// updateGlueckFields: Wertungsmethode nur bei Glücksscheiben, Zehntelwertung
+// dort ausgeblendet (Punkte sind ganzzahlig). targetChanged=true setzt die
+// Methode auf den Vorschlag der neu gewählten Scheibe.
+const GLUECK_METHOD_NAMES = {'zentrum': 'Zentrum', 'lochrand-best': 'Lochrand – bester Wert', 'lochrand-summe': 'Lochrand – Summe'};
+function updateGlueckFields(targetChanged) {
+  const g = selectedGlueck();
+  document.getElementById('glueck-field').style.display = g ? '' : 'none';
+  document.getElementById('decimal-row').style.display = g ? 'none' : '';
+  if (!g) return;
+  document.getElementById('f-decimal').checked = false;
+  const msel = document.getElementById('f-glueck-wertung');
+  if (targetChanged || !msel.value) msel.value = g.scoring;
+  document.getElementById('glueck-hint').textContent =
+    'Vorschlag für diese Scheibe: ' + (GLUECK_METHOD_NAMES[g.scoring] || g.scoring) +
+    '. Ein Schuss neben alle Ziele zählt 0 Punkte.';
 }
 
 function renderTable() {
@@ -278,7 +498,7 @@ function renderTable() {
       : Math.round(d.match_time_s/60) + ' min';
     tr.innerHTML = `
       <td><strong>${esc(d.name)}</strong>${d.rule_no ? `<br><small>${esc(d.rule_no)}</small>` : ''}</td>
-      <td style="font-size:.8rem">${esc(d.target_name)}</td>
+      <td style="font-size:.8rem">${esc(d.target_name)}${d.target_glueck_no ? `<br><span style="color:#888">Wertung: ${esc(GLUECK_METHOD_NAMES[d.glueck_wertung] || "Vorschlag der Scheibe")}</span>` : ""}</td>
       <td>${d.match_shot_count}${d.decimal_scoring ? ' <span class="badge decimal">Z</span>' : ''}${d.anzeige && d.anzeige !== 'voll' ? ` <span class="badge decimal" title="Anzeige: ${esc(d.anzeige)}">${d.anzeige === 'verdeckt' ? 'V' : 'TV'}</span>` : ''}${d.scoring_mode === 'papier' ? ' <span class="badge decimal" title="Papierscheibe">P</span>' : ''}</td>
       <td>${probe}</td>
       <td>${d.shots_per_series}</td>
@@ -322,6 +542,7 @@ function editRow(id) {
   document.getElementById('f-name').value = d.name;
   document.getElementById('f-ruleno').value = d.rule_no || '';
   document.getElementById('f-dist').value = d.distance_m;
+  document.getElementById('f-glueck-wertung').value = d.glueck_wertung || '';
   renderTargetSelect(d.target_id);
   document.getElementById('f-scoring').value = d.match_shot_count;
   document.getElementById('f-series').value = d.shots_per_series;
@@ -561,6 +782,7 @@ async function saveForm(e) {
     decimal_scoring:    document.getElementById('f-decimal').checked,
     active:             document.getElementById('f-active').checked,
     anzeige:            document.getElementById('f-anzeige').value,
+    glueck_wertung:     selectedGlueck() ? document.getElementById('f-glueck-wertung').value : '',
     scoring_mode:       document.getElementById('f-scoring-mode').value,
     wertmaschine_caliber_mm: document.getElementById('f-caliber').value !== ''
       ? parseFloat(document.getElementById('f-caliber').value) : null,

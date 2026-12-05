@@ -1,7 +1,7 @@
 // Datenmodelle - Spiegel der JSON-Antworten des Stand-PC (standpc/web.go,
 // session.go, main.go). Feldnamen siehe dort.
 
-import 'dart:ui' show Color;
+import 'dart:ui' show Color, Offset;
 
 double _d(dynamic v) => v is num ? v.toDouble() : 0.0;
 int _i(dynamic v) => v is num ? v.toInt() : 0;
@@ -111,6 +111,7 @@ class Shot {
   final String mode;
   final bool rejected;
   final bool overcount;
+  final String glueckZiel; // getroffenes Ziel bei Glücksscheiben
 
   Shot.fromJson(Map<String, dynamic> j)
       : xMm = _d(j['x_mm']),
@@ -121,7 +122,8 @@ class Shot {
         centerDistance = _d(j['center_distance']),
         mode = _s(j['mode']),
         rejected = j['rejected'] == true,
-        overcount = j['overcount'] == true;
+        overcount = j['overcount'] == true,
+        glueckZiel = _s(j['glueck_ziel']);
 }
 
 class RingGeom {
@@ -139,9 +141,11 @@ class TargetGeom {
   final double inner10D;
   final bool inner10Dashed;
   final List<RingGeom> rings; // absteigend nach Durchmesser (aussen -> innen)
+  final GlueckGeom? glueck; // Glücksscheibe (standpc/glueck.go), dann rings leer
 
   TargetGeom.fromJson(Map<String, dynamic> j)
       : name = _s(j['name']),
+        glueck = j['glueck'] is Map<String, dynamic> ? GlueckGeom.fromJson(j['glueck'] as Map<String, dynamic>) : null,
         inner10D = _d(j['inner10_d']),
         inner10Dashed = j['inner10_dashed'] == true,
         rings = ((j['rings'] as List?) ?? [])
@@ -150,7 +154,56 @@ class TargetGeom {
             .toList()
           ..sort((a, b) => b.d.compareTo(a.d));
 
-  double get outerR => rings.isEmpty ? 0 : rings.first.d / 2;
+  double get outerR => glueck != null ? glueck!.windowR : (rings.isEmpty ? 0 : rings.first.d / 2);
+}
+
+// Glücksscheibe: Formen in mm, y nach oben (wie standpc/glueck.go GShape).
+//   k = "c" Kreis, "p" Polygon, "l" Linie, "t" Text
+class GShapeD {
+  final String k;
+  final double x, y, r, sw, fs;
+  final List<Offset> pts;
+  final String fill, stroke, text;
+
+  GShapeD.fromJson(Map<String, dynamic> j)
+      : k = _s(j['k']),
+        x = _d(j['x']),
+        y = _d(j['y']),
+        r = _d(j['r']),
+        sw = _d(j['sw']),
+        fs = _d(j['fs']),
+        fill = _s(j['fill']),
+        stroke = _s(j['stroke']),
+        text = _s(j['text']),
+        pts = ((j['pts'] as List?) ?? [])
+            .whereType<List>()
+            .map((p) => Offset(_d(p[0]), _d(p[1])))
+            .toList();
+}
+
+class GlueckGeom {
+  final double windowR;
+  final bool orient;
+  final List<GShapeD> bg, zones, fg, labels;
+
+  static List<GShapeD> _list(dynamic v) =>
+      ((v as List?) ?? []).whereType<Map<String, dynamic>>().map(GShapeD.fromJson).toList();
+
+  GlueckGeom.fromJson(Map<String, dynamic> j)
+      : windowR = _d(j['window_r']) > 0 ? _d(j['window_r']) : 85,
+        orient = j['orient'] == true,
+        bg = _list(j['bg']),
+        fg = _list(j['fg']),
+        zones = ((j['zones'] as List?) ?? [])
+            .whereType<Map<String, dynamic>>()
+            .where((z) => z['shape'] is Map<String, dynamic>)
+            .map((z) => GShapeD.fromJson(z['shape'] as Map<String, dynamic>))
+            .toList(),
+        labels = ((j['zones'] as List?) ?? [])
+            .whereType<Map<String, dynamic>>()
+            .where((z) => z['label'] is Map<String, dynamic>)
+            .map((z) => GShapeD.fromJson(z['label'] as Map<String, dynamic>))
+            .toList();
 }
 
 Color parseHexColor(String hex, Color fallback) {
