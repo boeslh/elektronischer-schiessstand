@@ -41,7 +41,7 @@ var ErrUnknownRole = errors.New("unbekannte Rolle")
 var knownTileKeys = []string{
 	"lanes", "stammdaten", "disciplines", "wettkampf", "standaktion",
 	"ergebnisse", "simulator", "auswertung", "settings", "archiv",
-	"preisschiessen", "anzeigen",
+	"preisschiessen", "anzeigen", "spiele",
 }
 
 func isKnownTile(t string) bool { return containsStr(knownTileKeys, t) }

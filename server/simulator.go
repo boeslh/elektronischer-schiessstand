@@ -1145,7 +1145,11 @@ func NewScorer(t *TargetDef) *Scorer {
 func (s *Scorer) Score(xMM, yMM float64) ScoreResult {
 	if g := s.target.Glueck; g != nil {
 		h := g.ScoreGlueck(xMM, yMM, s.target.CaliberMM, s.target.GlueckMethod)
-		return ScoreResult{Ring: h.Value, Decimal: float64(h.Value), CenterDistance: h.CenterDistance}
+		res := ScoreResult{Ring: h.Value, Decimal: float64(h.Value), CenterDistance: h.CenterDistance}
+		if h.Sechstel > 0 { // Spielscheibe (glueck.go scoreRinge): Sechstel als Nachkommastelle
+			res.Decimal = float64(h.Value) + float64(h.Sechstel)/10
+		}
+		return res
 	}
 	r := math.Hypot(xMM, yMM)
 

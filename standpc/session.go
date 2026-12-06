@@ -759,6 +759,7 @@ func (m *SessionManager) Run(ctx context.Context) {
 	devModeURL := m.cfg.ServerURL + "/api/settings/standpc-dev-mode"
 	client := &http.Client{Timeout: 3 * time.Second}
 	m.pollClient, m.sessionURL, m.psURL, m.devModeURL = client, url, psURL, devModeURL
+	go m.runSpielPoll(ctx) // Spiele der Kachel "Spiele" (spiel.go)
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 

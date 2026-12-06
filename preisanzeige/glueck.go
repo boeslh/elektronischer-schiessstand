@@ -79,7 +79,7 @@ type GlueckTarget struct {
 	Key     string   `json:"key"`    // z.B. "christbaum"
 	Name    string   `json:"name"`   // Anzeigename
 	Size    string   `json:"size"`   // "voll" | "halb" | "LP" | "LG"
-	Source  string   `json:"source"` // "eigen" (nur elektronisch) | "vordruck" (gedruckte Karte)
+	Source  string   `json:"source"` // "eigen" (nur elektronisch) | "vordruck" (gedruckte Karte) | "spiel" (Spielscheibe)
 	BestNr  string   `json:"best_nr,omitempty"`
 	Scoring string   `json:"scoring"`  // vorgeschlagene Wertungsmethode (GlueckZentrum, ...)
 	LimitR  float64  `json:"limit_r"`  // Radius, in dem alle wertenden Ziele liegen
@@ -90,6 +90,9 @@ type GlueckTarget struct {
 	Bg      []GShape `json:"bg"`       // Hintergrund (unter den Zielen)
 	Zones   []GZone  `json:"zones"`    // wertende Ziele (Zeichenreihenfolge)
 	Fg      []GShape `json:"fg"`       // Dekoration über den Zielen
+	// Spielscheiben (Source "spiel"): Ringe 1..6 mit Sechstel-Wertung statt
+	// Zielen mit festen Punkten; RingW = Ringbreite in mm (0 = keine).
+	RingW float64 `json:"ring_w,omitempty"`
 }
 
 // Wertungsmethoden (Disziplin-Einstellung).
@@ -123,11 +126,15 @@ type GlueckHit struct {
 	Hits           int     // Anzahl getroffener Ziele
 	ZoneName       string  // Name des gewerteten Ziels
 	CenterDistance float64 // Teiler in 1/100 mm (eine Nachkommastelle)
+	Sechstel       int     // Spielscheiben: Sechstel 1..6 im getroffenen Ring (0 = keine)
 }
 
 // ScoreGlueck wertet einen Schuss (Lochmitte x/y in mm) aus. method = ""
 // nimmt den Vorschlag der Scheibe.
 func (t *GlueckTarget) ScoreGlueck(xMM, yMM, caliberMM float64, method string) GlueckHit {
+	if t.RingW > 0 {
+		return t.scoreRinge(xMM, yMM, caliberMM)
+	}
 	method = t.method(method)
 	tol := 0.0
 	if method != GlueckZentrum {
@@ -699,6 +706,8 @@ const (
 	GlueckHalbBase = 200
 	// Vordrucke: gedruckte Karten (Best.-Nr. auf der Karte), siehe glueck_vordruck.go
 	GlueckVordruckBase = 300
+	// Spielscheiben (Kachel Spiele): Ringe 1..6 im Spiegel der LG-/LP-Scheibe
+	GlueckSpielBase = 400
 )
 
 var glueckCatalog map[int]*GlueckTarget
@@ -742,8 +751,15 @@ func GlueckCatalog() map[int]*GlueckTarget {
 		d.Source = "vordruck"
 		m[d.No] = &d
 	}
+	for i, d := range glueckSpielscheiben() {
+		d.No = GlueckSpielBase + i + 1
+		d.Source = "spiel"
+		m[d.No] = &d
+	}
 	for _, t := range m {
-		t.WindowR = GlueckWindowR
+		if t.WindowR == 0 {
+			t.WindowR = GlueckWindowR
+		}
 		t.MinV, t.MaxV = t.Zones[0].V, t.Zones[0].V
 		for _, z := range t.Zones {
 			t.MinV, t.MaxV = min(t.MinV, z.V), max(t.MaxV, z.V)
@@ -1128,4 +1144,83 @@ func glueckGeldscheine() GlueckTarget {
 		banknote(&t, n.x*1.04, n.y*1.04, n.w*f, n.h*f, n.rot, n.v, n.look)
 	}
 	return t
+}
+
+// ---------------------------------------------------------------------------
+// Spielscheiben 401 (LG) / 402 (LP) für die Kachel Spiele: sechs Ringe 1..6
+// komplett im schwarzen Spiegel der normalen Scheibe, damit wie gewohnt auf
+// den Spiegel gezielt wird. Außen bleibt ein schwarzer 0-Ring frei, auch ein
+// knapp gewerteter 1er liegt damit noch auf der Karte. Statt Zehnteln gibt es
+// Sechstel 1..6 (1 = äußerer Rand des Rings, 6 = innen; gespeichert als
+// Nachkommastelle, z.B. 4,3 = Ring 4, Sechstel 3).
+//
+//   - Ring: "Rand zählt" wie bei Ringscheiben (Lochrand berührt den Ring)
+//   - Sechstel: linear über den Lochmittenabstand wie die Zehntelwertung –
+//     innerer Radius des Rings + Kaliber/2 ... äußerer Radius + Kaliber/2
+//     (Ringbreite = Radius des 6ers + Kaliber/2, wie bei LG/LP 10er + 2,25)
+//   - LG: Ringbreite 2,5 mm, Ringe = Linien der LG-Ringe 10..5 (Ø 0,5..25,5),
+//     Spiegel Ø 30,5 -> 0-Ring 2,5 mm
+//   - LP: alle Ringe gleich breit, auch der 0-Ring: 7 Ringe füllen den
+//     Spiegel (r 29,75 = 7 x Ringbreite - Kaliber/2) -> Ringbreite 32/7 mm
+//     (≈ 4,57), 6er Ø ≈ 4,64, 1er Ø ≈ 50,36
+//
+// Ausschließlich hier gewertet (scoreRinge); die Ringscheiben-Wertung
+// (score.go) bleibt unberührt.
+// ---------------------------------------------------------------------------
+
+func glueckSpielscheiben() []GlueckTarget {
+	return []GlueckTarget{
+		spielscheibe("LG", 2.5, 30.5, 25),              // 401
+		spielscheibe("LP", (59.5/2+4.5/2)/7, 59.5, 80), // 402
+	}
+}
+
+func spielscheibe(size string, w, spiegelD, windowR float64) GlueckTarget {
+	const kal = 4.5
+	r6 := w - kal/2 // Radius des 6ers (LG 0,25 / LP 1,75)
+	t := GlueckTarget{Key: "spiel-ringe-" + strings.ToLower(size), Name: "Spielscheibe 1–6 " + size,
+		Size: size, Scoring: GlueckLochrandBest, Orient: false, RingW: w, WindowR: windowR}
+	t.Bg = []GShape{{K: "c", R: windowR, Fill: "#f4f1ea"}, {K: "c", R: spiegelD / 2, Fill: "#111111"}}
+	fs := w * 0.55
+	for v := 1; v <= 6; v++ {
+		r := r6 + float64(6-v)*w
+		sh := GShape{K: "c", R: r, Fill: "#111111", Stroke: "#f4f1ea", SW: 0.2}
+		if v == 6 && size == "LG" {
+			sh.Fill, sh.Stroke = "#f4f1ea", ""
+		}
+		t.Zones = append(t.Zones, GZone{Shape: sh, V: v, Name: fmt.Sprintf("Ring %d", v)})
+		if v < 6 {
+			m := r - w/2
+			for _, x := range []float64{-m, m} {
+				t.Fg = append(t.Fg, *gText(x, 0, fmt.Sprint(v), fs, "#f4f1ea"))
+			}
+		}
+	}
+	// 0-Ring (schwarz, wertet nicht)
+	m := (r6 + 5*w + spiegelD/2) / 2
+	for _, x := range []float64{-m, m} {
+		t.Fg = append(t.Fg, *gText(x, 0, "0", fs, "#8a8a8a"))
+	}
+	t.LimitR = r6 + 5*w
+	return t
+}
+
+// scoreRinge: Wertung der Spielscheiben (Ring 1..6 + Sechstel 1..6).
+func (t *GlueckTarget) scoreRinge(xMM, yMM, caliberMM float64) GlueckHit {
+	r := math.Hypot(xMM, yMM)
+	h := GlueckHit{Zone: -1, CenterDistance: math.Round(r*100*10) / 10}
+	rEff := math.Max(0, r-caliberMM/2)
+	for i := len(t.Zones) - 1; i >= 0; i-- { // innen (6) zuerst
+		z := &t.Zones[i]
+		if rEff > z.Shape.R+1e-9 {
+			continue
+		}
+		f := (z.Shape.R + caliberMM/2 - r) / t.RingW
+		sx := int(math.Floor(f*6)) + 1
+		sx = max(1, min(6, sx))
+		h.Value, h.Zone, h.Hits, h.Sechstel = z.V, i, 1, sx
+		h.ZoneName = fmt.Sprintf("%d,%d", z.V, sx)
+		return h
+	}
+	return h
 }

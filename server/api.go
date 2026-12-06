@@ -51,13 +51,15 @@ type APIServer struct {
 	listen          string
 	dsn             string // fuer pg_dump/pg_restore (Import/Export-Kachel, siehe backup.go)
 	backupDir       string
-	migrationsDir   string   // fuer ApplyPendingMigrations nach einem Full Restore, siehe backup.go/migrations.go
-	liveStates      sync.Map // key=laneNo(int) → LaneLiveState
-	wertmaschinePSK []byte   // siehe wertmaschine_auth.go
+	migrationsDir   string       // fuer ApplyPendingMigrations nach einem Full Restore, siehe backup.go/migrations.go
+	liveStates      sync.Map     // key=laneNo(int) → LaneLiveState
+	wertmaschinePSK []byte       // siehe wertmaschine_auth.go
+	spiele          *SpielEngine // Kachel Spiele, siehe spiele.go
 }
 
 func NewAPIServer(store *Store, live *LiveHub, listen, dsn, backupDir, migrationsDir string, wertmaschinePSK []byte) *APIServer {
-	return &APIServer{store: store, live: live, listen: listen, dsn: dsn, backupDir: backupDir, migrationsDir: migrationsDir, wertmaschinePSK: wertmaschinePSK}
+	return &APIServer{store: store, live: live, listen: listen, dsn: dsn, backupDir: backupDir, migrationsDir: migrationsDir, wertmaschinePSK: wertmaschinePSK,
+		spiele: NewSpielEngine(store)}
 }
 
 func serveHTML(fsys fs.FS, name string) http.HandlerFunc {
@@ -80,10 +82,33 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("GET /lanes", a.serveHTMLGated(webSub, "lanes.html", "lanes"))
 	mux.HandleFunc("GET /disciplines", a.serveHTMLGated(webSub, "disciplines.html", "disciplines"))
 	mux.HandleFunc("GET /scheibendruck", a.serveHTMLGated(webSub, "scheibendruck.html", "disciplines"))
+
+	// Kachel Spiele (spiele.go, spiel_*.go)
+	go a.spiele.Run(ctx, a.live)
+	mux.HandleFunc("GET /spiele", a.serveHTMLGated(webSub, "spiele.html", "spiele"))
+	mux.HandleFunc("GET /spiele/anzeige/{id}", serveHTML(webSub, "spiel-anzeige.html"))
+	mux.HandleFunc("GET /api/spiele/typen", a.h(a.spielTypen))
+	mux.HandleFunc("GET /api/spiele", a.h(a.listSpiele))
+	mux.HandleFunc("POST /api/spiele", a.h(a.createSpiel))
+	mux.HandleFunc("GET /api/spiele/{id}", a.h(a.getSpiel))
+	mux.HandleFunc("PUT /api/spiele/{id}", a.h(a.updateSpiel))
+	mux.HandleFunc("DELETE /api/spiele/{id}", a.h(a.deleteSpiel))
+	mux.HandleFunc("POST /api/spiele/{id}/start", a.h(a.spielAktion(a.spiele.Starten)))
+	mux.HandleFunc("POST /api/spiele/{id}/abbrechen", a.h(a.spielAktion(a.spiele.Abbrechen)))
+	mux.HandleFunc("POST /api/spiele/{id}/zuruecknehmen", a.h(a.spielAktion(a.spiele.Zuruecknehmen)))
+	mux.HandleFunc("POST /api/spiele/{id}/werten", a.h(a.spielAktion(a.spiele.Werten)))
+	mux.HandleFunc("POST /api/spiele/{id}/unterbrechen", a.h(a.spielAktion(a.spiele.Unterbrechen)))
+	mux.HandleFunc("POST /api/spiele/{id}/fortsetzen", a.h(a.spielFortsetzen))
+	mux.HandleFunc("POST /api/spiele/{id}/spieler/{nr}/{aktion}", a.h(a.spielSpielerAktion))
+	mux.HandleFunc("POST /api/spiele/{id}/anzeige", a.h(a.spielAnzeigeBelegen))
+	mux.HandleFunc("POST /api/spiele/{id}/anzeige-freigeben", a.h(a.spielAktion(a.store.SpielAnzeigeFreigeben)))
+	mux.HandleFunc("GET /api/spiele/{id}/anzeige.json", a.h(a.spielAnzeigeDaten))
+	mux.HandleFunc("GET /api/lanes/{no}/spiel", a.h(a.laneSpiel))
 	mux.HandleFunc("GET /settings", a.serveHTMLGated(webSub, "settings.html", "settings"))
 	mux.Handle("GET /settings.js", http.FileServer(http.FS(webSub)))
 	mux.Handle("GET /role.js", http.FileServer(http.FS(webSub)))
 	mux.Handle("GET /glueck.js", http.FileServer(http.FS(webSub)))
+	mux.Handle("GET /spiel.js", http.FileServer(http.FS(webSub)))
 	mux.HandleFunc("GET /events", a.live.HandleSSE)
 
 	mux.HandleFunc("GET /api/role", a.h(a.getRole))

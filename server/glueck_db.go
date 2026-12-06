@@ -69,6 +69,10 @@ func glueckTargetDescription(t *GlueckTarget) string {
 	if t.Source == "vordruck" {
 		src = "gedruckte Karte"
 	}
+	if t.Source == "spiel" {
+		return fmt.Sprintf("Spielscheibe Nr. %d für die Kachel Spiele: Ringe 1..6 im Spiegel der normalen %s-Scheibe, "+
+			"Sechstel 1..6 statt Zehntel (4,3 = Ring 4, Sechstel 3)", t.No, t.Size)
+	}
 	return fmt.Sprintf("Glücksscheibe Nr. %d, %s, Werte %d..%d, vorgeschlagene Wertung: %s",
 		t.No, src, t.MinV, t.MaxV, m)
 }

@@ -92,6 +92,7 @@
           <option value="runde">Rundenwettkampf</option>
           <option value="preisschiessen">Preisschießen (Kiosk)</option>
           <option value="rwk_dynamisch">RWK-Dynamisch (belegte Stände + laufende Rundenwettkämpfe)</option>
+          <option value="spiel" disabled>Spiel (Belegung über die Kachel Spiele)</option>
         </select>
       </div>
 
@@ -189,6 +190,12 @@
         </div>
       </div>
 
+      <div id="type-fields-spiel" style="display:none">
+        <div class="hint">Diese Anzeige zeigt gerade ein Spiel. Belegt und zurückgegeben wird sie in der
+          Kachel <a href="/spiele" style="color:var(--acc)">Spiele</a> – beim Zurückgeben erscheint wieder
+          die vorherige Belegung. Ein anderer Typ hier überschreibt die Spielbelegung.</div>
+      </div>
+
       <div class="actions">
         <button type="submit" class="btn-save">Speichern</button>
         <button type="button" class="btn-reset" onclick="newSlot()">Neu / Abbrechen</button>
@@ -235,7 +242,7 @@ async function loadAll() {
 function renderSlotTable() {
   const tbody = document.getElementById('slot-tbody');
   tbody.innerHTML = '';
-  const typeLabel = {stand: 'Standanzeige', runde: 'Rundenwettkampf', preisschiessen: 'Preisschießen', rwk_dynamisch: 'RWK-Dynamisch'};
+  const typeLabel = {stand: 'Standanzeige', runde: 'Rundenwettkampf', preisschiessen: 'Preisschießen', rwk_dynamisch: 'RWK-Dynamisch', spiel: 'Spiel'};
   for (const s of slots) {
     const tr = document.createElement('tr');
     tr.className = 'slot-row';
@@ -294,6 +301,7 @@ function renderTypeFields() {
   document.getElementById('type-fields-runde').style.display = type === 'runde' ? 'block' : 'none';
   document.getElementById('type-fields-preisschiessen').style.display = type === 'preisschiessen' ? 'block' : 'none';
   document.getElementById('type-fields-rwk_dynamisch').style.display = type === 'rwk_dynamisch' ? 'block' : 'none';
+  document.getElementById('type-fields-spiel').style.display = type === 'spiel' ? 'block' : 'none';
 }
 
 function newSlot() {
@@ -315,12 +323,14 @@ function newSlot() {
   renderTypeFields();
 }
 
+let spielParams = null; // Parameter einer Spiel-Belegung bleiben beim Speichern erhalten
 function editSlot(s) {
   document.getElementById('form-title').textContent = `Anzeige ${s.id} bearbeiten`;
   document.getElementById('sf-id').value = s.id;
   document.getElementById('sf-type').value = s.type;
   document.getElementById('sf-name').value = s.name || '';
   const params = s.params || {};
+  spielParams = s.type === 'spiel' ? params : null;
   if (s.type === 'stand') {
     document.getElementById('sf-grid').value = params.grid_size || 'auto';
     document.getElementById('sf-reload').value = params.reload_seconds || 8;
@@ -374,6 +384,8 @@ async function saveSlot(e) {
     const psID = document.getElementById('sf-ps').value;
     if (!psID) { showMsg('Bitte ein Preisschießen wählen.', 'err'); return; }
     params = { preisschiessen_id: psID, kiosk: parseInt(document.getElementById('sf-ps-kiosk').value, 10) || 1 };
+  } else if (type === 'spiel') {
+    params = spielParams || {};
   }
 
   const body = { type, name, params };

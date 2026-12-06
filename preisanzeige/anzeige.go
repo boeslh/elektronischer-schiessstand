@@ -30,6 +30,7 @@ type anzeigeSlot struct {
 func registerAnzeigeRoutes(mux *http.ServeMux, pool *pgxpool.Pool) {
 	h := &anzeigeHandler{pool: pool}
 	mux.HandleFunc("GET /anzeige/{id}", h.handleAnzeige)
+	mux.HandleFunc("GET /anzeige/{id}/spiel.json", h.handleSpielJSON)
 }
 
 type anzeigeHandler struct {
@@ -79,6 +80,8 @@ func (h *anzeigeHandler) handleAnzeige(w http.ResponseWriter, r *http.Request) {
 		renderPreisschiessenAnzeigeSlot(w, ctx, h.pool, slot)
 	case "rwk_dynamisch":
 		renderRwkDynamisch(w, r, ctx, h.pool, slot)
+	case "spiel":
+		renderSpielAnzeige(w, slot)
 	default:
 		fmt.Fprintf(w, `<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8">
 <title>Anzeige %d</title></head><body style="background:#12161b;color:#75879a;

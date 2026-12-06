@@ -65,7 +65,14 @@ class _DisplayScreenState extends State<DisplayScreen> with WidgetsBindingObserv
             LayoutBuilder(builder: (context, box) {
               final landscape = box.maxWidth >= box.maxHeight;
               final gap = 8.0 * ui.k;
-              final header = _Header(st: st, ui: ui, onOpenSettings: widget.onOpenSettings);
+              final header0 = _Header(st: st, ui: ui, onOpenSettings: widget.onOpenSettings);
+              final header = st.spiel == null
+                  ? header0
+                  : Column(mainAxisSize: MainAxisSize.min, children: [
+                      header0,
+                      SizedBox(height: gap),
+                      _SpielBanner(sp: st.spiel!, ui: ui),
+                    ]);
               final target = _Panel(child: _TargetView(st: st));
               if (landscape) {
                 final sideW = (box.maxWidth * 0.30).clamp(260.0 * ui.k, 520.0 * ui.k);
@@ -626,3 +633,81 @@ class _ShotClockState extends State<_ShotClock> {
     );
   }
 }
+
+
+/// Banner "Du bist dran" fuer Spiele der Kachel Spiele (wie standpc/web/index.html renderSpiel).
+class _SpielBanner extends StatelessWidget {
+  final SpielInfo sp;
+  final Ui ui;
+  const _SpielBanner({required this.sp, required this.ui});
+
+  static Color _farbe(String hex) {
+    final h = hex.replaceFirst('#', '');
+    final v = int.tryParse(h.length == 6 ? 'FF$h' : 'FF888888', radix: 16) ?? 0xFF888888;
+    return Color(v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = ui.k;
+    Color bg = const Color(0xFF1F2A3A), rand = const Color(0xFF2A3A52);
+    String haupt = '', neben = '';
+    if (sp.ende) {
+      bg = const Color(0xFF4E3B00);
+      rand = const Color(0xFFFFD54F);
+      haupt = '🏆 Spiel beendet';
+      const medaillen = ['🥇', '🥈', '🥉'];
+      neben = [for (var i = 0; i < sp.rangliste.length && i < 3; i++) '${_medaille(sp.rangliste[i].platz > 0 ? sp.rangliste[i].platz : i + 1, medaillen)} ${sp.rangliste[i].name}'].join('   ');
+    } else if (sp.dran && sp.amZug != null) {
+      bg = const Color(0xFF1B5E20);
+      rand = const Color(0xFF66BB6A);
+      haupt = '🎯 ${sp.amZug!.name}, du bist dran!';
+      neben = '${sp.name} · ${sp.feld(sp.amZug!.pos)} · ${sp.wertText}';
+    } else if (sp.hier.isNotEmpty && sp.hier.every((f) => f.pausiert || f.platz > 0) && sp.hier.any((f) => f.pausiert)) {
+      haupt = '⏸ ${sp.hier.where((f) => f.pausiert).map((f) => f.name).join(', ')} – pausiert';
+      neben = '${sp.name} · die Spielleitung setzt das Spiel fort · ${sp.wertText}';
+    } else if (sp.amZug != null) {
+      haupt = '⏳ Bitte warten – ${sp.amZug!.name} (Stand ${sp.amZugLane}) ist dran';
+      neben = '${sp.name} · ${sp.wertText}';
+    } else {
+      haupt = '⏸ Spielpause';
+      neben = '${sp.name} · alle übrigen Spieler sind pausiert';
+    }
+    final klein = TextStyle(color: const Color(0xFFD0DCE8), fontSize: 14 * k);
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 16 * k, vertical: 10 * k),
+      decoration: BoxDecoration(color: bg, border: Border.all(color: rand, width: 2), borderRadius: BorderRadius.circular(10)),
+      child: Wrap(spacing: 18 * k, runSpacing: 6 * k, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(haupt, style: TextStyle(color: Colors.white, fontSize: 26 * k, fontWeight: FontWeight.w800)),
+          if (neben.isNotEmpty) Text(neben, style: klein),
+          if (sp.hinweis.isNotEmpty)
+            Container(
+              margin: EdgeInsets.only(top: 6 * k),
+              padding: EdgeInsets.symmetric(horizontal: 10 * k, vertical: 4 * k),
+              decoration: BoxDecoration(color: const Color(0xFFB71C1C), borderRadius: BorderRadius.circular(6)),
+              child: Text(sp.hinweis, style: TextStyle(color: Colors.white, fontSize: 15 * k, fontWeight: FontWeight.bold)),
+            ),
+        ]),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          for (final f in sp.hier)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 13 * k,
+                height: 13 * k,
+                decoration: BoxDecoration(color: _farbe(f.farbe), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+              ),
+              SizedBox(width: 6 * k),
+              Text('${f.name}: ${f.pausiert ? '⏸ pausiert · ' : ''}${f.platz > 0 ? '${f.platz}. Platz' : sp.feld(f.pos)}', style: klein),
+            ]),
+          if (sp.letzter.isNotEmpty) Text('Zuletzt: ${sp.letzter}', style: klein),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// Medaille zum Platz (Mannschaftsspiele: mehrere Spieler auf Platz 1).
+String _medaille(int platz, List<String> medaillen) =>
+    platz >= 1 && platz <= medaillen.length ? medaillen[platz - 1] : '$platz.';

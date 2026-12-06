@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spiel – Schießstand</title>
+<style>html,body{margin:0;background:#1d2b1a}</style>
+</head>
+<body>
+<script src="/spiel.js"></script>
+<script>
+// /spiele/anzeige/{id}            live (aktualisiert sich selbst)
+// /spiele/anzeige/{id}?wiedergabe=1  gespeichertes Spiel abspielen
+const id = location.pathname.split('/').filter(Boolean).pop();
+const wiedergabe = new URLSearchParams(location.search).get('wiedergabe') === '1';
+SpielAnzeige.starte(document.body, {url: '/api/spiele/' + encodeURIComponent(id) + '/anzeige.json', wiedergabe});
+</script>
+</body>
+</html>

@@ -315,7 +315,9 @@ function renderTargetSelect(selectedID) {
     ring:     sel,
     eigen:    document.createElement('optgroup'),
     vordruck: document.createElement('optgroup'),
+    spiel:    document.createElement('optgroup'),
   };
+  groups.spiel.label = 'Spielscheiben (Ringe 1–6, Sechstel)';
   groups.eigen.label = 'Glücksscheiben – elektronisch (leeres Band)';
   groups.vordruck.label = 'Glücksscheiben – Vordruck (Meyton-Karten)';
   for (const t of targets) {
@@ -325,7 +327,7 @@ function renderTargetSelect(selectedID) {
     if (t.id === cur) opt.selected = true;
     (t.glueck ? groups[t.glueck.source] || groups.eigen : sel).appendChild(opt);
   }
-  for (const k of ['eigen', 'vordruck'])
+  for (const k of ['eigen', 'vordruck', 'spiel'])
     if (groups[k].children.length) sel.appendChild(groups[k]);
   updateGlueckFields(false);
 }

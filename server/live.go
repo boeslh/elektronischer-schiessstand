@@ -80,6 +80,20 @@ func (h *LiveHub) broadcast(data []byte) {
 	}
 }
 
+// Subscribe: Kanal mit allen neuen Schuessen (JSON aus notify_shot) fuer
+// serverinterne Verbraucher (Spiel-Engine). abmelden() beendet das Abo.
+func (h *LiveHub) Subscribe() (ch chan []byte, abmelden func()) {
+	ch = make(chan []byte, 64)
+	h.mu.Lock()
+	h.clients[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		delete(h.clients, ch)
+		h.mu.Unlock()
+	}
+}
+
 func (h *LiveHub) HandleSSE(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {

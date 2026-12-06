@@ -30,8 +30,8 @@ func TestGlueckZieleInnerhalbLP2erRing(t *testing.T) {
 
 func TestGlueckKatalogNummern(t *testing.T) {
 	c := GlueckCatalog()
-	if len(c) != 38 {
-		t.Fatalf("erwartet 38 Scheiben, %d", len(c))
+	if len(c) != 40 {
+		t.Fatalf("erwartet 40 Scheiben, %d", len(c))
 	}
 	for _, no := range []int{311, 312} {
 		if c[no] == nil || c[no].Size != "LG" || c[no].LimitR > 45*math.Sqrt2+0.01 {
@@ -249,5 +249,45 @@ func TestGlueckMethoden(t *testing.T) {
 		if h := g.ScoreGlueck(80, 0, 4.5, m); h.Value != 0 || h.Zone != -1 {
 			t.Errorf("%s: Fehlschuss %d", m, h.Value)
 		}
+	}
+}
+
+// Spielscheiben 401/402: Ringe 1..6 im Spiegel, Sechstel 1..6.
+func TestSpielscheiben(t *testing.T) {
+	c := GlueckCatalog()
+	cases := []struct {
+		no       int
+		r        float64
+		ring, s6 int
+	}{
+		{401, 0, 6, 6}, {401, 2.4, 6, 1}, {401, 2.6, 5, 6}, {401, 7.4, 4, 1},
+		{401, 14.9, 1, 1}, {401, 15.1, 0, 0},
+		{402, 0, 6, 6}, {402, 4.4, 6, 1}, {402, 4.7, 5, 6}, {402, 27.3, 1, 1}, {402, 27.6, 0, 0},
+	}
+	for _, k := range cases {
+		g := c[k.no]
+		if g == nil || g.Source != "spiel" || g.RingW <= 0 {
+			t.Fatalf("Spielscheibe %d fehlt", k.no)
+		}
+		h := g.ScoreGlueck(0, -k.r, 4.5, "")
+		if h.Value != k.ring || h.Sechstel != k.s6 {
+			t.Errorf("%d r=%.1f: Ring %d Sechstel %d, erwartet %d/%d", k.no, k.r, h.Value, h.Sechstel, k.ring, k.s6)
+		}
+	}
+	// LP: 0-Ring so breit wie die übrigen Ringe
+	if lp := c[402]; math.Abs(29.75-lp.Zones[0].Shape.R-lp.RingW) > 1e-9 {
+		t.Errorf("402: 0-Ring %.3f mm, Ringbreite %.3f mm", 29.75-lp.Zones[0].Shape.R, lp.RingW)
+	}
+	// Ringe komplett im Spiegel, außen bleibt ein 0-Ring
+	for no, spiegel := range map[int]float64{401: 30.5, 402: 59.5} {
+		g := c[no]
+		if g.Zones[0].Shape.R >= spiegel/2 {
+			t.Errorf("%d: 1er-Ring nicht im Spiegel", no)
+		}
+	}
+	// Scorer: Sechstel als Nachkommastelle
+	sc := NewGlueckScorer(c[401], 4.5, "")
+	if res := sc.Score(7.4, 0); res.Ring != 4 || math.Abs(res.Decimal-4.1) > 1e-9 || res.GlueckZiel != "4,1" {
+		t.Errorf("Scorer: %+v", res)
 	}
 }

@@ -413,6 +413,112 @@ def stand_pc(ctx, ids):
     p.unroute_all(behavior="ignoreErrors")
     p.close()
 
+    # Spiel: "Du bist dran" (SSE-Event "spiel", hier direkt gesetzt)
+    state["ps"] = None
+    state["status"] = _stand_status(shooter="")
+    p = ctx.new_page()
+    p.route(STANDPC + "/**", handle)
+    goto(p, STANDPC + "/", 1500)
+    live()
+    p.evaluate("""() => renderSpiel({name: 'Schlammrennen am Vereinsabend', typ_name: 'Schlammrennen',
+      wert_art: 'ring', ende: false, dran: true, am_zug: {name: 'Georg Brandl', farbe: '#1e88e5', pos: 42},
+      am_zug_lane: 4, ziel: 100, hinweis: '',
+      hier: [{name: 'Anna Huber', farbe: '#e53935', pos: 24}, {name: 'Georg Brandl', farbe: '#1e88e5', pos: 42}],
+      letzter: 'Anna Huber: 8 → Feld 24', rangliste: []})""")
+    p.wait_for_timeout(500)
+    shot(p, "standpc-spiel")
+    p.unroute_all(behavior="ignoreErrors")
+    p.close()
+
+
+# ---- Spiele: Beispielspiel mit erfundenen Spielern, gerechnet von der echten
+# Spiel-Engine (server/spiel_test.go TestSpielDokuDump) ----
+
+def _spiel_dump(test="TestSpielDokuDump", var="SPIEL_DUMP"):
+    import os
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "spiel.json"
+        subprocess.run(["/usr/local/go/bin/go", "test", "-run", test, "-count=1", "."],
+                       cwd=Path(__file__).resolve().parents[2] / "server",
+                       env={**os.environ, var: str(p)}, check=True, stdout=subprocess.DEVNULL)
+        return json.loads(p.read_text())
+
+
+def spiele(ctx, ids):
+    d = _spiel_dump()
+    for i, sp in enumerate(d["spieler"]):
+        sp["shooter_id"] = f"doku{i}"
+    laufend = {k: d[k] for k in d if k != "zuege"}
+    laufend.update(anzeige_id=2, created_at="2027-01-15T19:20:00+01:00", started_at="2027-01-15T19:30:00+01:00",
+                   finished_at=None)
+    fertig = json.loads(json.dumps(laufend))
+    fertig.update(id="doku2", name="Schlammrennen Jugend", status="beendet", anzeige_id=None,
+                  optionen={"wert": "zehntel", "ziel": "ueber", "runden": 3},
+                  zustand={"pos": [100, 100, 71, 100], "platz": [2, 1, 4, 3], "dran": -1, "zuege": 41, "ende": True},
+                  started_at="2027-01-08T18:05:00+01:00", finished_at="2027-01-08T18:41:00+01:00")
+    fertig["spieler"] = [dict(sp, name=n) for sp, n in zip(fertig["spieler"],
+                         ["Emma Lechner", "Jakob Riedl", "Nina Strobl", "Elias Auer"])]
+    pause = json.loads(json.dumps(laufend))
+    pause.update(id="doku3", name="Schlammrennen Damen", status="unterbrochen", anzeige_id=None,
+                 created_at="2027-01-10T19:00:00+01:00", started_at="2027-01-10T19:10:00+01:00")
+    pause["spieler"] = [dict(sp, name=n) for sp, n in zip(pause["spieler"],
+                        ["Theresa Wimmer", "Maria Gruber", "Rosa Eder", "Lisa Hofer"])]
+    p = ctx.new_page()
+    p.route(SERVER + "/api/spiele", lambda r: r.fulfill(status=200, content_type="application/json",
+                                                      body=json.dumps([laufend, pause, fertig])))
+    p.route(SERVER + "/api/lanes", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(
+        [{"lane_no": n, "active": True, "shot_count": 0, "total_rings": 0, "ui_locked": False} for n in range(1, 9)])))
+    goto(p, SERVER + "/spiele", 1500)
+    p.evaluate("() => ansichtSetzen('liste')")
+    p.wait_for_timeout(300)
+    shot(p, "spiele", full=True)
+    p.evaluate("v => neuesSpiel(v)", {"typ": "schlammrennen", "name": "Schlammrennen am Vereinsabend",
+                                      "optionen": d["optionen"], "spieler": d["spieler"]})
+    p.evaluate("() => { document.getElementById('form-title').textContent = 'Neues Spiel'; "
+               "document.getElementById('lauf-sec').style.display = 'none'; window.scrollTo(0, 0); }")
+    p.add_style_tag(content="#lauf-sec{display:none!important}")  # laden() blendet ihn sonst wieder ein
+    p.wait_for_timeout(600)
+    shot(p, "spiele-neu", clip_h=760)
+    p.close()
+
+    p = ctx.new_page()
+    p.route(SERVER + "/api/spiele/doku/anzeige.json", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(d)))
+    goto(p, SERVER + "/spiele/anzeige/doku", 2500)
+    shot(p, "spiel-schlammrennen", crop=False)
+
+    pf = _spiel_dump("TestPferdDokuDump", "PFERD_DUMP")
+    p.route(SERVER + "/api/spiele/doku-pferd/anzeige.json", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(pf)))
+    goto(p, SERVER + "/spiele/anzeige/doku-pferd", 2500)
+    shot(p, "spiel-pferderennen", crop=False)
+
+    fu = _spiel_dump("TestFuchsDokuDump", "FUCHS_DUMP")
+    p.route(SERVER + "/api/spiele/doku-fuchs/anzeige.json", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(fu)))
+    goto(p, SERVER + "/spiele/anzeige/doku-fuchs", 2500)
+    shot(p, "spiel-fuchsjagd", crop=False)
+
+    rk = _spiel_dump("TestRingkampfDokuDump", "RING_DUMP")
+    p.route(SERVER + "/api/spiele/doku-ring/anzeige.json", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(rk)))
+    goto(p, SERVER + "/spiele/anzeige/doku-ring", 2500)
+    shot(p, "spiel-ringkampf", crop=False)
+
+    tz = _spiel_dump("TestTauziehenDokuDump", "TAU_DUMP")
+    p.route(SERVER + "/api/spiele/doku-tau/anzeige.json", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(tz)))
+    goto(p, SERVER + "/spiele/anzeige/doku-tau", 2500)
+    shot(p, "spiel-tauziehen", crop=False)
+
+    tb = _spiel_dump("TestTurmbauDokuDump", "TURM_DUMP")
+    p.route(SERVER + "/api/spiele/doku-turm/anzeige.json", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(tb)))
+    goto(p, SERVER + "/spiele/anzeige/doku-turm", 2500)
+    shot(p, "spiel-turmbau", crop=False)
+    p.close()
+
 
 def wertmaschine(ctx, ids):
     p = ctx.new_page()
@@ -430,6 +536,7 @@ SCENES = {
     "anzeigen": anzeigen_live,
     "preisanzeige": preisanzeige,
     "standpc": stand_pc,
+    "spiele": spiele,
     "wertmaschine": wertmaschine,
 }
 

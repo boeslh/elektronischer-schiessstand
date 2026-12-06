@@ -314,3 +314,62 @@ class PSInfo {
 }
 
 String formatEuro(double v) => '${v.toStringAsFixed(2).replaceAll('.', ',')} €';
+
+/// Spielfigur am Stand (Kachel Spiele, server/spiele.go spielStandFigur).
+class SpielFigur {
+  final String name, farbe;
+  final int pos, platz;
+  final bool pausiert;
+  SpielFigur.fromJson(Map<String, dynamic> j)
+      : name = _s(j['name']),
+        farbe = _s(j['farbe']),
+        pos = _i(j['pos']),
+        platz = _i(j['platz']),
+        pausiert = j['pausiert'] == true;
+}
+
+/// Spiel an diesem Stand (SSE-Event "spiel", server/spiele.go SpielLaneInfo);
+/// null = kein Spiel.
+class SpielInfo {
+  final String name, wertArt, rueckArt, hinweis, letzter, vorrat, zusatz, einheit;
+  final bool ende, dran, spielscheibe, punkte, rundenGesamt;
+  final SpielFigur? amZug;
+  final int amZugLane, ziel, runde, runden;
+  final List<SpielFigur> hier, rangliste;
+
+  SpielInfo.fromJson(Map<String, dynamic> j)
+      : name = _s(j['name']),
+        wertArt = _s(j['wert_art']),
+        rueckArt = _s(j['rueck_art']),
+        spielscheibe = j['spielscheibe'] == true,
+        punkte = j['punkte'] == true,
+        rundenGesamt = j['runden_gesamt'] == true,
+        vorrat = _s(j['vorrat']),
+        zusatz = _s(j['zusatz']),
+        einheit = _s(j['einheit']),
+        hinweis = _s(j['hinweis']),
+        letzter = _s(j['letzter']),
+        ende = j['ende'] == true,
+        dran = j['dran'] == true,
+        amZug = j['am_zug'] is Map<String, dynamic> ? SpielFigur.fromJson(j['am_zug']) : null,
+        amZugLane = _i(j['am_zug_lane']),
+        ziel = _i(j['ziel']),
+        runde = _i(j['runde']),
+        runden = _i(j['runden']),
+        hier = _figuren(j['hier']),
+        rangliste = _figuren(j['rangliste']);
+
+  static List<SpielFigur> _figuren(dynamic v) =>
+      ((v as List?) ?? []).whereType<Map<String, dynamic>>().map(SpielFigur.fromJson).toList();
+
+  String _art(String a) => a == 'zehntel' ? (spielscheibe ? 'Sechstel' : 'Zehntelstelle') : 'Ganzring';
+  // Ringkampf: Position = Punkte
+  String feld(int f) => einheit.isNotEmpty ? '$f ${f == 1 && einheit == 'Steine' ? 'Stein' : einheit}' : punkte ? '$f Punkte' : (f <= 0 ? 'Start' : (ziel > 0 && f >= ziel ? 'Ziel' : 'Feld $f'));
+  String get wertText =>
+      (rueckArt.isNotEmpty
+          ? '${_art(wertArt)} vor, ${_art(rueckArt)} zurück'
+          : '${_art(wertArt)} zählt') +
+      (runde > 0 && runden > 0 ? ' · Runde $runde von $runden${rundenGesamt ? '' : ' nach dem Zieleinlauf'}' : '') +
+      (vorrat.isNotEmpty && !ende ? ' · Vorrat $vorrat' : '') +
+      (zusatz.isNotEmpty && !ende ? ' · $zusatz' : '');
+}

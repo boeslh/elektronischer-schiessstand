@@ -75,6 +75,7 @@ type WebServer struct {
 	fontSizes         FontSizes
 	adminPasswordHash string               // bcrypt-Hash, leer = Admin-GUI noch nie vom Server initialisiert
 	adminSessions     map[string]time.Time // Cookie-Wert -> Ablaufzeit (siehe admin.go)
+	spielInfo         []byte               // letzter Spielstand vom Server (spiel.go), JSON oder "null"
 }
 
 func NewWebServer(cfg *Config, disciplines []DisciplineDef, targets map[string]TargetGeometry,
@@ -381,6 +382,13 @@ func (ws *WebServer) handleSSE(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, "event: status\ndata: %s\n\n", data)
 			flusher.Flush()
 		}
+	}
+	ws.mu.Lock()
+	spiel := ws.spielInfo
+	ws.mu.Unlock()
+	if len(spiel) > 0 {
+		fmt.Fprintf(w, "event: spiel\ndata: %s\n\n", spiel)
+		flusher.Flush()
 	}
 
 	keepAlive := time.NewTicker(20 * time.Second)

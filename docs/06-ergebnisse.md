@@ -182,6 +182,8 @@ Bildschirm gehen zu müssen:
   der Mannschaften (bis zu 5 Paarungen / 10 Mannschaften) sind einstellbar.
 - **Preisschießen (Kiosk):** Ergebnislisten eines Preisschießens (auch
   „automatisch das aktuell markierte“)
+- **Spiel:** Spielbrett eines Spiels der Kachel [Spiele](12-spiele.md#anzeige)
+  – wird dort per „Auf Anzeige zeigen“ belegt und wieder zurückgegeben
 
 Einstellbar sind außerdem die angezeigten Stände, die Rastergröße und das
 Wechselintervall.

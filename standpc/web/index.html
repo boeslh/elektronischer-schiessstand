@@ -270,6 +270,23 @@
   transition: opacity 0.3s ease;
 }
 #notification.visible { opacity: 1; }
+/* ── Spiel-Banner (Kachel Spiele, standpc/spiel.go) ───────────────────────── */
+body.spiel { grid-template-rows: auto auto 1fr; }
+#spielBanner { display: none; grid-column: 1 / -1; border-radius: 10px; padding: 10px 18px;
+  background: #1f2a3a; border: 2px solid #2a3a52; align-items: center; gap: 18px; }
+body.spiel #spielBanner { display: flex; }
+#spielBanner .sb-haupt { font-size: calc(var(--fs-name) + 14px); font-weight: 800; line-height: 1.15; }
+#spielBanner .sb-neben { font-size: calc(var(--fs-scheibe) + 2px); color: #b8c6d6; margin-top: 3px; }
+#spielBanner .sb-rechts { margin-left: auto; text-align: right; font-size: calc(var(--fs-scheibe) + 1px); color: #b8c6d6; }
+#spielBanner .sb-fig { display: inline-flex; align-items: center; gap: 5px; margin-left: 12px; white-space: nowrap; }
+#spielBanner .sb-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; display: inline-block; }
+#spielBanner.dran { background: #1b5e20; border-color: #66bb6a; animation: sbPuls 1.4s ease-in-out infinite; }
+#spielBanner.dran .sb-neben, #spielBanner.dran .sb-rechts { color: #e8f5e9; }
+#spielBanner.ende { background: #4e3b00; border-color: #ffd54f; }
+#spielBanner .sb-hinweis { display: none; background: #b71c1c; color: #fff; border-radius: 6px; padding: 4px 10px;
+  font-weight: 700; margin-top: 6px; font-size: calc(var(--fs-scheibe) + 2px); }
+#spielBanner .sb-hinweis.zeigen { display: inline-block; }
+@keyframes sbPuls { 0%,100% { box-shadow: 0 0 0 0 rgba(102,187,106,.7); } 50% { box-shadow: 0 0 0 10px rgba(102,187,106,0); } }
 </style>
 </head>
 <body>
@@ -292,6 +309,11 @@
   <span id="connStatus">verbinde…</span>
   <span id="laneBadge"></span>
 </header>
+<div id="spielBanner">
+  <div><div class="sb-haupt" id="sbHaupt"></div><div class="sb-neben" id="sbNeben"></div>
+    <div class="sb-hinweis" id="sbHinweis"></div></div>
+  <div class="sb-rechts" id="sbRechts"></div>
+</div>
 
 <!-- Preisschießen-Menü: nur sichtbar/oeffenbar wenn der Stand im Preisschiessen-Modus ist -->
 <div class="menu-overlay" id="psOverlay">
@@ -1543,6 +1565,66 @@ es.addEventListener('preisschiessen', ev => {
   renderPSMenu();
 });
 es.addEventListener('fontsizes', ev => applyFontSizes(JSON.parse(ev.data)));
+// ── Spiele (Kachel Spiele): wer ist dran ──────────────────────────────────
+// SSE-Event "spiel" (standpc/spiel.go, Daten aus server/spiele.go
+// SpielLaneInfo); null = an diesem Stand läuft kein Spiel.
+let spielWarDran = false;
+function spielFeld(f, ziel, punkte) {
+  if (punkte) return (f || 0) + ' ' + (punkte === true ? 'Punkte' : f === 1 && punkte === 'Steine' ? 'Stein' : punkte); // Ringkampf; Einheit z.B. "Steine"
+  return f <= 0 ? 'Start' : (ziel && f >= ziel ? 'Ziel' : 'Feld ' + f);
+}
+function spielEsc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function renderSpiel(sp) {
+  const b = document.getElementById('spielBanner');
+  document.body.classList.toggle('spiel', !!sp);
+  if (!sp) { spielWarDran = false; return; }
+  const haupt = document.getElementById('sbHaupt'), neben = document.getElementById('sbNeben');
+  const fig = f => `<span class="sb-fig"><span class="sb-dot" style="background:${f.farbe}"></span>${spielEsc(f.name)}: ${f.pausiert ? '⏸ pausiert · ' : ''}${f.platz ? f.platz + '. Platz' : spielFeld(f.pos, sp.ziel, sp.einheit || sp.punkte)}</span>`;
+  b.className = sp.ende ? 'ende' : (sp.dran ? 'dran' : '');
+  const artName = a => a === 'zehntel' ? (sp.spielscheibe ? 'Sechstel' : 'Zehntelstelle') : 'Ganzring';
+  let wert = sp.rueck_art ? `${artName(sp.wert_art)} vor, ${artName(sp.rueck_art)} zurück`
+    : `${artName(sp.wert_art)} zählt`;
+  if (sp.runde && sp.runden) wert += ` · Runde ${sp.runde} von ${sp.runden}${sp.runden_gesamt ? '' : ' nach dem Zieleinlauf'}`;
+  if (sp.vorrat && !sp.ende) wert += ` · Vorrat ${sp.vorrat}`;
+  if (sp.zusatz && !sp.ende) wert += ` · ${sp.zusatz}`;
+  const hier = sp.hier || [];
+  const allePausiert = hier.length > 0 && hier.every(f => f.pausiert || f.platz);
+  if (sp.ende) {
+    haupt.textContent = '🏆 Spiel beendet';
+    neben.innerHTML = sp.rangliste.slice(0, 3).map((f, i) => `${['🥇','🥈','🥉'][(f.platz || i + 1) - 1] || (f.platz + '.')} ${spielEsc(f.name)}`).join(' &nbsp; ');
+  } else if (sp.dran && sp.am_zug) {
+    haupt.innerHTML = `🎯 ${spielEsc(sp.am_zug.name)}, du bist dran!`;
+    neben.textContent = `${sp.name} · ${spielFeld(sp.am_zug.pos, sp.ziel, sp.einheit || sp.punkte)} · ${wert}`;
+  } else if (allePausiert && hier.some(f => f.pausiert)) {
+    haupt.innerHTML = `⏸ ${hier.filter(f => f.pausiert).map(f => spielEsc(f.name)).join(', ')} – pausiert`;
+    neben.textContent = `${sp.name} · die Spielleitung setzt das Spiel fort · ${wert}`;
+  } else if (sp.am_zug) {
+    haupt.innerHTML = `⏳ Bitte warten – ${spielEsc(sp.am_zug.name)} (Stand ${sp.am_zug_lane}) ist dran`;
+    neben.textContent = `${sp.name} · ${wert}`;
+  } else {
+    haupt.innerHTML = '⏸ Spielpause';
+    neben.textContent = `${sp.name} · alle übrigen Spieler sind pausiert`;
+  }
+  document.getElementById('sbRechts').innerHTML = (sp.hier || []).map(fig).join('<br>')
+    + (sp.letzter ? `<div style="margin-top:4px;opacity:.85">Zuletzt: ${spielEsc(sp.letzter)}</div>` : '');
+  const h = document.getElementById('sbHinweis');
+  h.textContent = sp.hinweis || '';
+  h.classList.toggle('zeigen', !!sp.hinweis);
+  if (sp.dran && !spielWarDran) spielTon();
+  spielWarDran = !!sp.dran && !sp.ende;
+}
+function spielTon() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.18].forEach((t, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = i ? 990 : 660; g.gain.value = 0.15;
+      o.connect(g); g.connect(ctx.destination);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.15);
+    });
+  } catch (e) {}
+}
+es.addEventListener('spiel', ev => renderSpiel(JSON.parse(ev.data)));
 </script>
 </body>
 </html>

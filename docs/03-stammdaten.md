@@ -83,6 +83,15 @@ Auf den Sternen-Karten sind keine Werte gedruckt; die Anlage vergibt 1 bis 10
 (der Stern am Rand hat den niedrigsten Wert). Die Maße von 6322 (Schach 5×5 LG)
 und 6324 (7×7 LG) sind aus den übrigen LG-Karten abgeleitet.
 
+### Spielscheiben (Ringe 1–6)
+
+Für die Kachel [Spiele](12-spiele.md#spielscheibe-ringe-16) gibt es die
+Spielscheiben **401 (LG)** und **402 (LP)**. Geschossen wird auf die normale
+LG- bzw. LP-Karte, die sechs Ringe liegen komplett im schwarzen Spiegel. Statt
+Zehnteln gibt es Sechstel 1–6. Die Wertung läuft getrennt von den
+Ringscheiben, deren Wertung bleibt unverändert. Einzelheiten stehen in
+Kapitel 12.
+
 ### Scheiben drucken
 
 Über **Scheiben drucken** in der Kopfzeile der Disziplinen öffnet sich eine

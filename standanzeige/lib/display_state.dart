@@ -49,6 +49,7 @@ class DisplayState extends ChangeNotifier {
   ShotDisplay shotDisplay = const ShotDisplay();
   FontSizes fontSizes = const FontSizes();
   PSInfo? ps;
+  SpielInfo? spiel; // Kachel Spiele: wer ist dran (null = kein Spiel)
   List<Discipline> disciplines = [];
   String notification = '';
   String zoomMode = 'auto';
@@ -202,6 +203,9 @@ class DisplayState extends ChangeNotifier {
         _applyStatusJson(data);
       case 'preisschiessen':
         _applyPs(data);
+        _notify();
+      case 'spiel':
+        spiel = data is Map<String, dynamic> ? SpielInfo.fromJson(data) : null;
         _notify();
       case 'fontsizes':
         if (data is Map<String, dynamic>) {

@@ -65,6 +65,8 @@ type Lane struct {
 	StechenNo int `json:"stechen_no,omitempty"`
 	// UILocked: Bedienung an der Schuetzenanzeige gesperrt (migrations/086)
 	UILocked bool `json:"ui_locked"`
+	// Virtual: virtuelle Bahn (manuelle Erfassung, migrations/057)
+	Virtual bool `json:"virtual,omitempty"`
 	// Live-Zustand vom StandPC (in-memory, nicht aus DB)
 	LiveMode         string  `json:"live_mode,omitempty"`
 	LiveWertungCount int     `json:"live_wertung_count,omitempty"`
@@ -127,9 +129,12 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 		            ELSE COALESCE(sh.last_name || ', ' || sh.first_name, '') END,
 		       COALESCE(d.name,''),
 		       COALESCE(r.shot_count,0), COALESCE(r.total_rings,0),
-		       COALESCE(ev.name,''), COALESCE(ev.type::text,''),
+		       COALESCE(ev.name, (SELECT 'Spiel: ' || sp.name FROM spiel_staende st
+		                          JOIN spiele sp ON sp.id = st.spiel_id
+		                          WHERE st.session_id = se.id LIMIT 1), ''),
+		       COALESCE(ev.type::text,''),
 		       COALESCE(ps.name,''),
-		       COALESCE(se.maintenance, false), COALESCE(se.stechen_no, 0), l.ui_locked
+		       COALESCE(se.maintenance, false), COALESCE(se.stechen_no, 0), l.ui_locked, l.virtual
 		FROM lanes l
 		LEFT JOIN LATERAL (
 		    SELECT * FROM sessions
@@ -155,7 +160,7 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 		if err := rows.Scan(&l.ID, &l.LaneNo, &l.Name, &l.Active, &l.StandPCURL,
 			&l.SessionID, &l.SessionState, &l.ShooterID, &l.ShooterName, &l.Discipline,
 			&l.ShotCount, &l.TotalRings, &l.EventName, &l.EventType,
-			&l.PSSelfServiceName, &l.Maintenance, &l.StechenNo, &l.UILocked); err != nil {
+			&l.PSSelfServiceName, &l.Maintenance, &l.StechenNo, &l.UILocked, &l.Virtual); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -753,7 +758,10 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 		            ELSE COALESCE(sh.last_name || ', ' || sh.first_name, '') END,
 		       c.sensor_pos, c.plate_angle_deg, c.sound_speed_mps,
 		       c.plate_offset_x, c.plate_offset_y,
-		       COALESCE(ev.name,''), COALESCE(ev.type::text,''),
+		       COALESCE(ev.name, (SELECT 'Spiel: ' || sp.name FROM spiel_staende st
+		                          JOIN spiele sp ON sp.id = st.spiel_id
+		                          WHERE st.session_id = se.id LIMIT 1), ''),
+		       COALESCE(ev.type::text,''),
 		       COALESCE(d.max_sighting_shots,-1), d.match_shot_count,
 		       d.shots_per_series, d.decimal_scoring, tg.name, d.anzeige,
 		       tg.glueck_no, COALESCE(d.glueck_wertung,''),

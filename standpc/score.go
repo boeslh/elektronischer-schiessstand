@@ -61,8 +61,12 @@ func NewScorer(t *TargetDef) *Scorer {
 func (s *Scorer) Score(xMM, yMM float64) ScoreResult {
 	if s.glueck != nil {
 		h := s.glueck.ScoreGlueck(xMM, yMM, s.target.CaliberMM, s.glueckMethod)
-		return ScoreResult{Ring: h.Value, Decimal: float64(h.Value),
+		res := ScoreResult{Ring: h.Value, Decimal: float64(h.Value),
 			CenterDistance: h.CenterDistance, GlueckZiel: h.ZoneName}
+		if h.Sechstel > 0 { // Spielscheibe: Sechstel als Nachkommastelle (4,3)
+			res.Decimal = float64(h.Value) + float64(h.Sechstel)/10
+		}
+		return res
 	}
 	r := math.Hypot(xMM, yMM) // Abstand Lochmitte -> Scheibenmitte
 

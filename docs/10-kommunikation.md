@@ -83,6 +83,7 @@ meldet seinen Zustand. Der Server muss den Stand-PC dafür nicht kennen.
 | `GET /api/lanes/{n}/session` | alle 3 s | aktive Sitzung des Stands: Schütze, Disziplin mit Schusszahlen und Wertungsart, Kalibrierung, Zählerstände, Modus (Wertung durch die Standsteuerung), Schießzeit, Stechschuss; leer = Stand frei |
 | `GET /api/lanes/{n}/ui-lock` | alle 3 s | Bedienung gesperrt ja/nein |
 | `GET /api/lanes/{n}/preisschiessen` | alle 3 s | Preisschießen am Stand: Teilnehmer, Guthaben, Scheibenauswahl, Angebot |
+| `GET /api/lanes/{n}/spiel` | jede Sekunde während eines Spiels, sonst alle 3 s | [Spiel](12-spiele.md) am Stand: wer dran ist, Positionen, Hinweis bei nicht gewertetem Schuss; geht als SSE-Ereignis `spiel` an die Anzeige |
 | `GET /api/settings/standpc-dev-mode` | alle 3 s | Entwicklermodus (Schuss per Mausklick) |
 | `PUT /api/lanes/{n}/livestate` | alle 3 s und bei jeder Änderung | Modus, Anzahl und Summe der Wertungsschüsse, eigene Adresse (Anmeldung beim Server, siehe unten) |
 | `GET /api/sessions/{id}/shots` | bei Übernahme einer Sitzung mit vorhandenen Schüssen (z. B. Standwechsel) | Schussliste zum Wiederherstellen der Anzeige |

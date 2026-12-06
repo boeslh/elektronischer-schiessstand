@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Spiele – Schießstand</title>
+<style>
+  :root {
+    --bg:#12161b; --panel:#1b222b; --line:#2b3542; --text:#dce4ec;
+    --dim:#75879a; --acc:#4ab8a0; --warn:#ffb347; --err:#e05c5c;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+  header{border-bottom:1px solid var(--line);padding:14px 24px;display:flex;align-items:center;gap:12px}
+  header a{color:var(--dim);text-decoration:none;font-size:13px}
+  header a:hover{color:var(--text)}
+  header h1{font-size:20px;font-weight:700}
+  header .hdr-btn{margin-left:auto;background:var(--acc);color:#0d1a16;font-weight:600;border-radius:6px;padding:8px 16px;font-size:13px}
+  header .hdr-btn:hover{color:#0d1a16;opacity:.85}
+  .kacheln{display:flex;gap:22px;flex-wrap:wrap;margin-bottom:16px}
+  .kgruppe{display:flex;flex-direction:column;gap:6px}
+  .kgruppe .kg-titel{font-size:11px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)}
+  .kgruppe .kg-reihe{display:flex;gap:10px;flex-wrap:wrap;padding:8px;border-radius:10px;border:1px dashed var(--line)}
+  .kgruppe.team .kg-reihe{border-color:#5b4a8a;background:rgba(120,90,200,.06)}
+  .kachel{width:112px;height:104px;border-radius:10px;border:2px solid var(--line);background:#141a21;color:var(--text);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer;font:inherit;position:relative}
+  .kachel:hover{border-color:var(--dim)}
+  .kachel .ki{font-size:40px;line-height:1}
+  .kachel .kn{font-size:12.5px;font-weight:600;text-align:center;line-height:1.15;padding:0 4px}
+  .kachel.an{border-color:var(--acc);background:rgba(74,184,160,.14);box-shadow:0 0 0 3px rgba(74,184,160,.25)}
+  .kachel .kt{position:absolute;top:4px;right:6px;font-size:11px;letter-spacing:-2px}
+  main{flex:1;padding:24px;max-width:1100px;width:100%;margin:0 auto}
+
+  .section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin-bottom:18px}
+  .section h2{font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim);margin-bottom:14px}
+  .hint{font-size:12px;color:var(--dim);line-height:1.5}
+
+  .row{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+  .field{display:flex;flex-direction:column;gap:5px;min-width:200px;flex:1}
+  .field label,.opt-title{font-size:12px;color:var(--dim)}
+  input[type=text],select{background:#0e1218;border:1px solid var(--line);border-radius:6px;color:var(--text);font-size:14px;padding:7px 10px}
+  input:focus,select:focus{outline:none;border-color:var(--acc)}
+  .opts{display:flex;gap:22px;flex-wrap:wrap;margin-bottom:14px}
+  .opt label{display:flex;align-items:center;gap:6px;font-size:13px;margin-top:4px;cursor:pointer}
+  .opt input{accent-color:var(--acc)}
+
+  table.sp{width:100%;border-collapse:collapse;font-size:13px}
+  table.sp th{text-align:left;color:var(--dim);font-weight:500;padding:6px;font-size:12px;border-bottom:1px solid var(--line)}
+  table.sp td{padding:5px 6px;border-bottom:1px solid #1e2530;vertical-align:middle}
+  .dot{display:inline-block;width:16px;height:16px;border-radius:50%;border:2px solid #fff;vertical-align:middle}
+  .such{position:relative}
+  .such input{width:100%}
+  .such .res{position:absolute;left:0;right:0;top:100%;z-index:20;background:#0e1218;border:1px solid var(--line);border-radius:6px;max-height:240px;overflow:auto;display:none}
+  .such .res div{padding:7px 10px;cursor:pointer;font-size:13px}
+  .such .res div:hover{background:#1f2a35}
+  .such .res .neu{color:var(--acc)}
+  .such input.ok{border-color:#2e6b5c}
+  .ib{background:none;border:1px solid var(--line);border-radius:5px;color:var(--dim);cursor:pointer;padding:3px 8px;font-size:13px}
+  .ib:hover{color:var(--text);border-color:var(--text)}
+
+  .btn{border:none;border-radius:6px;font-size:13px;font-weight:600;padding:8px 16px;cursor:pointer}
+  .btn-acc{background:var(--acc);color:#0d1a16}
+  .btn-sec{background:none;border:1px solid var(--line);color:var(--text)}
+  .btn-warn{background:#3a2a12;border:1px solid #6b4a1a;color:var(--warn)}
+  .btn-del{background:#2a1a1a;border:1px solid #4a2a2a;color:var(--err)}
+  .btn:hover{opacity:.85}
+  .btn:disabled{opacity:.4;cursor:default}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+  .msg{font-size:13px;padding:8px 12px;border-radius:6px;display:none;margin-top:10px}
+  .msg.ok{background:#1a3a2a;color:#4ab8a0;display:block}
+  .msg.err{background:#3a1a1a;color:#e05c5c;display:block}
+
+  .neu-schuetze{display:none;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;padding:10px;background:#0e1218;border:1px solid var(--line);border-radius:6px}
+
+  .spiel{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px;background:#161d25}
+  .spiel.laeuft{border-color:#2e6b5c;background:#14211f}
+  .spiel .kopf{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .spiel .kopf b{font-size:16px}
+  .badge{font-size:10px;letter-spacing:1px;text-transform:uppercase;font-weight:700;padding:3px 8px;border-radius:10px}
+  .badge.vorbereitet{background:#2b3542;color:var(--text)}
+  .badge.laeuft{background:#1a3a2a;color:var(--acc)}
+  .badge.beendet{background:#2a2a3a;color:#9fa8da}
+  .badge.unterbrochen{background:#3a321a;color:var(--warn)}
+  .spiel.unterbrochen{border-color:#6b5a2e}
+  .badge.abgebrochen{background:#3a1a1a;color:var(--err)}
+  .spiel .info{font-size:12px;color:var(--dim)}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .chip{display:flex;align-items:center;gap:6px;background:#0e1218;border:1px solid var(--line);border-radius:16px;padding:4px 10px;font-size:12px}
+  .chip.dran{border-color:#ffd54f;box-shadow:0 0 0 1px #ffd54f}
+  .chip .pos{color:var(--dim)}
+  .dranzeile{margin-top:10px;font-size:14px}
+  .dranzeile b{color:#ffd54f}
+  .anz{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .anz select{padding:6px 8px;font-size:13px}
+  .leer{color:var(--dim);font-size:13px;padding:10px 0}
+  .opt input[type=number]{width:80px;background:#0e1218;border:1px solid var(--line);border-radius:6px;color:var(--text);font-size:14px;padding:6px 8px;margin-top:4px}
+  table.leit{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
+  table.leit td{padding:5px 6px;border-top:1px solid #1e2530;vertical-align:middle}
+  table.leit tr.dran td{background:rgba(255,213,79,.07)}
+  table.leit tr.pause td.nm{color:var(--dim)}
+  table.leit .stat{color:var(--dim);white-space:nowrap}
+  table.leit .stat.p{color:var(--warn)}
+  table.leit .kn{text-align:right;white-space:nowrap}
+  table.leit .kn .btn{padding:4px 10px;font-size:12px}
+  table.leit select{padding:4px 6px;font-size:12px}
+  footer{padding:12px 24px;font-size:11px;color:var(--dim);border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<header>
+  <a href="/">← Startseite</a>
+  <h1 style="margin-left:8px">🎲 Spiele</h1>
+  <a class="hdr-btn" id="hdr-btn" href="#" onclick="ansichtWechseln();return false">📂 Gespeicherte Spiele</a>
+</header>
+
+<main>
+  <div class="msg" id="l-msg" style="margin:0 0 12px"></div>
+  <div class="section" id="lauf-sec" style="display:none">
+    <h2>Laufende Spiele</h2>
+    <p class="hint" style="margin-bottom:12px">
+      Jeder Schuss vom Stand des Spielers, der dran ist, ist ein Zug – am Stand-PC steht, wer dran ist.
+      Schüsse von anderen Ständen zählen nicht. Mit „Auf Anzeige zeigen“ wird ein Bildschirm (Kachel Anzeigen)
+      direkt mit dem Spiel belegt; „Anzeige zurückgeben“ stellt die vorherige Belegung wieder her.
+    </p>
+    <div id="laufend"></div>
+  </div>
+
+  <div class="section" id="form-sec">
+    <h2 id="form-title">Neues Spiel</h2>
+    <!-- Spielauswahl als Kacheln; das (versteckte) Select hält den gewählten Typ -->
+    <select id="f-typ" onchange="typGewaehlt()" style="display:none"></select>
+    <div id="f-kacheln" class="kacheln"></div>
+    <div class="row">
+      <div class="field">
+        <label for="f-name">Name (für Anzeige und Liste)</label>
+        <input type="text" id="f-name">
+      </div>
+    </div>
+    <p class="hint" id="f-beschr" style="margin:-4px 0 14px"></p>
+    <div class="opts" id="f-opts"></div>
+
+    <div class="opt-title" style="margin-bottom:6px">Spieler in Zugreihenfolge (bis 8) – mehrere Spieler können sich einen Stand teilen</div>
+    <table class="sp">
+      <thead><tr><th style="width:34px"></th><th>Schütze</th><th id="th-team" style="width:120px;display:none">Mannschaft</th><th style="width:130px">Stand</th><th style="width:110px">Scheibe</th><th style="width:120px"></th></tr></thead>
+      <tbody id="f-spieler"></tbody>
+    </table>
+    <div class="actions" style="margin-top:10px">
+      <button class="btn btn-sec" id="btn-plus" onclick="spielerPlus()">+ Spieler</button>
+      <button class="btn btn-sec" onclick="auslosen()">🎲 Reihenfolge auslosen</button>
+      <button class="btn btn-sec" onclick="neuSchuetzeZeigen()">+ Neuen Schützen anlegen</button>
+    </div>
+    <div class="neu-schuetze" id="neu-schuetze">
+      <input type="text" id="ns-nach" placeholder="Nachname">
+      <input type="text" id="ns-vor" placeholder="Vorname">
+      <button class="btn btn-acc" onclick="neuSchuetzeAnlegen()">Anlegen und eintragen</button>
+      <button class="btn btn-sec" onclick="document.getElementById('neu-schuetze').style.display='none'">Abbrechen</button>
+    </div>
+    <div class="actions">
+      <button class="btn btn-acc" onclick="speichern(true)">Speichern und starten</button>
+      <button class="btn btn-sec" onclick="speichern(false)">Nur speichern</button>
+      <button class="btn btn-sec" onclick="formSchliessen()">Eingaben verwerfen</button>
+    </div>
+    <div class="msg" id="f-msg"></div>
+  </div>
+
+  <div class="section" id="liste-sec" style="display:none">
+    <h2>Gespeicherte Spiele</h2>
+    <p class="hint" style="margin-bottom:12px">Unterbrochene Spiele stehen oben, die übrigen nach Datum (neueste zuerst).</p>
+    <div id="liste"><div class="leer">Wird geladen…</div></div>
+  </div>
+</main>
+<footer>Spiele werden gespeichert und können jederzeit wieder abgespielt werden.</footer>
+
+<script>
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path, opt) {
+  const r = await fetch('/api' + path, opt);
+  const t = await r.text();
+  let d = null; try { d = t ? JSON.parse(t) : null; } catch (e) {}
+  if (!r.ok) throw new Error((d && d.error) || t || r.status);
+  return d;
+}
+const post = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+function msg(id, text, art) { const e = document.getElementById(id); e.textContent = text; e.className = 'msg ' + art; if (art === 'ok') setTimeout(() => { if (e.textContent === text) e.className = 'msg'; }, 5000); }
+
+const FARBEN = ['#e53935','#1e88e5','#fdd835','#43a047','#8e24aa','#fb8c00','#00acc1','#ec407a'];
+let typen = [], lanes = [], slots = [], spiele = [];
+let form = {id: '', spieler: []}; // spieler: {shooter_id, name, lane_no, scheibe}
+
+async function init() {
+  [typen, lanes, slots] = await Promise.all([api('/spiele/typen'), api('/lanes'), api('/anzeige-config').catch(() => [])]);
+  lanes = (lanes || []).filter(l => l.active && !l.virtual);
+  document.getElementById('f-typ').innerHTML = typen.map(t => `<option value="${t.key}">${esc(t.name)}</option>`).join('');
+  kachelnZeichnen();
+  neuesSpiel(null, false);
+  await laden();
+  setInterval(laden, 3000);
+}
+
+// --------------------------------------------------------------------------
+// Formular
+// --------------------------------------------------------------------------
+// Spielauswahl: Kacheln mit Icon, getrennt nach Einzel- und Mannschaftsspielen
+function kachelnZeichnen() {
+  const akt = document.getElementById('f-typ').value;
+  const kachel = t => `<button type="button" class="kachel${t.key === akt ? ' an' : ''}" onclick="typWaehlen('${t.key}')" title="${esc(t.beschreibung)}">
+      ${t.mannschaften ? '<span class="kt">🔴🔵</span>' : ''}<span class="ki">${t.icon || '🎲'}</span><span class="kn">${esc(t.name)}</span></button>`;
+  const gruppe = (titel, cls, liste) => liste.length ? `<div class="kgruppe ${cls}"><div class="kg-titel">${titel}</div>
+      <div class="kg-reihe">${liste.map(kachel).join('')}</div></div>` : '';
+  document.getElementById('f-kacheln').innerHTML =
+    gruppe('👤 Einzelspieler – jeder für sich', 'einzel', typen.filter(t => !t.mannschaften)) +
+    gruppe('👥 Mannschaft – Rot gegen Blau', 'team', typen.filter(t => t.mannschaften));
+}
+function typWaehlen(key) {
+  const sel = document.getElementById('f-typ');
+  if (sel.disabled || sel.value === key) return;
+  sel.value = key;
+  typGewaehlt();
+}
+
+function typGewaehlt(optionen) {
+  const t = typen.find(x => x.key === document.getElementById('f-typ').value) || typen[0];
+  if (!t) return;
+  document.getElementById('f-beschr').textContent = t.beschreibung;
+  kachelnZeichnen();
+  // vorgeschlagenen Namen ("Fuchsjagd 6.12.2026") beim Wechsel des Spiels mitziehen
+  const nm = document.getElementById('f-name'), heute = new Date().toLocaleDateString('de-DE');
+  if (typen.some(x => nm.value === `${x.name} ${heute}`)) nm.value = `${t.name} ${heute}`;
+  if (form && form.spieler) spielerZeichnen(); // Fuchs-Markierung je Spiel
+  document.getElementById('f-opts').innerHTML = t.optionen.map(o => o.typ === 'zahl'
+    ? `<div class="opt" title="${esc(o.hilfe || '')}"><div class="opt-title">${esc(o.label)} (${o.min}–${o.max})</div>
+        <input type="number" id="opt-${o.key}" min="${o.min}" max="${o.max}" step="1" value="${(optionen || {})[o.key] || o.standard}">
+        ${o.hilfe ? `<div class="hint" style="max-width:260px;margin-top:4px">${esc(o.hilfe)}</div>` : ''}</div>`
+    : `<div class="opt"><div class="opt-title">${esc(o.label)}</div>
+    ${o.werte.map(w => `<label><input type="radio" name="opt-${o.key}" value="${w.v}" ${((optionen || {})[o.key] || o.standard) === w.v ? 'checked' : ''}> ${esc(w.label)}</label>`).join('')}
+    ${o.hilfe ? `<div class="hint" style="max-width:260px;margin-top:4px">${esc(o.hilfe)}</div>` : ''}</div>`).join('');
+}
+
+// Ansicht: "neu" (Formular, Standard beim Öffnen) oder "liste" (gespeicherte
+// Spiele); laufende Spiele stehen immer oben.
+let ansicht = 'neu';
+function ansichtSetzen(a) {
+  ansicht = a;
+  document.getElementById('form-sec').style.display = a === 'neu' ? 'block' : 'none';
+  document.getElementById('liste-sec').style.display = a === 'liste' ? 'block' : 'none';
+  kopfKnopf();
+}
+function kopfKnopf() {
+  const n = spiele.filter(s => s.status !== 'laeuft').length;
+  document.getElementById('hdr-btn').textContent = ansicht === 'neu' ? `📂 Gespeicherte Spiele${n ? ' (' + n + ')' : ''}` : '+ Neues Spiel';
+}
+function ansichtWechseln() {
+  if (ansicht === 'neu') { ansichtSetzen('liste'); window.scrollTo(0, 0); }
+  else neuesSpiel();
+}
+
+function neuesSpiel(vorlage, scrollen = true) {
+  form = {id: '', spieler: []};
+  const typ = vorlage ? vorlage.typ : (typen[0] || {}).key;
+  document.getElementById('f-typ').value = typ;
+  document.getElementById('f-typ').disabled = false;
+  typGewaehlt(vorlage && vorlage.optionen);
+  const t = typen.find(x => x.key === typ) || {};
+  const heute = new Date().toLocaleDateString('de-DE');
+  document.getElementById('f-name').value = vorlage ? vorlage.name : `${t.name || 'Spiel'} ${heute}`;
+  if (vorlage) form.spieler = vorlage.spieler.map((p, i) => ({shooter_id: p.shooter_id, name: p.name, lane_no: p.lane_no, scheibe: p.scheibe, team: teamVon(vorlage, i)}));
+  else { form.spieler.push(leererSpieler()); form.spieler.push(leererSpieler()); }
+  document.getElementById('form-title').textContent = vorlage ? 'Neues Spiel (Revanche)' : 'Neues Spiel';
+  zeigeForm(scrollen);
+}
+
+function bearbeiten(id) {
+  const s = spiele.find(x => x.id === id);
+  if (!s) return;
+  form = {id, spieler: s.spieler.map((p, i) => ({shooter_id: p.shooter_id, name: p.name, lane_no: p.lane_no, scheibe: p.scheibe, team: teamVon(s, i)}))};
+  document.getElementById('f-typ').value = s.typ;
+  typGewaehlt(s.optionen);
+  document.getElementById('f-name').value = s.name;
+  document.getElementById('form-title').textContent = 'Spiel bearbeiten';
+  zeigeForm();
+}
+
+function zeigeForm(scrollen = true) {
+  ansichtSetzen('neu');
+  document.getElementById('f-msg').className = 'msg';
+  spielerZeichnen();
+  if (scrollen) document.getElementById('form-sec').scrollIntoView({behavior: 'smooth'});
+}
+// Abbrechen: Eingaben verwerfen, leeres Formular für ein neues Spiel
+function formSchliessen() { neuesSpiel(null, false); }
+
+function leererSpieler() {
+  // Vorschlag: nächster Stand, Scheibe wie der vorherige Spieler
+  const vor = form.spieler[form.spieler.length - 1];
+  const belegt = new Set(form.spieler.map(p => p.lane_no));
+  const frei = lanes.find(l => !belegt.has(l.lane_no) && !l.session_id && !l.ps_selfservice_name) || lanes.find(l => !belegt.has(l.lane_no)) || lanes[0];
+  // Mannschaft: die kleinere bekommt den nächsten Spieler
+  const anzRot = form.spieler.filter(p => !p.team).length;
+  const team = anzRot <= form.spieler.length - anzRot ? 0 : 1;
+  return {shooter_id: '', name: '', lane_no: frei ? frei.lane_no : 0, scheibe: vor ? vor.scheibe : 'LG', team};
+}
+// Mannschaftsspiele (Tauziehen): Mannschaft je Spieler, Farben wie auf der Anzeige
+const TEAM_FARBE = ['#e53935', '#1e88e5'];
+const teamVon = (s, i) => { const t = ((s.optionen || {}).teams || [])[i]; return t != null ? t : i % 2; };
+function mannschaften() {
+  const t = typen.find(x => x.key === document.getElementById('f-typ').value);
+  return (t && t.mannschaften) || null;
+}
+function spielerPlus() { if (form.spieler.length < 8) { form.spieler.push(leererSpieler()); spielerZeichnen(); } }
+
+function spielerZeichnen() {
+  const tb = document.getElementById('f-spieler');
+  const ms = mannschaften();
+  document.getElementById('th-team').style.display = ms ? '' : 'none';
+  tb.innerHTML = form.spieler.map((p, i) => `<tr>
+    <td><span class="dot" style="background:${ms ? TEAM_FARBE[p.team || 0] : FARBEN[i]}"></span>${i === 0 && document.getElementById('f-typ').value === 'fuchsjagd' ? ' <span title="Fuchs">🦊</span>' : ''}</td>
+    <td><div class="such"><input type="text" data-i="${i}" class="${p.shooter_id ? 'ok' : ''}" value="${esc(p.name)}" placeholder="Name suchen…" autocomplete="off"
+         oninput="suchen(this)" onfocus="suchen(this)" onblur="setTimeout(()=>this.nextElementSibling.style.display='none',200)"><div class="res"></div></div></td>
+    ${ms ? `<td><select onchange="spielerFeld(${i},'team',+this.value,true)">${ms.map((m, k) => `<option value="${k}" ${(p.team || 0) === k ? 'selected' : ''}>${['🔴', '🔵'][k] || ''} ${esc(m)}</option>`).join('')}</select></td>` : ''}
+    <td><select onchange="spielerFeld(${i},'lane_no',+this.value)">${lanes.map(l => `<option value="${l.lane_no}" ${l.lane_no === p.lane_no ? 'selected' : ''}>Stand ${l.lane_no}${l.session_id ? ' (belegt)' : l.ps_selfservice_name ? ' (Preisschießen)' : ''}</option>`).join('')}</select></td>
+    <td><select onchange="scheibeSetzen(${i}, this.value)"><option ${p.scheibe === 'LG' ? 'selected' : ''}>LG</option><option ${p.scheibe === 'LP' ? 'selected' : ''}>LP</option></select></td>
+    <td style="white-space:nowrap"><button class="ib" title="nach oben" onclick="schieben(${i},-1)" ${i === 0 ? 'disabled' : ''}>↑</button>
+      <button class="ib" title="nach unten" onclick="schieben(${i},1)" ${i === form.spieler.length - 1 ? 'disabled' : ''}>↓</button>
+      <button class="ib" title="entfernen" onclick="spielerEntfernen(${i})">✕</button></td></tr>`).join('');
+  document.getElementById('btn-plus').disabled = form.spieler.length >= 8;
+}
+// Achtung: in Inline-Handlern (onchange="…") von select/button/input ist
+// "form" das umgebende <form>-Element (hier null), nicht die Variable form –
+// deshalb über diese Funktionen gehen.
+function spielerFeld(i, feld, v, neuZeichnen) {
+  form.spieler[i][feld] = v;
+  if (neuZeichnen) spielerZeichnen();
+}
+function spielerEntfernen(i) { form.spieler.splice(i, 1); spielerZeichnen(); }
+function scheibeSetzen(i, v) {
+  // alle Spieler am selben Stand schießen auf dieselbe Scheibe
+  const lane = form.spieler[i].lane_no;
+  form.spieler.forEach(p => { if (p.lane_no === lane) p.scheibe = v; });
+  spielerZeichnen();
+}
+function schieben(i, d) {
+  const j = i + d;
+  if (j < 0 || j >= form.spieler.length) return;
+  [form.spieler[i], form.spieler[j]] = [form.spieler[j], form.spieler[i]];
+  spielerZeichnen();
+}
+function auslosen() {
+  for (let i = form.spieler.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [form.spieler[i], form.spieler[j]] = [form.spieler[j], form.spieler[i]];
+  }
+  spielerZeichnen();
+}
+
+let suchTimer = null;
+function suchen(inp) {
+  const i = +inp.dataset.i, q = inp.value.trim();
+  form.spieler[i].name = inp.value;
+  form.spieler[i].shooter_id = '';
+  inp.classList.remove('ok');
+  clearTimeout(suchTimer);
+  suchTimer = setTimeout(async () => {
+    const res = inp.nextElementSibling;
+    let list = [];
+    try { list = (await api('/shooters?q=' + encodeURIComponent(q))) || []; } catch (e) {}
+    const vergeben = new Set(form.spieler.map(p => p.shooter_id).filter(Boolean));
+    list = list.filter(s => !vergeben.has(s.id)).slice(0, 30);
+    res.innerHTML = list.map(s => `<div data-id="${s.id}" data-n="${esc((s.first_name + ' ' + s.last_name).trim())}">${esc(s.last_name)}, ${esc(s.first_name)}${s.club ? ` <span style="color:var(--dim)">· ${esc(s.club)}</span>` : ''}</div>`).join('')
+      + (q ? `<div class="neu" data-neu="1">+ „${esc(q)}“ als neuen Schützen anlegen</div>` : '');
+    res.style.display = res.innerHTML ? 'block' : 'none';
+    res.querySelectorAll('div').forEach(d => d.onmousedown = ev => {
+      ev.preventDefault();
+      if (d.dataset.neu) { neuSchuetzeZeigen(q, i); return; }
+      form.spieler[i].shooter_id = d.dataset.id;
+      form.spieler[i].name = d.dataset.n;
+      spielerZeichnen();
+    });
+  }, 150);
+}
+
+let neuFuer = -1;
+function neuSchuetzeZeigen(q, i) {
+  neuFuer = i == null ? -1 : i;
+  const teile = (q || '').trim().split(/\s+/).filter(Boolean);
+  // "Vorname Nachname" oder "Nachname, Vorname"
+  let vor = '', nach = '';
+  if ((q || '').includes(',')) { [nach, vor] = q.split(',').map(x => x.trim()); }
+  else if (teile.length > 1) { nach = teile.pop(); vor = teile.join(' '); }
+  else nach = teile[0] || '';
+  document.getElementById('ns-nach').value = nach;
+  document.getElementById('ns-vor').value = vor;
+  document.getElementById('neu-schuetze').style.display = 'flex';
+  document.getElementById('ns-nach').focus();
+}
+async function neuSchuetzeAnlegen() {
+  const nach = document.getElementById('ns-nach').value.trim(), vor = document.getElementById('ns-vor').value.trim();
+  if (!nach) { msg('f-msg', 'Nachname erforderlich.', 'err'); return; }
+  try {
+    const r = await post('/shooters', {last_name: nach, first_name: vor});
+    let i = neuFuer;
+    if (i < 0 || i >= form.spieler.length) {
+      i = form.spieler.findIndex(p => !p.shooter_id);
+      if (i < 0) { if (form.spieler.length >= 8) { msg('f-msg', 'Schütze angelegt – aber schon 8 Spieler.', 'err'); return; } form.spieler.push(leererSpieler()); i = form.spieler.length - 1; }
+    }
+    form.spieler[i].shooter_id = r.id;
+    form.spieler[i].name = (vor + ' ' + nach).trim();
+    document.getElementById('neu-schuetze').style.display = 'none';
+    spielerZeichnen();
+    msg('f-msg', `„${vor} ${nach}“ angelegt und eingetragen.`, 'ok');
+  } catch (e) { msg('f-msg', 'Fehler: ' + e.message, 'err'); }
+}
+
+async function speichern(starten) {
+  const t = typen.find(x => x.key === document.getElementById('f-typ').value);
+  const optionen = {};
+  for (const o of t.optionen) {
+    if (o.typ === 'zahl') {
+      const v = parseInt(document.getElementById('opt-' + o.key).value, 10);
+      if (!(v >= o.min && v <= o.max)) { msg('f-msg', `${o.label}: bitte ${o.min} bis ${o.max}.`, 'err'); return; }
+      optionen[o.key] = v;
+      continue;
+    }
+    const c = document.querySelector(`input[name="opt-${o.key}"]:checked`);
+    optionen[o.key] = c ? c.value : o.standard;
+  }
+  const body = {typ: t.key, name: document.getElementById('f-name').value, optionen,
+    spieler: form.spieler.map(p => ({shooter_id: p.shooter_id, lane_no: p.lane_no, scheibe: p.scheibe, team: p.team || 0}))};
+  try {
+    let id = form.id;
+    if (id) await api('/spiele/' + id, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    else id = (await post('/spiele', body)).id;
+    form.id = id;
+    if (starten) await post(`/spiele/${id}/start`);
+    neuesSpiel(null, false);
+    if (!starten) ansichtSetzen('liste');
+    msg('l-msg', starten ? 'Spiel gestartet – viel Spaß!' : 'Gespeichert.', 'ok');
+    window.scrollTo(0, 0);
+    await laden();
+  } catch (e) { msg('f-msg', 'Fehler: ' + e.message, 'err'); }
+}
+
+// --------------------------------------------------------------------------
+// Liste
+// --------------------------------------------------------------------------
+async function laden() {
+  // nicht neu zeichnen, während in der Liste eine Auswahl offen ist
+  const fokus = document.activeElement;
+  if (fokus && fokus.tagName === 'SELECT' && (document.getElementById('liste').contains(fokus) || document.getElementById('laufend').contains(fokus))) return;
+  try { spiele = (await api('/spiele')) || []; } catch (e) { return; }
+  try { slots = (await api('/anzeige-config')) || []; } catch (e) {}
+  // Standbelegung immer neu laden – auch nach Abbruch/Ende des letzten
+  // laufenden Spiels, sonst bleiben freigegebene Stände im Formular "belegt"
+  try {
+    const neu = ((await api('/lanes')) || []).filter(l => l.active && !l.virtual);
+    const sig = ls => ls.map(l => `${l.lane_no}:${l.session_id || ''}:${l.ps_selfservice_name || ''}`).join('|');
+    const geaendert = sig(neu) !== sig(lanes);
+    lanes = neu;
+    // Standauswahl im Formular nachziehen (nicht während dort eingegeben wird)
+    const fs = document.getElementById('f-spieler');
+    if (geaendert && form && form.spieler && fs && !fs.contains(document.activeElement)) spielerZeichnen();
+  } catch (e) {}
+  // Auswahl einer Anzeige während der Aktualisierung nicht verlieren
+  const auswahl = {};
+  document.querySelectorAll('select[data-anz]').forEach(s => auswahl[s.dataset.anz] = s.value);
+  const laufend = spiele.filter(s => s.status === 'laeuft');
+  // gespeicherte: unterbrochene oben, sonst nach Datum (neueste zuerst)
+  const zeit = s => new Date(s.finished_at || s.started_at || s.created_at).getTime();
+  const gespeichert = spiele.filter(s => s.status !== 'laeuft')
+    .sort((a, b) => (b.status === 'unterbrochen') - (a.status === 'unterbrochen') || zeit(b) - zeit(a));
+  document.getElementById('lauf-sec').style.display = laufend.length ? 'block' : 'none';
+  document.getElementById('laufend').innerHTML = laufend.map(s => karte(s)).join('');
+  document.getElementById('liste').innerHTML = gespeichert.length ? gespeichert.map(s => karte(s)).join('')
+    : '<div class="leer">Noch keine gespeicherten Spiele.</div>';
+  kopfKnopf();
+  document.querySelectorAll('select[data-anz]').forEach(s => { if (auswahl[s.dataset.anz]) s.value = auswahl[s.dataset.anz]; });
+}
+
+const STATUS = {vorbereitet: 'vorbereitet', laeuft: 'läuft', unterbrochen: 'unterbrochen', beendet: 'beendet', abgebrochen: 'abgebrochen'};
+const datum = t => t ? new Date(t).toLocaleString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+
+// Stand eines Spielers: Feld (Brettspiele) bzw. Punkte (Ringkampf)
+// Spiele, deren Runden alle Schüsse zählen (nicht erst nach dem Zieleinlauf)
+const RUNDEN_GESAMT = ['ringkampf', 'tauziehen', 'turmbau'];
+// Turmbau: Steine je Mannschaft und aktuelle Reihe
+function turmText(s) {
+  const z = s.zustand || {}, b = s.brett || {}, h = b.hoehe || 10;
+  return ['Rot', 'Blau'].map((n, t) => {
+    const r = (z.reihe || [])[t] || 0, bel = ((z.belegt || [])[t] || []).filter(Boolean).length;
+    return r >= h ? `${n} fertig` : `${n} ${r * 5 + bel} Steine (Reihe ${r + 1}/${h})`;
+  }).join(' · ');
+}
+
+// Tauziehen: Seillage
+function seilText(s) { return s < 0 ? `Seil ${-s} zu Rot` : s > 0 ? `Seil ${s} zu Blau` : 'Seil in der Mitte'; }
+
+// Ringkampf: übrige Werte, z.B. "10×3 · 9×– · 8×4"
+function vorratText(v, min) {
+  const t = [];
+  for (let w = v.length - 1; w >= min; w--) t.push(`${w}×${v[w] || '–'}`);
+  return t.join(' · ');
+}
+
+function posText(s, f, ziel) {
+  if (s.typ === 'ringkampf') return `${f || 0} Punkte`;
+  if (s.typ === 'tauziehen') return `${f || 0} gezogen`;
+  if (s.typ === 'turmbau') return `${f || 0} ${f === 1 ? 'Stein' : 'Steine'}`;
+  return f ? (f >= ziel ? 'Ziel' : 'Feld ' + f) : 'Start';
+}
+
+function karte(s) {
+  const z = s.zustand || {};
+  const pos = z.pos || [], platz = z.platz || [];
+  const ziel = (s.brett && s.brett.felder) || 100;
+  const o = s.optionen || {};
+  const zt = o.scheibe === 'spiel' ? 'Sechstel' : 'Zehntelstelle';
+  const opt = [(o.wert === 'zehntel' ? zt : 'Ganzring') +
+    (o.rueck === 'ring' ? ' vor, Ganzring zurück' : o.rueck === 'zehntel' ? ` vor, ${zt} zurück` : '')];
+  if (o.scheibe === 'spiel') opt.unshift('Spielscheibe 1–6');
+  if (o.vorsprung) opt.push(`Fuchs ${o.vorsprung} Felder Vorsprung`);
+  if (o.laenge) opt.push(`${o.laenge} Felder`);
+  if (o.hindernisse) opt.push(o.hindernisse === 'flach' ? 'Flachrennen' : `Hindernisrennen (Hürde ab ${o.huerde || 3})`);
+  if (o.ziel) opt.push(o.ziel === 'genau' ? 'Ziel genau (Rückprall)' : 'Ziel erreichen genügt');
+  if (o.vorrat) opt.push(`Vorrat ${o.vorrat} je Wert`);
+  else if (o.faktor) opt.push(`Vorrat ${o.faktor}× Spielerzahl`);
+  if (o.minwert > 1 && !o.hoehe) opt.push(`zählt ab ${o.minwert}`);
+  if (o.markierung) opt.push(`Markierung bei ${o.markierung}`);
+  if (o.hoehe) opt.push(`Turm ${o.hoehe} Reihen, Steine ab ${o.minwert || 1}`);
+  if (o.runden) opt.push(RUNDEN_GESAMT.includes(s.typ) ? `${o.runden} ${o.runden === 1 ? 'Runde' : 'Runden'}`
+    : `nach Zieleinlauf noch ${o.runden} ${o.runden === 1 ? 'Runde' : 'Runden'}`);
+  if (s.status === 'laeuft') return karteLaufend(s, opt);
+  if (s.status === 'unterbrochen') return karteUnterbrochen(s, opt);
+  const chips = s.spieler.map((p, i) => {
+    let st = '';
+    if (s.status !== 'vorbereitet') st = platz[i] ? `${platz[i]}. Platz` : posText(s, pos[i], ziel);
+    return `<span class="chip${s.status === 'laeuft' && z.dran === i ? ' dran' : ''}"><span class="dot" style="background:${p.farbe}"></span>
+      ${esc(p.name)} <span class="pos">· Stand ${p.lane_no} ${p.scheibe}${st ? ' · ' + st : ''}</span></span>`;
+  }).join('');
+  let dran = '';
+  return `<div class="spiel ${s.status}">${kopfZeile(s, opt)}
+    <div class="chips">${chips}</div>${dran}
+    <div class="actions">${knoepfeFuer(s)}<span style="flex:1"></span><span class="anz">${anzeigeTeil(s)}</span></div></div>`;
+}
+
+function kopfZeile(s, opt) {
+  const zeit = s.status === 'vorbereitet' ? 'angelegt ' + datum(s.created_at) : (s.finished_at ? datum(s.started_at) + ' – ' + datum(s.finished_at).slice(-5) : 'seit ' + datum(s.started_at));
+  return `<div class="kopf"><b>${esc(s.name)}</b><span class="badge ${s.status}">${STATUS[s.status] || s.status}</span>
+      <span class="info">${esc(s.typ_name)} · ${opt.join(' · ')} · ${zeit}</span></div>`;
+}
+
+// Laufendes Spiel: Spielleitung je Spieler (pausieren, fortsetzen, Stand
+// freigeben, auf anderen Stand legen)
+let wechsel = null; // {id, nr} – offene Standwechsel-Zeile
+function karteLaufend(s, opt) {
+  const z = s.zustand || {};
+  const pos = z.pos || [], platz = z.platz || [], pause = z.pausiert || [];
+  const ziel = (s.brett && s.brett.felder) || 100;
+  const aktiv = new Set(s.aktive_staende || []);
+  const zeilen = s.spieler.map((p, i) => {
+    const fertig = platz[i] > 0, pausiert = !!pause[i];
+    let stat = fertig ? `🏁 ${platz[i]}. Platz` : posText(s, pos[i], ziel);
+    let standTxt = `Stand ${p.lane_no} · ${p.scheibe}`;
+    if (!fertig && !aktiv.has(p.lane_no)) standTxt += ' <span style="color:var(--warn)">(frei)</span>';
+    let kn = '';
+    if (!fertig) {
+      if (wechsel && wechsel.id === s.id && wechsel.nr === i) {
+        kn = `<select id="w-lane">${lanes.map(l => `<option value="${l.lane_no}" ${l.lane_no === p.lane_no ? 'selected' : ''}>Stand ${l.lane_no}${aktiv.has(l.lane_no) ? ' (dieses Spiel)' : l.session_id ? ' (belegt)' : l.ps_selfservice_name ? ' (Preisschießen)' : ''}</option>`).join('')}</select>
+          <select id="w-scheibe"><option ${p.scheibe === 'LG' ? 'selected' : ''}>LG</option><option ${p.scheibe === 'LP' ? 'selected' : ''}>LP</option></select>
+          <button class="btn btn-acc" onclick="standWechseln('${s.id}',${i})">Umsetzen</button>
+          <button class="btn btn-sec" onclick="wechsel=null;laden()">✕</button>`;
+      } else {
+        kn = pausiert
+          ? `<button class="btn btn-acc" onclick="fortsetzen('${s.id}',${i})">▶ Fortsetzen</button>`
+            + (aktiv.has(p.lane_no) && standNurPausiert(s, p.lane_no) ? ` <button class="btn btn-sec" onclick="spielerAktion('${s.id}',${i},'freigabe',{},'Stand ${p.lane_no} freigegeben.')">Stand freigeben</button>` : '')
+          : `<button class="btn btn-warn" onclick="pausieren('${s.id}',${i})">⏸ Pausieren</button>`;
+        kn += ` <button class="btn btn-sec" onclick="wechsel={id:'${s.id}',nr:${i}};laden()">⇄ Stand wechseln</button>`;
+      }
+    }
+    if (pausiert && !fertig) stat = '⏸ pausiert · ' + stat;
+    return `<tr class="${z.dran === i ? 'dran' : ''}${pausiert ? ' pause' : ''}"><td style="width:24px"><span class="dot" style="background:${p.farbe}"></span></td>
+      <td class="nm">${z.dran === i ? '🎯 ' : ''}${esc(p.name)}</td><td class="stat">${standTxt}</td>
+      <td class="stat${pausiert ? ' p' : ''}">${stat}</td><td class="kn">${kn}</td></tr>`;
+  }).join('');
+  let dran;
+  if (z.dran >= 0 && s.spieler[z.dran]) dran = `Am Zug: <b>${esc(s.spieler[z.dran].name)}</b> (Stand ${s.spieler[z.dran].lane_no})`;
+  else dran = '<b style="color:var(--warn)">Niemand am Zug – alle übrigen Spieler sind pausiert</b>';
+  dran += ` · ${z.zuege || 0} Züge`;
+  if (z.runde && (s.optionen || {}).runden) dran += ` · Runde ${z.runde} von ${s.optionen.runden}${RUNDEN_GESAMT.includes(s.typ) ? '' : ' nach dem Zieleinlauf'}`;
+  if (s.typ === 'turmbau') dran += ` · ${turmText(s)}`;
+  if (s.typ === 'tauziehen') dran += ` · ${seilText(z.seil || 0)}`;
+  if (z.vorrat && s.brett) dran += ` · Vorrat ${vorratText(z.vorrat, s.brett.min || 1)}`;
+  return `<div class="spiel laeuft">${kopfZeile(s, opt)}
+    <div class="dranzeile">${dran}</div>
+    <table class="leit">${zeilen}</table>
+    <div class="actions">${knoepfeFuer(s)}<span style="flex:1"></span><span class="anz">${anzeigeTeil(s)}</span></div></div>`;
+}
+
+// Unterbrochenes Spiel: vor dem Fortsetzen Stand/Scheibe je Spieler prüfen
+// und bei Bedarf ändern (Stand belegt oder nicht nutzbar).
+const fortWahl = {}; // Spiel-ID -> {nr: {lane_no, scheibe}}
+function karteUnterbrochen(s, opt) {
+  const z = s.zustand || {};
+  const pos = z.pos || [], platz = z.platz || [], pause = z.pausiert || [];
+  const ziel = (s.brett && s.brett.felder) || 100;
+  const wahl = fortWahl[s.id] = fortWahl[s.id] || {};
+  const nutzung = {}; // Stand -> Scheibe der gewählten Spieler (für Hinweis)
+  s.spieler.forEach((p, i) => { if (!(platz[i] > 0)) { const w = wahl[i] || p; (nutzung[w.lane_no] = nutzung[w.lane_no] || new Set()).add(w.scheibe); } });
+  const zeilen = s.spieler.map((p, i) => {
+    const fertig = platz[i] > 0, pausiert = !!pause[i];
+    let stat = fertig ? `🏁 ${platz[i]}. Platz` : posText(s, pos[i], ziel);
+    if (pausiert && !fertig) stat = '⏸ pausiert · ' + stat;
+    let stand = '';
+    if (fertig) stand = `Stand ${p.lane_no}`;
+    else {
+      const w = wahl[i] || {lane_no: p.lane_no, scheibe: p.scheibe};
+      const l = lanes.find(x => x.lane_no === w.lane_no);
+      let warn = !l ? 'Stand nicht verfügbar' : l.session_id ? 'Stand belegt' : l.ps_selfservice_name ? 'Preisschießen' : '';
+      if ((nutzung[w.lane_no] || new Set()).size > 1) warn = 'gleiche Scheibe nötig';
+      if (pausiert && warn && warn !== 'gleiche Scheibe nötig') warn = '';
+      stand = `<select onchange="fortWahlSetzen('${s.id}',${i},'lane_no',+this.value)">${(l ? [] : [{lane_no: w.lane_no, fehlt: true}]).concat(lanes).map(x => `<option value="${x.lane_no}" ${x.lane_no === w.lane_no ? 'selected' : ''}>Stand ${x.lane_no}${x.fehlt ? ' (nicht verfügbar)' : x.session_id ? ' (belegt)' : x.ps_selfservice_name ? ' (Preisschießen)' : ''}</option>`).join('')}</select>
+        <select onchange="fortWahlSetzen('${s.id}',${i},'scheibe',this.value)"><option ${w.scheibe === 'LG' ? 'selected' : ''}>LG</option><option ${w.scheibe === 'LP' ? 'selected' : ''}>LP</option></select>
+        ${warn ? `<span style="color:var(--warn);font-size:12px">⚠ ${warn}</span>` : ''}
+        ${pausiert ? '<span class="info" style="font-size:12px">wird beim Fortsetzen des Spielers belegt</span>' : ''}`;
+    }
+    return `<tr class="${pausiert ? 'pause' : ''}"><td style="width:24px"><span class="dot" style="background:${p.farbe}"></span></td>
+      <td class="nm">${esc(p.name)}</td><td class="stat${pausiert ? ' p' : ''}">${stat}</td><td class="kn" style="text-align:left">${stand}</td></tr>`;
+  }).join('');
+  return `<div class="spiel unterbrochen">${kopfZeile(s, opt)}
+    <div class="dranzeile"><b style="color:var(--warn)">⏸ Unterbrochen</b> · ${z.zuege || 0} Züge · alle Stände sind frei. Vor dem Fortsetzen Stände prüfen – ist einer belegt oder nicht nutzbar, den Spieler auf einen anderen Stand legen.</div>
+    <table class="leit">${zeilen}</table>
+    <div class="actions">${knoepfeFuer(s)}<span style="flex:1"></span><span class="anz">${anzeigeTeil(s)}</span></div></div>`;
+}
+function fortWahlSetzen(id, nr, feld, wert) {
+  const s = spiele.find(x => x.id === id), p = s.spieler[nr];
+  const w = fortWahl[id][nr] = fortWahl[id][nr] || {lane_no: p.lane_no, scheibe: p.scheibe};
+  w[feld] = wert;
+  document.activeElement && document.activeElement.blur();
+  laden();
+}
+async function spielFortsetzen(id) {
+  const s = spiele.find(x => x.id === id);
+  const wahl = fortWahl[id] || {};
+  const zuordnung = s.spieler.map((p, i) => ({nr: i, lane_no: (wahl[i] || p).lane_no, scheibe: (wahl[i] || p).scheibe}));
+  try {
+    await post(`/spiele/${id}/fortsetzen`, {zuordnung});
+    delete fortWahl[id];
+    msg('l-msg', 'Spiel fortgesetzt – die Stände sind belegt.', 'ok');
+  } catch (e) { msg('l-msg', 'Fehler: ' + e.message, 'err'); }
+  laden();
+}
+
+// Stand frei machbar: alle noch spielenden Spieler dort sind pausiert
+function standNurPausiert(s, lane) {
+  const z = s.zustand || {};
+  return s.spieler.every((p, i) => p.lane_no !== lane || (z.platz || [])[i] > 0 || (z.pausiert || [])[i]);
+}
+
+async function spielerAktion(id, nr, was, body, ok) {
+  try { await post(`/spiele/${id}/spieler/${nr}/${was}`, body); msg('l-msg', ok, 'ok'); }
+  catch (e) { msg('l-msg', 'Fehler: ' + e.message, 'err'); }
+  laden();
+}
+function pausieren(id, nr) {
+  const s = spiele.find(x => x.id === id), p = s.spieler[nr];
+  if (!confirm(`${p.name} pausieren?\nBis „Fortsetzen“ gewählt wird, wird ${p.name} beim Schießen übersprungen.`)) return;
+  // Stand gleich mit freigeben, wenn dort sonst niemand mehr aktiv spielt
+  const z = s.zustand || {};
+  const andere = s.spieler.some((q, i) => i !== nr && q.lane_no === p.lane_no && !((z.platz || [])[i] > 0) && !(z.pausiert || [])[i]);
+  const frei = !andere && confirm(`Stand ${p.lane_no} auch freigeben (z.B. für andere Schützen)?\nBeim Fortsetzen wird er wieder belegt.`);
+  spielerAktion(id, nr, 'pause', {freigeben: frei}, `${p.name} pausiert${frei ? `, Stand ${p.lane_no} freigegeben` : ''}.`);
+}
+function fortsetzen(id, nr) {
+  const s = spiele.find(x => x.id === id), p = s.spieler[nr];
+  spielerAktion(id, nr, 'weiter', {}, `${p.name} spielt wieder mit (Stand ${p.lane_no}).`);
+}
+function standWechseln(id, nr) {
+  const lane = +document.getElementById('w-lane').value, scheibe = document.getElementById('w-scheibe').value;
+  wechsel = null;
+  spielerAktion(id, nr, 'stand', {lane_no: lane, scheibe}, `Auf Stand ${lane} umgesetzt.`);
+}
+
+function anzeigeTeil(s) {
+  const anzeige = s.anzeige_id ? slots.find(a => a.id === s.anzeige_id) : null;
+  let anz = '';
+  if (s.anzeige_id) {
+    anz = `<span class="info">Auf Anzeige ${s.anzeige_id}${anzeige && anzeige.name ? ' (' + esc(anzeige.name) + ')' : ''} · /anzeige/${s.anzeige_id}</span>
+      <button class="btn btn-sec" onclick="aktion('${s.id}','anzeige-freigeben','Anzeige zurückgegeben.')">Anzeige zurückgeben</button>`;
+  } else {
+    anz = `<select data-anz="${s.id}">${slots.map(a => `<option value="${a.id}">Anzeige ${a.id}${a.name ? ' – ' + esc(a.name) : ''}${a.type === 'spiel' ? ' (anderes Spiel)' : ''}</option>`).join('')}</select>
+      <button class="btn btn-sec" onclick="aufAnzeige('${s.id}')" ${slots.length ? '' : 'disabled'}>Auf Anzeige zeigen</button>`;
+  }
+  return anz;
+}
+
+function knoepfeFuer(s) {
+  let knoepfe = '';
+  if (s.status === 'vorbereitet') {
+    knoepfe = `<button class="btn btn-acc" onclick="aktion('${s.id}','start','Spiel gestartet.')">▶ Starten</button>
+      <button class="btn btn-sec" onclick="bearbeiten('${s.id}')">Bearbeiten</button>
+      <button class="btn btn-del" onclick="loeschen('${s.id}')">Löschen</button>`;
+  } else if (s.status === 'laeuft') {
+    knoepfe = `<a class="btn btn-sec" href="/spiele/anzeige/${s.id}" target="_blank" style="text-decoration:none">📺 Anzeige öffnen</a>
+      <button class="btn btn-warn" onclick="if(confirm('Den letzten gewerteten Zug zurücknehmen?'))aktion('${s.id}','zuruecknehmen','Zug zurückgenommen.')">↶ Letzten Zug zurücknehmen</button>
+      <button class="btn btn-sec" onclick="if(confirm('Spiel unterbrechen?\nAlle Stände werden freigegeben, der Spielstand bleibt erhalten. Fortgesetzt werden kann jederzeit, auch an einem anderen Tag.'))aktion('${s.id}','unterbrechen','Spiel unterbrochen, alle Stände sind frei.')">⏸ Unterbrechen</button>
+      <button class="btn btn-sec" onclick="if(confirm('Spiel jetzt beenden und nach erreichter Position werten?'))aktion('${s.id}','werten','Spiel gewertet.')">🏁 Jetzt werten</button>
+      <button class="btn btn-del" onclick="if(confirm('Spiel abbrechen? Die Stände werden freigegeben.'))aktion('${s.id}','abbrechen','Spiel abgebrochen.')">Abbrechen</button>`;
+  } else if (s.status === 'unterbrochen') {
+    knoepfe = `<button class="btn btn-acc" onclick="spielFortsetzen('${s.id}')">▶ Fortsetzen</button>
+      <a class="btn btn-sec" href="/spiele/anzeige/${s.id}" target="_blank" style="text-decoration:none">📺 Anzeige öffnen</a>
+      <button class="btn btn-sec" onclick="if(confirm('Spiel jetzt beenden und nach erreichter Position werten?'))aktion('${s.id}','werten','Spiel gewertet.')">🏁 Jetzt werten</button>
+      <button class="btn btn-del" onclick="if(confirm('Spiel abbrechen?'))aktion('${s.id}','abbrechen','Spiel abgebrochen.')">Abbrechen</button>`;
+  } else {
+    knoepfe = `<a class="btn btn-acc" href="/spiele/anzeige/${s.id}?wiedergabe=1" target="_blank" style="text-decoration:none">▶ Wiedergabe</a>
+      <a class="btn btn-sec" href="/spiele/anzeige/${s.id}" target="_blank" style="text-decoration:none">📺 Endstand</a>
+      <button class="btn btn-sec" onclick="revanche('${s.id}')">↻ Revanche</button>
+      <button class="btn btn-del" onclick="loeschen('${s.id}')">Löschen</button>`;
+  }
+  return knoepfe;
+}
+
+async function aktion(id, was, ok) {
+  try { await post(`/spiele/${id}/${was}`); msg('l-msg', ok, 'ok'); }
+  catch (e) { msg('l-msg', 'Fehler: ' + e.message, 'err'); }
+  laden();
+}
+async function aufAnzeige(id) {
+  const sel = document.querySelector(`select[data-anz="${id}"]`);
+  try { await post(`/spiele/${id}/anzeige`, {anzeige_id: +sel.value}); msg('l-msg', `Anzeige ${sel.value} zeigt jetzt das Spiel.`, 'ok'); }
+  catch (e) { msg('l-msg', 'Fehler: ' + e.message, 'err'); }
+  laden();
+}
+async function loeschen(id) {
+  if (!confirm('Spiel endgültig löschen?')) return;
+  try { await api('/spiele/' + id, {method: 'DELETE'}); msg('l-msg', 'Gelöscht.', 'ok'); }
+  catch (e) { msg('l-msg', 'Fehler: ' + e.message, 'err'); }
+  laden();
+}
+function revanche(id) {
+  const s = spiele.find(x => x.id === id);
+  if (s) neuesSpiel(s);
+}
+
+init();
+</script>
+<script src="/role.js"></script>
+</body>
+</html>
