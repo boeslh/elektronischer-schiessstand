@@ -252,6 +252,25 @@ def vereinsabend_pages(ctx, ids):
     p.close()
 
 
+def meyton_import(ctx, ids):
+    """Reiter Meyton-Import (Testsaison mit Meyton-Starterliste, Daten pseudonymisiert)."""
+    if not ids.get("saison_meyton"):
+        print("  (keine Saison mit Meyton-Starterliste - übersprungen)")
+        return
+    p = ctx.new_page()
+    goto(p, SERVER + f"/vereinsabende?id={ids['saison_meyton']}", 1500)
+    p.locator(".tab-btn", has_text=re.compile("^Meyton-Import$")).first.click()
+    p.wait_for_timeout(2500)
+    p.fill("#my-von", "2025-01-10")
+    p.fill("#my-bis", "2025-01-10")
+    p.check("input[name=my-modus][value=liste]")
+    p.evaluate("document.getElementById('my-nur-neu').checked = false")
+    p.click("text=Vorschau laden")
+    p.wait_for_timeout(3000)
+    shot(p, "vereinsabend-meyton", clip_h=1250)
+    p.close()
+
+
 def ergebnis_ansicht(ctx, ids):
     p = ctx.new_page()
     sid = ids["session"]
@@ -531,6 +550,7 @@ SCENES = {
     "server": server_pages,
     "preisschiessen": preisschiessen_pages,
     "vereinsabend": vereinsabend_pages,
+    "meyton": meyton_import,
     "ergebnisansicht": ergebnis_ansicht,
     "bandkontrolle": bandkontrolle,
     "anzeigen": anzeigen_live,
@@ -550,7 +570,10 @@ def main():
     ANON = Anonymizer(sql("SELECT string_agg(first_name, chr(10)) FROM shooters").splitlines(),
                       sql("SELECT string_agg(last_name, chr(10)) FROM shooters").splitlines())
     ids = {
-        "saison": sql("SELECT id FROM preisschiessen WHERE kind='vereinsabend_saison' ORDER BY created_at DESC LIMIT 1"),
+        "saison": sql("SELECT id FROM preisschiessen WHERE kind='vereinsabend_saison' AND meyton_starterliste = '' "
+                      "ORDER BY created_at DESC LIMIT 1"),
+        "saison_meyton": sql("SELECT id FROM preisschiessen WHERE kind='vereinsabend_saison' AND meyton_starterliste <> '' "
+                             "ORDER BY created_at DESC LIMIT 1"),
         # Preisschiessen mit den meisten Teilnehmern (fuer gefuellte Tabellen)
         "ps": sql("SELECT p.id FROM preisschiessen p ORDER BY (SELECT count(*) FROM ps_teilnehmer t "
                   "WHERE t.preisschiessen_id=p.id) DESC LIMIT 1"),

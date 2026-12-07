@@ -1318,3 +1318,145 @@ func (a *APIServer) putAnzeigeConfig(w http.ResponseWriter, r *http.Request) (an
 	}
 	return map[string]any{"ok": true}, nil
 }
+
+// ── Wertung kopieren (auch in ein anderes Preisschießen) ────────────────
+
+type wertungKopierenReq struct {
+	ZielPreisschiessenID string `json:"ziel_preisschiessen_id"` // leer = dasselbe
+	ShortDesc            string `json:"short_desc"`             // leer = automatisch
+}
+
+type wertungKopierenErg struct {
+	ID              string   `json:"id"`
+	ShortDesc       string   `json:"short_desc"`
+	FehlendeScheibe []string `json:"fehlende_scheiben"` // im Ziel nicht gefunden (Name)
+	Hinweise        []string `json:"hinweise"`
+}
+
+// freierWertungName haengt " (Kopie)", " (Kopie 2)", ... an, bis der Kurzname
+// im Ziel-Preisschiessen frei ist (Vergleich wie prepareWertungName).
+func (s *Store) freierWertungName(ctx context.Context, psID, basis string, kopieErzwingen bool) (string, error) {
+	for i := 0; i < 100; i++ {
+		name := basis
+		switch {
+		case i == 0 && kopieErzwingen:
+			continue
+		case i == 1:
+			name = basis + " (Kopie)"
+		case i > 1:
+			name = fmt.Sprintf("%s (Kopie %d)", basis, i)
+		}
+		var belegt bool
+		if err := s.pool.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM ps_wertungen WHERE preisschiessen_id=$1
+			               AND (lower(short_desc) = lower($2) OR disziplin_key = $2))`,
+			psID, name).Scan(&belegt); err != nil {
+			return "", err
+		}
+		if !belegt {
+			return name, nil
+		}
+	}
+	return "", errBadRequest("kein freier Kurzname gefunden")
+}
+
+// KopiereWertung legt eine Kopie der Wertung src im Preisschiessen zielID an.
+// Im selben Preisschiessen bleiben Scheiben und Adler-Bezuege unveraendert;
+// in einem anderen werden Scheiben ueber den Namen und Adler-Bezuege ueber
+// den Kurznamen der referenzierten Wertung zugeordnet (nicht gefunden =
+// weggelassen und gemeldet). Klassen sind global und bleiben.
+func (s *Store) KopiereWertung(ctx context.Context, src PSWertung, zielID, wunschName string) (wertungKopierenErg, error) {
+	var erg wertungKopierenErg
+	gleich := zielID == src.PreisschiessenID
+	x := src
+	x.ID = ""
+	x.PreisschiessenID = zielID
+
+	if !gleich {
+		var zielName string
+		if err := s.pool.QueryRow(ctx, `SELECT name FROM preisschiessen WHERE id::text=$1`, zielID).Scan(&zielName); err != nil {
+			return erg, errBadRequest("Ziel-Preisschießen nicht gefunden")
+		}
+		ziel, err := s.ListScheiben(ctx, zielID)
+		if err != nil {
+			return erg, err
+		}
+		byName := map[string]string{}
+		for _, sc := range ziel {
+			k := strings.ToLower(strings.TrimSpace(sc.Name))
+			if _, ok := byName[k]; !ok {
+				byName[k] = sc.ID
+			}
+		}
+		var neu []PSWertungScheibe
+		for _, sc := range src.Scheiben {
+			if id, ok := byName[strings.ToLower(strings.TrimSpace(sc.ScheibeName))]; ok {
+				sc.ScheibeID = id
+				neu = append(neu, sc)
+			} else {
+				erg.FehlendeScheibe = append(erg.FehlendeScheibe, sc.ScheibeName)
+			}
+		}
+		x.Scheiben = neu
+		for _, ref := range []**string{&x.AdlerTeilerID, &x.AdlerMeisterID} {
+			if *ref == nil {
+				continue
+			}
+			var refName string
+			_ = s.pool.QueryRow(ctx, `SELECT short_desc FROM ps_wertungen WHERE id::text=$1`, **ref).Scan(&refName)
+			var zielRef string
+			err := s.pool.QueryRow(ctx, `SELECT id::text FROM ps_wertungen WHERE preisschiessen_id::text=$1 AND lower(short_desc)=lower($2)`,
+				zielID, refName).Scan(&zielRef)
+			if err != nil {
+				*ref = nil
+				erg.Hinweise = append(erg.Hinweise, fmt.Sprintf("Adler-Bezug „%s“ gibt es im Ziel nicht – bitte neu wählen.", refName))
+			} else {
+				*ref = &zielRef
+			}
+		}
+	}
+
+	wunschName = strings.TrimSpace(wunschName)
+	if wunschName != "" {
+		x.ShortDesc = wunschName
+		if err := s.prepareWertungName(ctx, &x, ""); err != nil {
+			return erg, err
+		}
+	} else {
+		name, err := s.freierWertungName(ctx, zielID, src.ShortDesc, gleich)
+		if err != nil {
+			return erg, err
+		}
+		x.ShortDesc, x.DisziplinKey = name, name
+	}
+	id, err := s.CreateWertung(ctx, x)
+	if err != nil {
+		return erg, err
+	}
+	erg.ID, erg.ShortDesc = id, x.ShortDesc
+	return erg, nil
+}
+
+func (a *APIServer) kopiereWertung(w http.ResponseWriter, r *http.Request) (any, error) {
+	if _, err := a.requireManagePreisschiessen(w, r); err != nil {
+		return nil, err
+	}
+	body, err := decodeBody[wertungKopierenReq](r)
+	if err != nil {
+		return nil, errBadRequest("ungültiger Body")
+	}
+	src, err := a.store.GetWertung(r.Context(), r.PathValue("wid"))
+	if err != nil || src.PreisschiessenID != r.PathValue("id") {
+		return nil, &httpError{code: 404, msg: "Wertung nicht gefunden"}
+	}
+	ziel := body.ZielPreisschiessenID
+	if ziel == "" {
+		ziel = src.PreisschiessenID
+	}
+	erg, err := a.store.KopiereWertung(r.Context(), src, ziel, body.ShortDesc)
+	if err != nil {
+		return nil, err
+	}
+	w.WriteHeader(http.StatusCreated)
+	return erg, nil
+}

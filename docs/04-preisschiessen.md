@@ -32,6 +32,8 @@ Je Scheibe lassen sich zwei Grenzen einstellen:
 - **Maximale Anzahl pro Teilnehmer:** gilt beim Kaufen und zählt nur
   einzeln gekaufte Scheiben, keine Scheiben aus Sets.
 - **Maximal pro Tag schießen:** gilt nur beim Schießen, nicht beim Kaufen.
+- **Meyton-Name:** Name der Scheibe in einer Meyton-Anlage für den
+  [Meyton-Import](05-vereinsabend.md#meyton-import) (regulärer Ausdruck, mehrere mit `|`).
   Ein Set mit vielen Scheiben einer Art und zusätzliche Einzelscheiben
   derselben Art lassen sich also zusammen kaufen. Erst wenn eine weitere
   Scheibe dieser Art am selben Tag einem Stand zugewiesen wird, lehnt das
@@ -96,6 +98,24 @@ Eine Wertung legt fest, welche Scheiben wie zusammengezählt werden, z. B.
   LP in einer gemeinsamen Wertung)
 - Einschränkung auf **Schützenklassen**
 - Sichtbarkeit auf der Preisanzeige
+
+Mit **Kopieren** entsteht eine Kopie der Wertung im selben oder in einem
+anderen Preisschießen. Im anderen Preisschießen werden die Scheiben über ihren
+Namen zugeordnet; Scheiben, die es dort nicht gibt, werden weggelassen und
+angezeigt.
+
+**Punkte-Saison** (Vereinsabend): Je Schießtag entsteht ein Tageswert aus
+Ring-Punkten (bester Ringwert des Tages), Teiler-Punkten (bester Teiler des
+Tages) und Anwesenheits-Punkten; die Saisonwertung summiert die Tageswerte.
+Die Punktetabellen bestehen aus Bereichen:
+
+- **Ring-Tabelle:** je Zeile die Untergrenze, z. B. „ab 80 → 3“, „ab 85 → 4“
+  ergibt 80–84 Ringe = 3 Punkte, 85–89 Ringe = 4 Punkte.
+- **Teiler-Tabelle:** je Zeile die Obergrenze, z. B. „bis 100 → 1“,
+  „bis 79,9 → 2“ ergibt Teiler 100–80 = 1 Punkt, 79,9–60 = 2 Punkte.
+- Unter der Tabelle steht, welche Bereiche sich daraus ergeben.
+- Mit Serien „Alle (je Serie einzeln)“ zählt die beste 10er-Serie des Tages.
+- Damit auch reine Anwesenheit zählt, die Scheibe „Anwesenheit“ mit anhaken.
 
 ![Wertungen](bilder/ps-auswertung-wertungen.png)
 

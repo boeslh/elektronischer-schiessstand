@@ -43,6 +43,9 @@ input[type=text],input[type=date],input[type=search],input[type=number],select,t
 }
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--acc)}
 .form-row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.aw-modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:50}
+.aw-modal.open{display:flex}
+.aw-modal .card{width:min(520px,94vw);margin:0}
 .form-actions{display:flex;gap:8px;margin-top:14px}
 .btn-save{background:var(--acc);border:none;border-radius:6px;color:#0d1a16;font-size:.83rem;font-weight:600;padding:8px 18px;cursor:pointer}
 .btn-save:hover{opacity:.85}
@@ -441,6 +444,25 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
         <button class="tab-btn" onclick="switchAuswertungSubtab('berechnen', this)">Berechnen</button>
       </div>
 
+      <div class="aw-modal" id="aw-kopie-modal">
+        <div class="card">
+          <h2>Wertung kopieren</h2>
+          <p class="hint" id="aw-kopie-info" style="margin-top:-6px"></p>
+          <label for="aw-kopie-ziel">In Preisschießen</label>
+          <select id="aw-kopie-ziel" onchange="awKopieNameVorschlag()"></select>
+          <label for="aw-kopie-name">Kurzname der Kopie</label>
+          <input type="text" id="aw-kopie-name">
+          <p class="hint" style="margin-top:4px">Im selben Preisschießen bleiben die Scheiben gleich. In einem anderen
+            Preisschießen werden die Scheiben über ihren Namen zugeordnet; Scheiben, die es dort nicht gibt,
+            werden weggelassen und angezeigt.</p>
+          <div id="aw-kopie-msg"></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+            <button type="button" class="btn-cancel" onclick="awKopierenSchliessen()">Abbrechen</button>
+            <button type="button" class="btn-save" id="aw-kopie-btn" onclick="awKopieren()">Kopieren</button>
+          </div>
+        </div>
+      </div>
+
       <div id="auswertung-sub-wertungen" class="tab-content active">
         <div class="split">
           <div class="card">
@@ -468,7 +490,7 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
 
               <div id="aw-wtf-mp-fields">
                 <label for="aw-wtf-feld" id="aw-wtf-feld-label">Wertungsfeld</label>
-                <select id="aw-wtf-feld">
+                <select id="aw-wtf-feld" onchange="awPunkteVorschau('ring')">
                   <option value="ring">Ganzring</option>
                   <option value="ring_decimal">Zehntel</option>
                   <option value="teiler">Teiler</option>
@@ -507,26 +529,36 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
               </div>
 
               <div id="aw-wtf-punkte-fields" style="display:none">
-                <label for="aw-wtf-anwesenheit">Anwesenheits-Punkte</label>
+                <p class="hint" style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px">
+                  <b>Tageswert</b> = Ring-Punkte (bester Ringwert des Tages) + Teiler-Punkte (bester Teiler des
+                  Tages) + Anwesenheits-Punkte. Die <b>Saisonwertung</b> summiert die Tageswerte über alle
+                  Schießtage (bzw. die besten X Abende aus den Saison-Einstellungen).<br>
+                  Ringwert: bei Serien "Alle (je Serie einzeln)" zählt die beste 10er-Serie des Tages (0–100
+                  Ringe), bei "Gesamt" die ganze Scheibe, bei "Erste/Beste N" die Summe dieser Serien.</p>
+
+                <label for="aw-wtf-anwesenheit">Anwesenheits-Punkte (je Schießtag)</label>
                 <input type="number" id="aw-wtf-anwesenheit" step="0.01" min="0" value="0">
                 <p class="hint" style="margin-top:4px">Nur vergeben, wenn an diesem Tag nicht vor-/nachgeschossen
-                  wurde (unabhängig davon, ob zusätzlich ein Ring-/Teiler-Ergebnis vorliegt). "Beste X Abende"
+                  wurde (unabhängig davon, ob zusätzlich ein Ring-/Teiler-Ergebnis vorliegt). Damit auch reine
+                  Anwesenheit zählt, die Scheibe "Anwesenheit" oben mit anhaken. "Beste X Abende"
                   wird zentral in den Saison-Einstellungen festgelegt, nicht hier.</p>
 
                 <label>Ring-Punkte-Tabelle</label>
-                <p class="hint" style="margin-top:-2px;margin-bottom:6px">Ab erreichtem Ringwert (Basis:
-                  Wertungsfeld oben) gibt es die angegebenen Punkte - die höchste erreichte Schranke zählt.
-                  Beispiel: "ab 89 → 8 Punkte".</p>
+                <p class="hint" style="margin-top:-2px;margin-bottom:6px">Je Zeile die <b>Untergrenze</b> eines
+                  Bereichs und die Punkte dafür - der Bereich reicht bis unter die nächste Zeile. Beispiel
+                  "80–84 Ringe = 3 Punkte, 85–89 = 4 Punkte": Zeilen "ab 80 → 3" und "ab 85 → 4".</p>
                 <div id="aw-wtf-punkte-ring-rows"></div>
-                <button type="button" class="btn-cancel" onclick="awAddPunkteRow('ring')">+ Schranke</button>
+                <button type="button" class="btn-cancel" onclick="awAddPunkteRow('ring')">+ Bereich</button>
+                <div class="hint" id="aw-wtf-punkte-ring-vorschau" style="margin-top:6px"></div>
 
                 <label style="margin-top:14px">Teiler-Punkte-Tabelle</label>
-                <p class="hint" style="margin-top:-2px;margin-bottom:6px">Bis zu diesem Teiler gibt es die
-                  angegebenen Punkte - die niedrigste (engste) erreichte Schranke zählt. Beispiel:
-                  "bis 34,4 → 5 Punkte". Wird unabhängig vom Wertungsfeld immer aus dem besten Teiler des
-                  Tages ermittelt.</p>
+                <p class="hint" style="margin-top:-2px;margin-bottom:6px">Je Zeile die <b>Obergrenze</b> (schlechtester
+                  Teiler) eines Bereichs und die Punkte dafür - der Bereich reicht bis über die nächstkleinere
+                  Zeile. Beispiel "100–80 = 1 Punkt, 79,9–60 = 2 Punkte": Zeilen "bis 100 → 1" und
+                  "bis 79,9 → 2". Wird immer aus dem besten Teiler des Tages ermittelt.</p>
                 <div id="aw-wtf-punkte-teiler-rows"></div>
-                <button type="button" class="btn-cancel" onclick="awAddPunkteRow('teiler')">+ Schranke</button>
+                <button type="button" class="btn-cancel" onclick="awAddPunkteRow('teiler')">+ Bereich</button>
+                <div class="hint" id="aw-wtf-punkte-teiler-vorschau" style="margin-top:6px"></div>
               </div>
 
               <div id="aw-wtf-adler-fields" style="display:none">
@@ -889,6 +921,10 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
               <label for="vw-scf-maxtag" title="Gilt nur fürs Schießen (Zuweisung an einen Stand), nicht fürs Kaufen">Maximal pro Tag schießen (leer = unbegrenzt)</label>
               <input type="number" id="vw-scf-maxtag" min="1" step="1" placeholder="unbegrenzt">
               <p class="hint" style="margin-top:-2px">"Tag" = Kalendertag (Datum), keine rollierende 24h-Spanne.</p>
+              <label for="vw-scf-meyton">Meyton-Name (für den Meyton-Import)</label>
+              <input type="text" id="vw-scf-meyton" placeholder="z.B. LG40 Jahreswertung – mehrere mit |">
+              <p class="hint" style="margin-top:-2px">Name der Scheibe in der Meyton-Anlage (regulärer Ausdruck, ganzer Name,
+                Groß-/Kleinschreibung egal). Leer = wird nicht aus Meyton übernommen.</p>
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
                 <input type="checkbox" id="vw-scf-auswertung-unsichtbar">
                 <span>Unsichtbar in der Auswertung</span>
@@ -2296,6 +2332,7 @@ function awRenderWertungen() {
       <td><span class="badge ${wt.visible?'badge-yes':'badge-no'}">${wt.visible?'Ja':'Nein'}</span></td>
       <td class="row-actions">
         ${awCanManage ? `<button class="btn-edit" onclick="awEditWertung('${wt.id}')">Bearb.</button>` : ''}
+        ${awCanManage ? `<button class="btn-edit" onclick="awKopierenOeffnen('${wt.id}')">Kopieren</button>` : ''}
         ${awCanManage ? `<button class="btn-del" onclick="awDeleteWertung('${wt.id}','${esc(wt.short_desc)}')">Löschen</button>` : ''}
       </td>`;
     tbody.appendChild(tr);
@@ -2307,6 +2344,53 @@ function awScheibeFaktorLabel(wt, s) {
   const fr = Number(s.faktor), ft = Number(s.faktor_teiler || s.faktor);
   if (wt.typ === 'punkte_saison' && fr !== ft) return `${s.scheibe_name} (Ring ×${fr}, Teiler ×${ft})`;
   return fr !== 1 ? `${s.scheibe_name} (×${fr})` : s.scheibe_name;
+}
+
+// ── Wertung kopieren (auch in ein anderes Preisschießen) ──
+let awKopieQuelle = null;
+async function awKopierenOeffnen(id) {
+  awKopieQuelle = awWertungen.find(x => x.id === id);
+  if (!awKopieQuelle) return;
+  const alle = (await api('/preisschiessen') || []);
+  const sel = document.getElementById('aw-kopie-ziel');
+  sel.innerHTML = alle.map(p => `<option value="${p.id}">${esc(p.name)}${p.id === currentPS.id ? ' (dieses)' : ''}${p.active ? '' : ' – inaktiv'}</option>`).join('');
+  sel.value = currentPS.id;
+  document.getElementById('aw-kopie-info').textContent = `Vorlage: ${awKopieQuelle.short_desc} (${AW_TYP_LABEL[awKopieQuelle.typ] || awKopieQuelle.typ})`;
+  document.getElementById('aw-kopie-msg').innerHTML = '';
+  document.getElementById('aw-kopie-btn').disabled = false;
+  awKopieNameVorschlag();
+  document.getElementById('aw-kopie-modal').classList.add('open');
+}
+function awKopieNameVorschlag() {
+  const gleich = document.getElementById('aw-kopie-ziel').value === currentPS.id;
+  document.getElementById('aw-kopie-name').value = awKopieQuelle.short_desc + (gleich ? ' (Kopie)' : '');
+}
+function awKopierenSchliessen() {
+  document.getElementById('aw-kopie-modal').classList.remove('open');
+}
+async function awKopieren() {
+  const ziel = document.getElementById('aw-kopie-ziel').value;
+  document.getElementById('aw-kopie-msg').style.display = 'none';
+  const body = {ziel_preisschiessen_id: ziel, short_desc: document.getElementById('aw-kopie-name').value.trim()};
+  try {
+    const erg = await api(`/preisschiessen/${currentPS.id}/wertungen/${awKopieQuelle.id}/kopieren`, jsonOpts('POST', body));
+    const zielName = document.getElementById('aw-kopie-ziel').selectedOptions[0].textContent;
+    const txt = `Kopiert als „${erg.short_desc}“ nach ${zielName}.`;
+    const warn = [];
+    if (erg.fehlende_scheiben?.length) warn.push('Nicht gefundene Scheiben (weggelassen): ' + erg.fehlende_scheiben.map(esc).join(', '));
+    (erg.hinweise || []).forEach(h => warn.push(esc(h)));
+    if (ziel === currentPS.id) await awLoadWertungen();
+    if (warn.length) {
+      const m = document.getElementById('aw-kopie-msg');
+      m.className = 'msg err'; m.style.display = 'block';
+      m.innerHTML = esc(txt) + '<br>' + warn.join('<br>');
+      document.getElementById('aw-kopie-btn').disabled = true;
+    } else {
+      awKopierenSchliessen();
+      if (ziel === currentPS.id) awEditWertung(erg.id);
+      showMsg('aw-wtf-msg', txt, 'ok');
+    }
+  } catch(err) { showMsg('aw-kopie-msg', 'Fehler: ' + err.message, 'err'); }
 }
 
 function awUpdateTypFields() {
@@ -2408,31 +2492,69 @@ function awToggleSerienAnzahlField() {
 // die editierbaren Ring-/Teiler-Punktetabellen einer punkte_saison-Wertung
 // (kind='ring' -> ab_wert-Schranken, kind='teiler' -> bis_wert-Schranken).
 function awPunkteRowHTML(kind, schwelle, punkte) {
-  const label = kind === 'ring' ? 'ab' : 'bis';
-  return `<div class="form-row2" data-punkte-row style="margin-top:6px;align-items:center">
-    <div style="display:flex;align-items:center;gap:6px">
-      <span class="hint" style="width:26px">${label}</span>
-      <input type="number" step="0.01" class="pk-schwelle" value="${schwelle}" style="width:100%">
-    </div>
-    <div style="display:flex;align-items:center;gap:6px">
-      <input type="number" step="0.01" class="pk-punkte" value="${punkte}" style="width:100%" placeholder="Punkte">
-      <button type="button" class="btn-cancel" onclick="this.closest('[data-punkte-row]').remove()" style="padding:4px 8px">✕</button>
-    </div>
+  const ring = kind === 'ring';
+  const v = x => (x === undefined || x === null || x === '') ? '' : x;
+  return `<div data-punkte-row style="margin-top:6px;display:flex;align-items:center;gap:6px">
+    <span style="width:28px">${ring ? 'ab' : 'bis'}</span>
+    <input type="number" step="0.1" min="0" class="pk-schwelle" value="${v(schwelle)}" style="width:110px"
+           placeholder="${ring ? 'z.B. 80' : 'z.B. 79,9'}" oninput="awPunkteVorschau('${kind}')">
+    <span style="width:52px">${ring ? 'Ringe' : 'Teiler'}</span>
+    <span>→</span>
+    <input type="number" step="0.01" class="pk-punkte" value="${v(punkte)}" style="width:90px"
+           placeholder="Punkte" oninput="awPunkteVorschau('${kind}')">
+    <span>Punkte</span>
+    <button type="button" class="btn-cancel" onclick="const k='${kind}';this.closest('[data-punkte-row]').remove();awPunkteVorschau(k)" style="padding:4px 8px">✕</button>
   </div>`;
 }
 function awAddPunkteRow(kind, schwelle, punkte) {
   document.getElementById(`aw-wtf-punkte-${kind}-rows`)
-    .insertAdjacentHTML('beforeend', awPunkteRowHTML(kind, schwelle || 0, punkte || 0));
+    .insertAdjacentHTML('beforeend', awPunkteRowHTML(kind, schwelle, punkte));
+  awPunkteVorschau(kind);
 }
 function awSetPunkteRows(kind, stufen) {
   document.getElementById(`aw-wtf-punkte-${kind}-rows`).innerHTML = '';
-  (stufen || []).forEach(s => awAddPunkteRow(kind, s.schwelle, s.punkte));
+  const sorted = [...(stufen || [])].sort((a, b) => kind === 'ring' ? a.schwelle - b.schwelle : b.schwelle - a.schwelle);
+  sorted.forEach(s => awAddPunkteRow(kind, s.schwelle, s.punkte));
+  awPunkteVorschau(kind);
 }
+// Zeilen mit leerer Schranke werden ignoriert (frisch hinzugefuegt, nicht ausgefuellt).
 function awReadPunkteRows(kind) {
-  return Array.from(document.querySelectorAll(`#aw-wtf-punkte-${kind}-rows [data-punkte-row]`)).map(row => ({
-    schwelle: parseFloat(row.querySelector('.pk-schwelle').value) || 0,
-    punkte: parseFloat(row.querySelector('.pk-punkte').value) || 0,
-  }));
+  return Array.from(document.querySelectorAll(`#aw-wtf-punkte-${kind}-rows [data-punkte-row]`))
+    .filter(row => row.querySelector('.pk-schwelle').value.trim() !== '')
+    .map(row => ({
+      schwelle: parseFloat(row.querySelector('.pk-schwelle').value) || 0,
+      punkte: parseFloat(row.querySelector('.pk-punkte').value) || 0,
+    }));
+}
+// awPunkteVorschau zeigt, welche Bereiche sich aus den Schranken ergeben
+// (gleiche Logik wie lookupPunkteAb/lookupPunkteBis im Server).
+function awPunkteVorschau(kind) {
+  const el = document.getElementById(`aw-wtf-punkte-${kind}-vorschau`);
+  if (!el) return;
+  const fmt = x => Number(x).toLocaleString('de-DE', {maximumFractionDigits: 2});
+  const rows = awReadPunkteRows(kind);
+  if (!rows.length) { el.innerHTML = ''; return; }
+  const seen = new Set(); let dup = false;
+  rows.forEach(r => { if (seen.has(r.schwelle)) dup = true; seen.add(r.schwelle); });
+  const out = [];
+  if (kind === 'ring') {
+    const step = document.getElementById('aw-wtf-feld').value === 'ring_decimal' ? 0.1 : 1;
+    const st = [...rows].sort((a, b) => b.schwelle - a.schwelle);
+    st.forEach((r, i) => {
+      const bis = i === 0 ? null : Math.round((st[i - 1].schwelle - step) * 10) / 10;
+      out.push(`${fmt(r.schwelle)}${bis === null ? ' und mehr' : (bis > r.schwelle ? '–' + fmt(bis) : '')} Ringe: <b>${fmt(r.punkte)}</b> ${r.punkte === 1 ? "Punkt" : "Punkte"}`);
+    });
+    out.push(`unter ${fmt(st[st.length - 1].schwelle)} Ringe: 0 Punkte`);
+  } else {
+    const st = [...rows].sort((a, b) => a.schwelle - b.schwelle);
+    st.forEach((r, i) => {
+      const von = i === 0 ? 0 : Math.round((st[i - 1].schwelle + 0.1) * 10) / 10;
+      out.push(`Teiler ${fmt(r.schwelle)}–${fmt(von)}: <b>${fmt(r.punkte)}</b> ${r.punkte === 1 ? "Punkt" : "Punkte"}`);
+    });
+    out.push(`Teiler über ${fmt(st[st.length - 1].schwelle)}: 0 Punkte`);
+  }
+  el.innerHTML = 'Ergibt: ' + out.join(' · ') +
+    (dup ? '<br><span style="color:var(--danger,#c0392b)">Eine Grenze ist doppelt eingetragen.</span>' : '');
 }
 
 function awClearWertungForm() {
@@ -2505,6 +2627,10 @@ async function awSaveWertung(e) {
     body.serien_anzahl = n;
   } else {
     body.serien_anzahl = null;
+  }
+  for (const [kind, label] of [['ring', 'Ring'], ['teiler', 'Teiler']]) {
+    const w = body[`punkte_${kind}`].map(r => r.schwelle);
+    if (new Set(w).size !== w.length) { showMsg('aw-wtf-msg', `${label}-Punkte-Tabelle: eine Grenze ist doppelt eingetragen.`, 'err'); return; }
   }
   try {
     if (id) {
@@ -3110,6 +3236,7 @@ function vwRenderScheiben() {
     tr.innerHTML = `
       <td>${sc.target_color ? `<span class="color-dot" style="background:${esc(sc.target_color)}"></span>` : ''}${esc(sc.name)}
         ${sc.auswertung_unsichtbar ? '<span class="badge badge-no" title="Unsichtbar in der Auswertung">Unsichtbar</span>' : ''}
+        ${sc.meyton_muster ? `<span class="badge" style="background:#1a2a3a;color:#64b5f6" title="Meyton-Name für den Import">Meyton: ${esc(sc.meyton_muster)}</span>` : ''}
         ${(sc.club_ids || []).length ? `<span class="badge badge-no" title="${esc(vwClubNames(sc.club_ids))}">nur ${sc.club_ids.length} Verein${sc.club_ids.length === 1 ? '' : 'e'}</span>` : ''}</td>
       <td style="font-size:.8rem">${esc(sc.discipline_name)}</td>
       <td style="font-size:.8rem">${sc.price.toFixed(2)} €</td>
@@ -3157,6 +3284,7 @@ function vwEditScheibe(id) {
   document.getElementById('vw-scf-maxpro').value = sc.max_pro_teilnehmer ?? '';
   document.getElementById('vw-scf-maxtag').value = sc.max_pro_tag ?? '';
   document.getElementById('vw-scf-auswertung-unsichtbar').checked = !!sc.auswertung_unsichtbar;
+  document.getElementById('vw-scf-meyton').value = sc.meyton_muster || '';
   document.getElementById('vw-scf-classes').innerHTML = vwClassChecklistHTML(sc.class_ids || []);
   document.getElementById('vw-scf-clubs').innerHTML = vwClubChecklistHTML(sc.club_ids || []);
   document.getElementById('vw-scf-clubs-q').value = '';
@@ -3186,6 +3314,7 @@ async function vwSaveScheibe(e) {
     max_pro_teilnehmer: document.getElementById('vw-scf-maxpro').value === '' ? null : parseInt(document.getElementById('vw-scf-maxpro').value, 10),
     max_pro_tag: document.getElementById('vw-scf-maxtag').value === '' ? null : parseInt(document.getElementById('vw-scf-maxtag').value, 10),
     auswertung_unsichtbar: document.getElementById('vw-scf-auswertung-unsichtbar').checked,
+    meyton_muster: document.getElementById('vw-scf-meyton').value.trim(),
     sort_order: 0,
   };
   try {

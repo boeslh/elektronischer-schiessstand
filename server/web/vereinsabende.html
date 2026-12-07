@@ -40,6 +40,31 @@ td.nowrap{white-space:nowrap}
 .tab-content{display:none}
 .tab-content.active{display:block}
 
+/* Meyton-Import */
+.my-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 18px}
+.my-opts{display:flex;flex-direction:column;gap:4px;font-size:.83rem}
+.my-opts label{display:flex;align-items:center;gap:6px;margin:0;color:var(--text);font-size:.83rem}
+.my-opts input[type=radio],.my-opts input[type=checkbox]{width:auto}
+.my-opts input[type=text],.my-opts input[type=date]{margin-left:22px;width:calc(100% - 22px)}
+.my-table td{font-size:.8rem;padding:4px 8px;border-bottom:1px solid #222b36}
+.my-table tr.done td{color:var(--dim)}
+.my-table tr.vorschlag td{background:#16241f}
+.my-table select{font-size:.78rem;padding:3px 6px}
+.my-ok{color:var(--acc)} .my-err{color:var(--err)} .my-warn{color:var(--warn)}
+.my-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.my-chip{font-size:.72rem;border:1px solid var(--line);border-radius:10px;padding:2px 8px;color:var(--dim)}
+.my-chip b{color:var(--text);font-weight:600}
+.my-modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:50}
+.my-modal.open{display:flex}
+.my-modal .card{width:min(520px,94vw);margin:0}
+.my-modal .card.sw-card{width:min(1100px,96vw);max-height:90vh;display:flex;flex-direction:column}
+.sw-body{overflow:auto}
+a.sw-name{color:inherit;text-decoration:none;border-bottom:1px dotted var(--dim)}
+a.sw-name:hover{color:var(--accent,#4fc3a1);border-bottom-color:currentColor}
+.sw-sch{display:flex;flex-wrap:wrap;gap:4px 12px}
+.sw-sch span{white-space:nowrap}
+.sw-sch a{text-decoration:none}
+
 .card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:18px;margin-bottom:16px}
 .card h2{font-size:10px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim);margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
 
@@ -139,6 +164,7 @@ th .sort-ind.sec{opacity:.45}
     <button class="tab-btn" data-tab="wertung">Tageswertung</button>
     <button class="tab-btn" data-tab="saison">Saisonwertung</button>
     <button class="tab-btn" data-tab="anwesenheit">Anwesenheit</button>
+    <button class="tab-btn" data-tab="meyton">Meyton-Import</button>
     <button class="tab-btn" data-tab="verwaltung">Verwaltung</button>
   </div>
 
@@ -221,6 +247,125 @@ th .sort-ind.sec{opacity:.45}
     </div>
   </div>
 
+  <!-- ── Meyton-Import ────────────────────────────────────────────── -->
+  <div id="tab-meyton" class="tab-content">
+    <div class="card">
+      <h2><span>Ergebnisse aus Meyton übernehmen</span></h2>
+      <div class="my-grid">
+        <div>
+          <div class="form-row2">
+            <div><label for="my-von">Erster Schuss von</label><input type="date" id="my-von"></div>
+            <div><label for="my-bis">bis</label><input type="date" id="my-bis"></div>
+          </div>
+          <label for="my-liste">Starterliste</label>
+          <div style="display:flex;gap:6px">
+            <select id="my-liste"></select>
+            <button type="button" class="btn-link btn-small" onclick="meytonListeMerken()" title="Als Standard dieser Saison merken">★</button>
+          </div>
+        </div>
+        <div>
+          <label>Scheiben</label>
+          <div class="my-opts">
+            <label><input type="radio" name="my-filter" value="zuordnung" checked> zugeordnete Scheiben (Meyton-Name in der Verwaltung)</label>
+            <label><input type="radio" name="my-filter" value="regex"> regulärer Ausdruck / mehrere Namen mit |</label>
+            <input type="text" id="my-regex" placeholder="z.B. LG40.*|LGA30 Jahreswertung">
+            <label><input type="radio" name="my-filter" value="alle"> alle im Zeitraum</label>
+          </div>
+        </div>
+        <div>
+          <label>Schießtag</label>
+          <div class="my-opts">
+            <label><input type="radio" name="my-tag" value="quelle" checked> wie Meyton (Tag des ersten Schusses)</label>
+            <label><input type="radio" name="my-tag" value="fest"> anderer Tag:</label>
+            <input type="date" id="my-zieltag">
+          </div>
+          <label>Übernahme</label>
+          <div class="my-opts">
+            <label><input type="radio" name="my-modus" value="auto" checked> automatisch (je Schütze, Tag und Scheibe die letzte vollständige)</label>
+            <label><input type="radio" name="my-modus" value="liste"> einzeln bestätigen (Liste mit Haken)</label>
+          </div>
+          <label>Schütze nicht in der Datenbank</label>
+          <div class="my-opts">
+            <label><input type="radio" name="my-fehlt" value="ueberspringen" checked> überspringen</label>
+            <label><input type="radio" name="my-fehlt" value="anlegen"> Fenster zum Anlegen öffnen</label>
+          </div>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn-link" onclick="meytonVorschau()">Vorschau laden</button>
+        <button type="button" class="btn-save" id="my-import-btn" onclick="meytonImport()">Importieren</button>
+        <span class="hint" id="my-status" style="margin:auto 0"></span>
+      </div>
+      <div id="my-msg" class="msg"></div>
+    </div>
+
+    <div class="card" id="my-erg-card" style="display:none">
+      <h2><span>Ergebnis des Imports</span></h2>
+      <div id="my-erg"></div>
+    </div>
+
+    <div class="card" id="my-list-card" style="display:none">
+      <h2><span id="my-list-title">Gefundene Scheiben</span>
+        <span class="export-btns">
+          <label style="display:flex;align-items:center;gap:5px;margin:0;font-size:.75rem"><input type="checkbox" id="my-nur-neu" style="width:auto" onchange="meytonListe()" checked> nur noch nicht importierte</label>
+          <button type="button" onclick="meytonAlle(true)">alle</button>
+          <button type="button" onclick="meytonAlle(false)">keine</button>
+          <button type="button" onclick="meytonAlle(null)">Vorschlag</button>
+        </span>
+      </h2>
+      <div class="warn-box" id="my-wertung-warn" style="display:none"></div>
+      <div class="my-chips" id="my-chips"></div>
+      <div style="overflow-x:auto">
+        <table class="my-table">
+          <thead><tr><th></th><th>Tag</th><th>Name</th><th>Meyton-Scheibe</th><th class="num">Treffer</th><th class="num">Ringe</th>
+            <th class="num">Zehntel</th><th class="num">Teiler</th><th>Saison-Scheibe</th><th>Schütze</th><th>Hinweis</th></tr></thead>
+          <tbody id="my-tbody"></tbody>
+        </table>
+      </div>
+      <div class="legend">Grün hinterlegt = Vorschlag der Automatik (je Schütze, Tag und Saison-Scheibe die zuletzt fertige vollständige Scheibe).
+        Schießtag ist der Tag des ersten Schusses.</div>
+    </div>
+
+    <div class="card">
+      <details id="my-verbindung">
+        <summary style="cursor:pointer;color:var(--dim);font-size:.8rem">Verbindung zur Meyton-Datenbank (SSMDB2)</summary>
+        <div class="form-row2" style="margin-top:8px">
+          <div><label for="my-host">Server</label><input type="text" id="my-host" placeholder="z.B. 192.168.10.200"></div>
+          <div><label for="my-port">Port</label><input type="number" id="my-port" value="3306"></div>
+          <div><label for="my-user">Benutzer</label><input type="text" id="my-user"></div>
+          <div><label for="my-pass">Passwort</label><input type="text" id="my-pass" autocomplete="off" placeholder="unverändert"></div>
+          <div><label for="my-db">Datenbank</label><input type="text" id="my-db" value="SSMDB2"></div>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn-save" onclick="meytonVerbindungSpeichern()">Speichern</button>
+          <span class="hint" style="margin:auto 0">Nur mit Admin-Rechten. Es wird nur gelesen.</span>
+        </div>
+        <div id="my-verb-msg" class="msg"></div>
+      </details>
+    </div>
+
+    <div class="my-modal" id="my-modal">
+      <div class="card">
+        <h2><span>Schütze anlegen</span><span id="my-m-rest" class="hint" style="margin:0"></span></h2>
+        <p class="hint" id="my-m-info" style="margin-top:-6px"></p>
+        <div class="form-row2">
+          <div><label for="my-m-nach">Nachname</label><input type="text" id="my-m-nach"></div>
+          <div><label for="my-m-vor">Vorname</label><input type="text" id="my-m-vor"></div>
+          <div><label for="my-m-pass">Passnummer</label><input type="text" id="my-m-pass"></div>
+          <div><label for="my-m-geschl">Geschlecht</label><select id="my-m-geschl"><option value="">–</option><option value="M">männlich</option><option value="W">weiblich</option></select></div>
+          <div><label for="my-m-geb">Geburtsdatum (für die Klasse)</label><input type="date" id="my-m-geb"></div>
+          <div><label for="my-m-verein">Verein</label><select id="my-m-verein"></select></div>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn-save" onclick="meytonModalAnlegen()">Anlegen</button>
+          <button type="button" class="btn-link" onclick="meytonModalWeiter(false)">Überspringen</button>
+          <button type="button" class="btn-cancel" style="padding:8px 14px" onclick="meytonModalWeiter(true)">Alle übrigen überspringen</button>
+        </div>
+        <div id="my-m-msg" class="msg"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- ── Verwaltung (bisherige Einstellungsseite) ────────────────── -->
   <div id="tab-verwaltung" class="tab-content">
     <div class="card">
@@ -289,6 +434,14 @@ th .sort-ind.sec{opacity:.45}
   </div>
 </main>
 
+    <div class="my-modal" id="sw-modal" onclick="if(event.target===this)swDetailZu()">
+      <div class="card sw-card">
+        <h2><span id="sw-m-titel">Einzelergebnisse</span>
+          <button type="button" class="btn-cancel" onclick="swDetailZu()" style="padding:4px 10px">✕ Schließen</button></h2>
+        <p class="hint" id="sw-m-info" style="margin-top:-6px"></p>
+        <div id="sw-m-body" class="sw-body"></div>
+      </div>
+    </div>
 <script src="/settings.js"></script>
 <script>
 const api = (path, opts) => fetch('/api'+path, opts).then(async r => {
@@ -518,7 +671,7 @@ function switchTab(name) {
   document.querySelectorAll('#main-tabs .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('main > .tab-content').forEach(c => c.classList.toggle('active', c.id === 'tab-' + name));
   document.querySelector('main').classList.toggle('wide', ['ergebnisse', 'wertung', 'saison'].includes(name));
-  const isDayTab = name !== 'verwaltung' && name !== 'saison';
+  const isDayTab = name !== 'verwaltung' && name !== 'saison' && name !== 'meyton';
   document.getElementById('datebar').style.display = isDayTab ? '' : 'none';
   if (!isDayTab) document.getElementById('wd-warn').style.display = 'none';
   reloadActiveTab();
@@ -557,7 +710,7 @@ function showWdWarn(zaehlt) {
 function reloadActiveTab() {
   clearTimeout(refreshTimer);
   const run = {ergebnisse: loadErgebnisse, wertung: loadTageswertung, saison: loadSaisonwertung, anwesenheit: loadAnwesenheit,
-               verwaltung: loadAbweichenderWochentag}[activeTab];
+               verwaltung: loadAbweichenderWochentag, meyton: meytonInit}[activeTab];
   if (run) run();
   // Am laufenden Abend automatisch aktualisieren (Ergebnisse/Wertung) -
   // Anwesenheit nicht, damit die Liste beim Eintragen nicht springt.
@@ -587,6 +740,60 @@ async function loadErgebnisse() {
     tbody.innerHTML = `<tr><td colspan="10" class="empty" style="color:var(--err)">Fehler: ${esc(err.message)}</td></tr>`;
   }
 }
+
+// ── Saisonwertung: Einzelergebnisse eines Teilnehmers (Overlay) ──
+async function swDetail(ev, wid, tid) {
+  ev.preventDefault();
+  const m = document.getElementById('sw-modal');
+  const body = document.getElementById('sw-m-body');
+  body.innerHTML = '<p class="hint">Lade …</p>';
+  document.getElementById('sw-m-titel').textContent = 'Einzelergebnisse';
+  document.getElementById('sw-m-info').textContent = '';
+  m.classList.add('open');
+  try {
+    const d = await api(`/preisschiessen/${saison.id}/vereinsabend/saisonwertung/${wid}/teilnehmer/${tid}`);
+    const e = (window.swLetzte?.wertungen || []).find(w => w.wertung_id === wid)?.eintraege.find(x => x.teilnehmer_id === tid);
+    const name = e ? `${e.nachname}, ${e.vorname}` : '';
+    document.getElementById('sw-m-titel').textContent = `${name} – ${d.short_desc}`;
+    const ringFrac = d.wertungsfeld === 'ring_decimal' ? 1 : 2;
+    const fmtD = t => t.split('-').reverse().join('.');
+    const sum = {r: 0, t: 0, a: 0, p: 0};
+    const rows = d.abende.map(a => {
+      sum.r += a.ring_punkte; sum.t += a.teiler_punkte; sum.a += a.anwesenheit_punkte; sum.p += a.punkte;
+      const sch = a.scheiben.map(sc => {
+        const teil = sc.teilnahme || (sc.ring == null && sc.teiler == null);
+        const werte = teil ? '' : ` ${fmtNum(sc.ring, ringFrac)} / ${fmtTeiler(sc.teiler)}`;
+        const link = teil ? '' : ` <a href="${scorecardURL({...sc, nachname: e?.nachname || '', vorname: e?.vorname || ''})}" target="_blank" title="Trefferbild">👁</a>`;
+        return `<span>${esc(sc.scheibe_name)}${sc.vor_nachschuss ? ' <span class="dim">(V/N)</span>' : ''}<span class="dim">${werte}</span>${link}</span>`;
+      }).join('');
+      return `<tr>
+        <td class="nowrap">${fmtD(a.tag)}</td>
+        <td><div class="sw-sch">${sch || '<span class="dim">–</span>'}</div></td>
+        <td class="num">${fmtNum(a.ring, ringFrac)}</td>
+        <td class="num">${fmtTeiler(a.teiler)}</td>
+        <td class="num dim">${fmtNum(a.ring_punkte)}</td>
+        <td class="num dim">${fmtNum(a.teiler_punkte)}</td>
+        <td class="num dim">${fmtNum(a.anwesenheit_punkte)}</td>
+        <td class="num strong">${fmtNum(a.punkte)}</td>
+      </tr>`;
+    }).join('');
+    document.getElementById('sw-m-info').textContent = e
+      ? `${e.platz}. Platz · ${e.verein || ''}${e.klasse ? ' · ' + e.klasse : ''} · ${d.abende.length} Abende`
+      : `${d.abende.length} Abende`;
+    body.innerHTML = `<table>
+      <thead><tr><th>Datum</th><th>Scheiben (Ring / Teiler)</th><th class="num">Bester Ring</th><th class="num">Bester Teiler</th>
+        <th class="num">Ring-Pkt.</th><th class="num">Teiler-Pkt.</th><th class="num">Anw.-Pkt.</th><th class="num">Tagespunkte</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="8" class="empty">Keine Ergebnisse</td></tr>'}</tbody>
+      <tfoot><tr><td colspan="4" class="strong">Summe</td>
+        <td class="num">${fmtNum(sum.r)}</td><td class="num">${fmtNum(sum.t)}</td><td class="num">${fmtNum(sum.a)}</td>
+        <td class="num strong">${fmtNum(sum.p)}</td></tr></tfoot>
+    </table>`;
+  } catch (err) {
+    body.innerHTML = `<p class="hint" style="color:var(--err)">Fehler: ${esc(err.message)}</p>`;
+  }
+}
+function swDetailZu() { document.getElementById('sw-modal').classList.remove('open'); }
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') swDetailZu(); });
 
 // Link zur Grafischen Ansicht - gleiche Parameter wie in ergebnisse.html scorecardURL()
 function scorecardURL(r) {
@@ -722,6 +929,7 @@ async function loadSaisonwertung() {
   const box = document.getElementById('sw-container');
   try {
     const res = await api(`/preisschiessen/${id}/vereinsabend/saisonwertung`);
+    window.swLetzte = res;
     const wl = res.wertungen || [];
     if (!wl.length) {
       box.innerHTML = `<div class="card"><p class="hint" style="margin:0">Für diese Saison ist noch keine Wertung vom Typ
@@ -736,7 +944,8 @@ async function loadSaisonwertung() {
       const rows = w.eintraege.length ? w.eintraege.map(e => `<tr>
           <td class="num strong">${e.platz}.</td>
           <td class="num dim">${e.teilnehmer_nr}</td>
-          <td class="nowrap">${esc(e.nachname)}, ${esc(e.vorname)}</td>
+          <td class="nowrap"><a href="#" class="sw-name" title="Einzelergebnisse anzeigen"
+              onclick="swDetail(event,'${w.wertung_id}','${e.teilnehmer_id}')">${esc(e.nachname)}, ${esc(e.vorname)}</a></td>
           <td class="dim">${esc(e.verein)}</td>
           <td class="dim">${esc(e.klasse)}</td>
           <td class="num">${e.abende}</td>
@@ -1018,7 +1227,231 @@ async function abwMarkVorNachschuss(ksId) {
   document.getElementById('tag-wd').textContent = WOCHENTAG_LANG[parseISO(datum).getDay()] + (datum === todayISO() ? ' (heute)' : '');
   switchTab(tab);
 })();
+// ══════════════════════════════════════════════════════════════════════
+// Meyton-Import (server/meyton_import.go)
+// ══════════════════════════════════════════════════════════════════════
+let myInit = false, myDaten = null, myHaken = new Set(), myZiel = {}, myClubs = null;
+const myRadio = n => document.querySelector(`input[name="${n}"]:checked`).value;
+
+async function meytonInit() {
+  if (myInit) return;
+  myInit = true;
+  document.getElementById('my-von').value = todayISO();
+  document.getElementById('my-bis').value = todayISO();
+  document.getElementById('my-zieltag').value = todayISO();
+  try {
+    const c = await api('/meyton/einstellungen');
+    document.getElementById('my-host').value = c.host || '';
+    document.getElementById('my-port').value = c.port || 3306;
+    document.getElementById('my-user').value = c.user || '';
+    document.getElementById('my-db').value = c.db || 'SSMDB2';
+    document.getElementById('my-pass').placeholder = c.has_password ? 'unverändert' : '';
+    if (!c.host) { document.getElementById('my-verbindung').open = true; return; }
+  } catch (e) { showMsg('my-msg', e.message, 'err'); return; }
+  await meytonListenLaden();
+}
+
+async function meytonListenLaden() {
+  const sel = document.getElementById('my-liste');
+  const std = (saison && saison.meyton_starterliste) || '';
+  try {
+    const listen = await api('/meyton/starterlisten');
+    sel.innerHTML = '<option value="">(alle Starterlisten)</option>' + listen.map(l =>
+      `<option value="${esc(l.name)}">${esc(l.name)} (${l.anzahl}${l.letzte ? ', bis ' + l.letzte.split('-').reverse().join('.') : ''})</option>`).join('');
+    if (std && !listen.some(l => l.name === std)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(std)}">${esc(std)}</option>`);
+    sel.value = std;
+  } catch (e) {
+    sel.innerHTML = std ? `<option value="${esc(std)}">${esc(std)}</option>` : '<option value="">(alle Starterlisten)</option>';
+    showMsg('my-msg', e.message, 'err');
+  }
+}
+
+async function meytonListeMerken() {
+  const v = document.getElementById('my-liste').value;
+  try {
+    await api(`/preisschiessen/${id}/meyton/starterliste`, jsonOpts('PUT', {starterliste: v}));
+    if (saison) saison.meyton_starterliste = v;
+    showMsg('my-msg', v ? `„${v}“ ist jetzt die Standard-Starterliste dieser Saison.` : 'Standard: alle Starterlisten.', 'ok');
+  } catch (e) { showMsg('my-msg', e.message, 'err'); }
+}
+
+async function meytonVerbindungSpeichern() {
+  const body = {host: document.getElementById('my-host').value.trim(), port: parseInt(document.getElementById('my-port').value, 10) || 3306,
+    user: document.getElementById('my-user').value.trim(), password: document.getElementById('my-pass').value,
+    db: document.getElementById('my-db').value.trim()};
+  try {
+    await api('/meyton/einstellungen', jsonOpts('PUT', body));
+    document.getElementById('my-pass').value = '';
+    showMsg('my-verb-msg', 'Gespeichert.', 'ok');
+    await meytonListenLaden();
+  } catch (e) { showMsg('my-verb-msg', e.message, 'err'); }
+}
+
+function meytonParams() {
+  return {von: document.getElementById('my-von').value, bis: document.getElementById('my-bis').value,
+    starterliste: document.getElementById('my-liste').value, filter: myRadio('my-filter'),
+    regex: document.getElementById('my-regex').value.trim(),
+    ziel_tag: myRadio('my-tag') === 'fest' ? document.getElementById('my-zieltag').value : ''};
+}
+
+async function meytonVorschau(still) {
+  const st = document.getElementById('my-status');
+  st.textContent = 'lese Meyton …';
+  try {
+    myDaten = await api(`/preisschiessen/${id}/meyton/vorschau`, jsonOpts('POST', meytonParams()));
+  } catch (e) { st.textContent = ''; showMsg('my-msg', e.message, 'err'); return null; }
+  myHaken = new Set(myDaten.zeilen.filter(z => z.vorschlag).map(z => z.meyton_id));
+  myZiel = {};
+  const n = myDaten.zeilen.length, v = myHaken.size, neu = myDaten.zeilen.filter(z => !z.importiert).length;
+  st.textContent = `${n} Scheiben gefunden, ${neu} noch nicht importiert, ${v} vorgeschlagen`;
+  if (!still) meytonListe();
+  return myDaten;
+}
+
+function meytonAlle(an) {
+  if (!myDaten) return;
+  myHaken = new Set(myDaten.zeilen.filter(z => !z.importiert && (an === null ? z.vorschlag : an)).map(z => z.meyton_id));
+  meytonListe();
+}
+
+function meytonListe() {
+  if (!myDaten) return;
+  document.getElementById('my-list-card').style.display = '';
+  const nurNeu = document.getElementById('my-nur-neu').checked;
+  document.getElementById('my-chips').innerHTML = (myDaten.disziplinen || []).map(d =>
+    `<span class="my-chip" ${/wertung/i.test(d.name) && !d.scheibe ? 'style="border-color:var(--warn);color:var(--warn)"' : ''} title="${d.scheibe ? 'zugeordnet: ' + esc(d.scheibe) : 'keine Saison-Scheibe zugeordnet'}">${esc(d.name || '(ohne Namen)')} <b>${d.anzahl}</b>${d.scheibe ? ' → ' + esc(d.scheibe) : ''}</span>`).join('');
+  // Vereinskonvention: in die Vereinsabend-Wertung gehen nur Meyton-Scheiben
+  // mit "Wertung" im Namen – fehlt dafür eine Zuordnung, deutlich warnen.
+  const ohne = (myDaten.disziplinen || []).filter(d => /wertung/i.test(d.name) && !d.scheibe);
+  const ww = document.getElementById('my-wertung-warn');
+  ww.style.display = ohne.length ? '' : 'none';
+  ww.innerHTML = ohne.length ? `Wertungs-Scheibe${ohne.length > 1 ? 'n' : ''} ohne Zuordnung: <b>${ohne.map(d => esc(d.name) + ' (' + d.anzahl + ')').join(', ')}</b>
+    – wird nicht automatisch übernommen. Bitte in der Preisschießen-Verwaltung bei der passenden Scheibe als Meyton-Name eintragen
+    (oder eine eigene Scheibe anlegen).` : '';
+  const opts = sel => '<option value="">– keine –</option>' + myDaten.scheiben.map(sc =>
+    `<option value="${sc.id}" ${sc.id === sel ? 'selected' : ''}>${esc(sc.name)}</option>`).join('');
+  const zeilen = myDaten.zeilen.filter(z => !nurNeu || !z.importiert);
+  document.getElementById('my-tbody').innerHTML = zeilen.map(z => {
+    const ziel = myZiel[z.meyton_id] ?? z.scheibe_id;
+    const hinweise = [];
+    if (z.importiert) hinweise.push('<span class="my-ok">bereits importiert</span>');
+    if (ziel && !z.komplett && z.soll_schuesse) hinweise.push(`<span class="my-warn">unvollständig (${z.treffer - (z.ohne_lage || 0)}/${z.soll_schuesse})</span>`);
+    if (z.ohne_lage) hinweise.push(`<span class="my-warn" title="von Meyton aufgefüllte bzw. ungültige Schüsse (0P/inv) – werden als 0 übernommen">${z.ohne_lage}× aufgefüllt</span>`);
+    if (z.mehrere_tage) hinweise.push(`<span class="my-warn" title="letzter Schuss ${esc(z.letzter.slice(0,10))}">über mehrere Tage</span>`);
+    if (z.status) hinweise.push(esc(z.status));
+    if (z.hinweis) hinweise.push(`<span class="my-err">${esc(z.hinweis)}</span>`);
+    const schuetze = z.shooter_id
+      ? `<span class="my-ok" title="${z.shooter_ueber === 'pass' ? 'über Passnummer' : 'über den Namen'}">✓ ${z.shooter_ueber === 'pass' ? 'Pass' : 'Name'}</span>${z.teilnehmer_id ? '' : ' <span class="hint" title="wird beim Import angemeldet">neu</span>'}`
+      : `<span class="my-err">fehlt</span> <button type="button" class="btn-link btn-small" onclick="meytonAnlegen(['${z.meyton_id}'])">anlegen</button>`;
+    return `<tr class="${z.importiert ? 'done' : ''} ${z.vorschlag ? 'vorschlag' : ''}">
+      <td><input type="checkbox" ${z.importiert ? 'disabled' : ''} ${myHaken.has(z.meyton_id) ? 'checked' : ''}
+           onchange="this.checked ? myHaken.add('${z.meyton_id}') : myHaken.delete('${z.meyton_id}')"></td>
+      <td class="nowrap">${esc(z.tag.split('-').reverse().join('.'))} <span class="hint">${esc(z.erster.slice(11,16))}</span></td>
+      <td>${esc(z.nachname)}, ${esc(z.vorname)}</td>
+      <td>${esc(z.disziplin)}</td>
+      <td class="num">${z.treffer}</td><td class="num">${fmtNum(z.ringe, 1)}</td><td class="num">${fmtNum(z.zehntel, 1)}</td><td class="num">${fmtTeiler(z.teiler)}</td>
+      <td>${z.importiert ? esc(z.scheibe_name) : `<select onchange="myZiel['${z.meyton_id}'] = this.value; meytonListe()">${opts(ziel)}</select>`}</td>
+      <td class="nowrap">${schuetze}</td>
+      <td>${hinweise.join(' · ')}</td></tr>`;
+  }).join('') || '<tr><td colspan="11" class="hint">Keine Scheiben im Zeitraum.</td></tr>';
+  document.getElementById('my-list-title').textContent = `Gefundene Scheiben (${zeilen.length})`;
+}
+
+// Schützen anlegen – nacheinander im Fenster; danach weiter mit fertig()
+let myModalQueue = [], myModalFertig = null;
+async function meytonAnlegen(ids, fertig) {
+  const zeilen = myDaten.zeilen.filter(z => ids.includes(z.meyton_id) && !z.shooter_id);
+  // je Person nur einmal fragen
+  const gesehen = new Set();
+  myModalQueue = zeilen.filter(z => { const k = z.pass || (z.nachname + '|' + z.vorname); if (gesehen.has(k)) return false; gesehen.add(k); return true; });
+  myModalFertig = fertig || (async () => { await meytonVorschau(); });
+  if (!myClubs) {
+    try { myClubs = await api('/clubs'); } catch (e) { myClubs = []; }
+  }
+  meytonModalZeigen();
+}
+
+function meytonModalZeigen() {
+  const m = document.getElementById('my-modal');
+  if (!myModalQueue.length) { m.classList.remove('open'); const f = myModalFertig; myModalFertig = null; if (f) f(); return; }
+  const z = myModalQueue[0];
+  document.getElementById('my-m-rest').textContent = myModalQueue.length > 1 ? `noch ${myModalQueue.length - 1} weitere` : '';
+  document.getElementById('my-m-info').textContent = `Meyton: ${z.nachname}, ${z.vorname} · ${z.verein || 'ohne Verein'} · ${z.klasse || ''} · ${z.disziplin}`;
+  document.getElementById('my-m-nach').value = z.nachname;
+  document.getElementById('my-m-vor').value = z.vorname;
+  document.getElementById('my-m-pass').value = z.pass || '';
+  document.getElementById('my-m-geschl').value = z.geschlecht || '';
+  document.getElementById('my-m-geb').value = '';
+  const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9äöüß]/g, '');
+  const treffer = myClubs.find(c => norm(c.name) === norm(z.verein)) || myClubs.find(c => z.verein && norm(c.name).includes(norm(z.verein)));
+  document.getElementById('my-m-verein').innerHTML = '<option value="">– ohne –</option>' +
+    myClubs.map(c => `<option value="${c.id}" ${treffer && treffer.id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  document.getElementById('my-m-msg').style.display = 'none';
+  m.classList.add('open');
+  document.getElementById('my-m-nach').focus();
+}
+
+async function meytonModalAnlegen() {
+  const body = {last_name: document.getElementById('my-m-nach').value.trim(), first_name: document.getElementById('my-m-vor').value.trim(),
+    pass_no: document.getElementById('my-m-pass').value.trim(), gender: document.getElementById('my-m-geschl').value,
+    birth_date: document.getElementById('my-m-geb').value, club_id: document.getElementById('my-m-verein').value};
+  if (!body.last_name) { showMsg('my-m-msg', 'Nachname fehlt.', 'err'); return; }
+  try {
+    await api('/shooters/full', jsonOpts('POST', body));
+    myModalQueue.shift();
+    meytonModalZeigen();
+  } catch (e) { showMsg('my-m-msg', e.message, 'err'); }
+}
+
+function meytonModalWeiter(alle) {
+  if (alle) myModalQueue = []; else myModalQueue.shift();
+  meytonModalZeigen();
+}
+
+async function meytonImport() {
+  const auto = myRadio('my-modus') === 'auto';
+  const btn = document.getElementById('my-import-btn');
+  if (!auto && !myDaten) { await meytonVorschau(); showMsg('my-msg', 'Bitte die gewünschten Scheiben anhaken und erneut „Importieren“ drücken.', 'ok'); return; }
+  const daten = auto ? await meytonVorschau(true) : myDaten;
+  if (!daten) return;
+  const gewaehlt = auto ? daten.zeilen.filter(z => z.vorschlag) : daten.zeilen.filter(z => myHaken.has(z.meyton_id) && !z.importiert);
+  if (!gewaehlt.length) { showMsg('my-msg', 'Nichts zu importieren.', 'ok'); if (!auto) meytonListe(); return; }
+  const fehlend = gewaehlt.filter(z => !z.shooter_id && !z.hinweis).map(z => z.meyton_id);
+  const ausfuehren = async () => {
+    if (fehlend.length && myRadio('my-fehlt') === 'anlegen') {
+      // Zuordnung nach dem Anlegen neu laden, Auswahl beibehalten
+      const alt = new Set(myHaken), altZiel = {...myZiel};
+      await meytonVorschau(true);
+      if (!auto) { myHaken = new Set([...alt].filter(x => myDaten.zeilen.some(z => z.meyton_id === x))); myZiel = altZiel; }
+    }
+    const body = {...meytonParams(), auto};
+    if (!auto) body.auswahl = [...myHaken].map(m => ({meyton_id: m, scheibe_id: myZiel[m] || ''}));
+    btn.disabled = true;
+    document.getElementById('my-status').textContent = `importiere ${auto ? gewaehlt.length : body.auswahl.length} Scheiben …`;
+    try {
+      const r = await api(`/preisschiessen/${id}/meyton/import`, jsonOpts('POST', body));
+      meytonErgebnisZeigen(r);
+    } catch (e) { showMsg('my-msg', e.message, 'err'); }
+    btn.disabled = false;
+    await meytonVorschau(auto && document.getElementById('my-list-card').style.display === 'none');
+  };
+  if (fehlend.length && myRadio('my-fehlt') === 'anlegen') meytonAnlegen(fehlend, ausfuehren);
+  else ausfuehren();
+}
+
+function meytonErgebnisZeigen(r) {
+  document.getElementById('my-erg-card').style.display = '';
+  const cls = {ok: 'my-ok', fehler: 'my-err', uebersprungen: 'my-warn'};
+  const txt = {ok: 'übernommen', fehler: 'Fehler', uebersprungen: 'übersprungen'};
+  document.getElementById('my-erg').innerHTML = summaryHTML([
+    {label: 'übernommen', value: r.ok}, {label: 'übersprungen', value: r.uebersprungen}, {label: 'Fehler', value: r.fehler}]) +
+    `<table class="my-table"><thead><tr><th>Tag</th><th>Name</th><th>Saison-Scheibe</th><th>Status</th><th>Hinweis</th></tr></thead><tbody>` +
+    r.ergebnisse.map(e => `<tr><td class="nowrap">${esc((e.tag || '').split('-').reverse().join('.'))}</td><td>${esc(e.name)}</td><td>${esc(e.scheibe)}</td>
+      <td class="${cls[e.status]}">${txt[e.status] || esc(e.status)}</td><td>${esc(e.text)}</td></tr>`).join('') + '</tbody></table>';
+}
+
 </script>
-<script src="/role.js"></script>
+<script src="/role.js">
+</script>
 </body>
 </html>

@@ -85,7 +85,7 @@ class Anonymizer:
         h = _h(v)
         if k in ("birth_date", "geburtsdatum", "birthdate"):
             return f"{1950 + h % 55:04d}-{1 + h % 12:02d}-{1 + h % 28:02d}" + v[10:]
-        if k in ("pass_no", "passnr", "pass_number"):
+        if k in ("pass_no", "passnr", "pass_number", "pass"):
             return f"4180{h % 10000:04d}"
         if k == "email":
             return f"mitglied{h % 1000}@example.org"
@@ -108,6 +108,11 @@ class Anonymizer:
             return "ergebnisse@example.org"
         if k == "smtp_from_name":
             return "Musterverein e.V."
+        # Meyton-Zugang (Meyton-Import)
+        if k == "host":
+            return "192.168.0.200"
+        if k == "user":
+            return "meyton"
         return None
 
     def walk(self, obj, key=""):

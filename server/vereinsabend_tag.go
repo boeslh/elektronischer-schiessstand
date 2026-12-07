@@ -686,3 +686,116 @@ func (a *APIServer) deleteVereinsabendAnwesenheit(w http.ResponseWriter, r *http
 	}
 	return map[string]any{"ok": true}, nil
 }
+
+// ----------------------------------------------------------------------------
+// Saisonwertung – Einzelergebnisse eines Teilnehmers (Overlay in der
+// Saisonwertung): je Abend Ring-/Teiler-/Anwesenheitspunkte und die Scheiben
+// dieses Abends mit ihrem jeweils besten Ring/Teiler.
+// ----------------------------------------------------------------------------
+
+type VASaisonDetailScheibe struct {
+	KaufScheibeID  string     `json:"kauf_scheibe_id"`
+	SessionID      string     `json:"session_id"`
+	ScheibeName    string     `json:"scheibe_name"`
+	Discipline     string     `json:"discipline"`
+	StartedAt      *time.Time `json:"started_at"`
+	ShotsPerSeries int        `json:"shots_per_series"`
+	DecimalScoring bool       `json:"decimal_scoring"`
+	Ring           *float64   `json:"ring"`
+	Teiler         *float64   `json:"teiler"`
+	VorNachschuss  bool       `json:"vor_nachschuss"`
+	Teilnahme      bool       `json:"teilnahme"`
+}
+
+type VASaisonDetailAbend struct {
+	Tag               string                  `json:"tag"`
+	Ring              *float64                `json:"ring"`
+	Teiler            *float64                `json:"teiler"`
+	RingPunkte        float64                 `json:"ring_punkte"`
+	TeilerPunkte      float64                 `json:"teiler_punkte"`
+	AnwesenheitPunkte float64                 `json:"anwesenheit_punkte"`
+	Punkte            float64                 `json:"punkte"`
+	Scheiben          []VASaisonDetailScheibe `json:"scheiben"`
+}
+
+func (a *APIServer) getVereinsabendSaisonDetail(w http.ResponseWriter, r *http.Request) (any, error) {
+	ctx := r.Context()
+	ps, err := a.store.GetPreisschiessen(ctx, r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	wt, err := a.store.GetWertung(ctx, r.PathValue("wid"))
+	if err != nil || wt.PreisschiessenID != ps.ID || wt.Typ != "punkte_saison" {
+		return nil, &httpError{code: 404, msg: "Wertung nicht gefunden"}
+	}
+	tid := r.PathValue("tid")
+	all, err := loadPunkteSaisonRows(ctx, a.store.pool, wt)
+	if err != nil {
+		return nil, err
+	}
+	von, bis := dateOnly(ps.StartsOn), dateOnly(ps.EndsOn)
+	var raw []saisonRawRow
+	for _, x := range all {
+		tag := x.schiesstag.Format("2006-01-02")
+		if x.teilnehmerID != tid || !weekdayAllowed(x.schiesstag, ps.SaisonWochentage) ||
+			(von != "" && tag < von) || (bis != "" && tag > bis) {
+			continue
+		}
+		raw = append(raw, x)
+	}
+
+	// Scheiben je Tag (beste Serie/bester Schuss je Kauf-Scheibe)
+	type kk struct{ tag, ks string }
+	scheiben := map[kk]*VASaisonDetailScheibe{}
+	var reihenfolge []kk
+	for _, x := range raw {
+		k := kk{x.schiesstag.Format("2006-01-02"), x.kaufScheibeID}
+		sc, ok := scheiben[k]
+		if !ok {
+			sc = &VASaisonDetailScheibe{
+				KaufScheibeID: x.kaufScheibeID, SessionID: x.sessionID, ScheibeName: x.scheibeName,
+				Discipline: x.disziplin, StartedAt: x.startedAt, ShotsPerSeries: x.schussJeSerie,
+				DecimalScoring: x.zehntel, VorNachschuss: x.vorNachschuss, Teilnahme: x.teilnahme,
+			}
+			scheiben[k] = sc
+			reihenfolge = append(reihenfolge, k)
+		}
+		if x.teilnahme {
+			continue
+		}
+		if x.ringWert != nil && (sc.Ring == nil || *x.ringWert > *sc.Ring) {
+			sc.Ring = x.ringWert
+		}
+		if x.teilerWert != nil && (sc.Teiler == nil || *x.teilerWert < *sc.Teiler) {
+			sc.Teiler = x.teilerWert
+		}
+	}
+
+	tage := aggregatePunkteSaisonTage(raw, wt, ps.SaisonWochentage)
+	abende := make([]VASaisonDetailAbend, 0, len(tage))
+	for _, t := range tage {
+		ab := VASaisonDetailAbend{
+			Tag: t.tag, Ring: t.ringWert, Teiler: t.teilerWert,
+			RingPunkte: t.ringPunkte, TeilerPunkte: t.teilerPunkte, AnwesenheitPunkte: t.anwPunkte,
+			Punkte: t.punkte(), Scheiben: []VASaisonDetailScheibe{},
+		}
+		for _, k := range reihenfolge {
+			if k.tag == t.tag {
+				ab.Scheiben = append(ab.Scheiben, *scheiben[k])
+			}
+		}
+		sort.SliceStable(ab.Scheiben, func(i, j int) bool {
+			if ab.Scheiben[i].Teilnahme != ab.Scheiben[j].Teilnahme {
+				return !ab.Scheiben[i].Teilnahme
+			}
+			a, b := ab.Scheiben[i].StartedAt, ab.Scheiben[j].StartedAt
+			return a != nil && (b == nil || a.Before(*b))
+		})
+		abende = append(abende, ab)
+	}
+	sort.Slice(abende, func(i, j int) bool { return abende[i].Tag < abende[j].Tag })
+	return map[string]any{
+		"wertung_id": wt.ID, "short_desc": wt.ShortDesc, "wertungsfeld": wt.Wertungsfeld,
+		"abende": abende,
+	}, nil
+}

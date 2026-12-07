@@ -16,6 +16,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -65,6 +66,9 @@ type Preisschiessen struct {
 	// Speichern optional - fehlt der Block (andere Seiten, die die
 	// Grunddaten speichern), bleiben die Einstellungen unveraendert.
 	ManualEntry *PSManualEntry `json:"manual_entry,omitempty"`
+	// MeytonStarterliste: vorgeschlagene Starterliste im Meyton-Import
+	// (migrations/104, nur lesen - gesetzt über PUT …/meyton/starterliste).
+	MeytonStarterliste string `json:"meyton_starterliste"`
 }
 
 // PSManualEntry: Einstellungen der manuellen Ergebniserfassung.
@@ -107,6 +111,9 @@ type PSScheibe struct {
 	// bei "papier" verlangt der Kauf-Dialog eine physische Seriennummer
 	// (ps_kauf_scheiben.physical_serial_no, siehe migrations/056).
 	ScoringMode string `json:"scoring_mode"`
+	// MeytonMuster: Meyton-Scheibenname(n) als regulärer Ausdruck für den
+	// Meyton-Import (migrations/104), leer = keine Zuordnung.
+	MeytonMuster string `json:"meyton_muster"`
 }
 
 type PSSetItem struct {
@@ -211,6 +218,10 @@ type CartItem struct {
 	// fortlaufenden Nummern verwendet werden. Bei "set" gilt sie fuer die
 	// (einzige) darin enthaltene Papierscheibe, falls vorhanden.
 	PhysicalSerial string `json:"physical_serial"`
+	// ohnePruefung: Kauf ohne Klassen-/Vereins-/Set-Voraussetzung und
+	// Höchstmengen (nur serverseitig, z.B. Meyton-Import - Nutzervorgabe
+	// 2026-12-07); nie aus einem Request-Body.
+	ohnePruefung bool
 }
 
 // PSScheibeTyp ist eine wählbare Scheiben-ART (nicht die einzelne
@@ -323,11 +334,11 @@ func (s *Store) GetPreisschiessen(ctx context.Context, id string) (Preisschiesse
 		SELECT id, name, COALESCE(starts_on::text,''), COALESCE(ends_on::text,''),
 		       shooting_type, max_negative_guthaben, active, sets_at_standpc, aktuell,
 		       kind, saison_wochentage, vorschiessen_erlaubt, nachschiessen_erlaubt, beste_x_abende,
-		       manual_papier, manual_elektronik, manual_granularity, manual_neue_scheibe
+		       manual_papier, manual_elektronik, manual_granularity, manual_neue_scheibe, meyton_starterliste
 		FROM preisschiessen WHERE id=$1`, id,
 	).Scan(&p.ID, &p.Name, &p.StartsOn, &p.EndsOn, &p.ShootingType, &p.MaxNegativeGuthaben, &p.Active, &p.SetsAtStandpc, &p.Aktuell,
 		&p.Kind, &p.SaisonWochentage, &p.VorschiessenErlaubt, &p.NachschiessenErlaubt, &p.BesteXAbende,
-		&m.Papier, &m.Elektronik, &m.Granularity, &m.NeueScheibe)
+		&m.Papier, &m.Elektronik, &m.Granularity, &m.NeueScheibe, &p.MeytonStarterliste)
 	p.ManualEntry = m
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, &httpError{code: 404, msg: "Preisschießen nicht gefunden"}
@@ -477,7 +488,8 @@ func (s *Store) ListScheiben(ctx context.Context, preisschiessenID string) ([]PS
 		       COALESCE((SELECT array_agg(class_id::text) FROM ps_scheibe_classes WHERE scheibe_id = sc.id), '{}'),
 		       COALESCE((SELECT array_agg(required_set_id::text) FROM ps_scheibe_requires_set WHERE scheibe_id = sc.id), '{}'),
 		       d.scoring_mode,
-		       COALESCE((SELECT array_agg(club_id::text) FROM ps_scheibe_clubs WHERE scheibe_id = sc.id), '{}')
+		       COALESCE((SELECT array_agg(club_id::text) FROM ps_scheibe_clubs WHERE scheibe_id = sc.id), '{}'),
+		       sc.meyton_muster
 		FROM ps_scheiben sc
 		JOIN disciplines d ON d.id = sc.discipline_id
 		WHERE sc.preisschiessen_id = $1
@@ -491,7 +503,7 @@ func (s *Store) ListScheiben(ctx context.Context, preisschiessenID string) ([]PS
 		var x PSScheibe
 		if err := rows.Scan(&x.ID, &x.PreisschiessenID, &x.Name, &x.DisciplineID, &x.DisciplineName,
 			&x.Price, &x.TargetColor, &x.StandaloneErlaubt, &x.Active, &x.SortOrder, &x.MaxProTeilnehmer,
-			&x.MaxProTag, &x.AuswertungUnsichtbar, &x.ClassIDs, &x.RequiredSetIDs, &x.ScoringMode, &x.ClubIDs); err != nil {
+			&x.MaxProTag, &x.AuswertungUnsichtbar, &x.ClassIDs, &x.RequiredSetIDs, &x.ScoringMode, &x.ClubIDs, &x.MeytonMuster); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -504,11 +516,12 @@ func (s *Store) CreateScheibe(ctx context.Context, x PSScheibe) (string, error) 
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO ps_scheiben
 		  (preisschiessen_id, name, discipline_id, price, target_color, standalone_erlaubt, active, sort_order,
-		   max_pro_teilnehmer, max_pro_tag, auswertung_unsichtbar)
-		VALUES ($1,$2,$3,$4,NULLIF($5,''),$6,$7,$8,$9,$10,$11)
+		   max_pro_teilnehmer, max_pro_tag, auswertung_unsichtbar, meyton_muster)
+		VALUES ($1,$2,$3,$4,NULLIF($5,''),$6,$7,$8,$9,$10,$11,$12)
 		RETURNING id`,
 		x.PreisschiessenID, x.Name, x.DisciplineID, x.Price, x.TargetColor,
 		x.StandaloneErlaubt, x.Active, x.SortOrder, x.MaxProTeilnehmer, x.MaxProTag, x.AuswertungUnsichtbar,
+		strings.TrimSpace(x.MeytonMuster),
 	).Scan(&id)
 	return id, err
 }
@@ -518,11 +531,11 @@ func (s *Store) UpdateScheibe(ctx context.Context, x PSScheibe) error {
 		UPDATE ps_scheiben SET
 		  name = $1, discipline_id = $2, price = $3, target_color = NULLIF($4,''),
 		  standalone_erlaubt = $5, active = $6, sort_order = $7, max_pro_teilnehmer = $8,
-		  max_pro_tag = $9, auswertung_unsichtbar = $10
+		  max_pro_tag = $9, auswertung_unsichtbar = $10, meyton_muster = $12
 		WHERE id = $11`,
 		x.Name, x.DisciplineID, x.Price, x.TargetColor,
 		x.StandaloneErlaubt, x.Active, x.SortOrder, x.MaxProTeilnehmer,
-		x.MaxProTag, x.AuswertungUnsichtbar, x.ID,
+		x.MaxProTag, x.AuswertungUnsichtbar, x.ID, strings.TrimSpace(x.MeytonMuster),
 	)
 	return err
 }
@@ -1543,7 +1556,10 @@ func (s *Store) BuchAufladung(ctx context.Context, teilnehmerID string, betrag f
 func (s *Store) purchaseItem(ctx context.Context, tx pgx.Tx, teilnehmerID, preisschiessenID string, item CartItem) (string, float64, error) {
 	var preis float64
 	var err error
-	if item.Typ == "scheibe" {
+	if item.ohnePruefung && item.Typ == "scheibe" {
+		err = tx.QueryRow(ctx, `SELECT price FROM ps_scheiben WHERE id = $1 AND preisschiessen_id = $2`,
+			item.ScheibeID, preisschiessenID).Scan(&preis)
+	} else if item.Typ == "scheibe" {
 		err = tx.QueryRow(ctx, `
 			SELECT sc.price FROM ps_scheiben sc
 			WHERE sc.id = $1 AND sc.active AND sc.standalone_erlaubt
@@ -2970,6 +2986,9 @@ func (a *APIServer) createScheibe(w http.ResponseWriter, r *http.Request) (any, 
 	if err != nil || body.Name == "" || body.DisciplineID == "" {
 		return nil, errors.New("name und discipline_id erforderlich")
 	}
+	if _, err := meytonMusterRegexp(body.MeytonMuster); err != nil {
+		return nil, errBadRequest("Meyton-Name: ungültiger regulärer Ausdruck (" + err.Error() + ")")
+	}
 	body.PreisschiessenID = r.PathValue("id")
 	body.Active = true
 	id, err := a.store.CreateScheibe(r.Context(), body)
@@ -2987,6 +3006,9 @@ func (a *APIServer) updateScheibe(w http.ResponseWriter, r *http.Request) (any, 
 	body, err := decodeBody[PSScheibe](r)
 	if err != nil || body.Name == "" || body.DisciplineID == "" {
 		return nil, errors.New("name und discipline_id erforderlich")
+	}
+	if _, err := meytonMusterRegexp(body.MeytonMuster); err != nil {
+		return nil, errBadRequest("Meyton-Name: ungültiger regulärer Ausdruck (" + err.Error() + ")")
 	}
 	body.ID = r.PathValue("sid")
 	if err := a.store.UpdateScheibe(r.Context(), body); err != nil {

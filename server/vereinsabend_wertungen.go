@@ -107,6 +107,15 @@ type saisonRawRow struct {
 	vorNachschuss bool
 	ringWert      *float64
 	teilerWert    *float64
+	// fuer die Detailansicht eines Teilnehmers (getVereinsabendSaisonDetail)
+	kaufScheibeID string
+	sessionID     string
+	scheibeName   string
+	startedAt     *time.Time
+	disziplin     string
+	schussJeSerie int
+	zehntel       bool
+	teilnahme     bool
 }
 
 // loadPunkteSaisonRows liest die Rohdaten fuer eine typ='punkte_saison'-
@@ -146,9 +155,12 @@ func loadPunkteSaisonRows(ctx context.Context, pool *pgxpool.Pool, w PSWertung) 
 		       COALESCE(ks.schiesstag_override, s.finished_at::date) AS schiesstag,
 		       ks.ist_vor_nachschuss,
 		       svr.wert * ws.faktor AS ring_wert,
-		       svt.wert * ws.faktor_teiler AS teiler_wert
+		       svt.wert * ws.faktor_teiler AS teiler_wert,
+		       ks.id, s.id, psc.name, s.started_at, d.name, d.shots_per_series, d.decimal_scoring,
+		       d.scoring_mode = 'teilnahme'
 		FROM ps_wertung_scheiben ws
 		JOIN ps_scheiben psc      ON psc.id = ws.scheibe_id
+		JOIN disciplines d        ON d.id = psc.discipline_id
 		JOIN ps_kauf_scheiben ks  ON ks.scheibe_id = ws.scheibe_id
 		JOIN ps_kaeufe k          ON k.id = ks.kauf_id
 		JOIN ps_teilnehmer pt     ON pt.id = k.teilnehmer_id
@@ -173,7 +185,8 @@ func loadPunkteSaisonRows(ctx context.Context, pool *pgxpool.Pool, w PSWertung) 
 	for rows.Next() {
 		var x saisonRawRow
 		if err := rows.Scan(&x.teilnehmerID, &x.startNr, &x.nachname, &x.vorname,
-			&x.verein, &x.klasse, &x.schiesstag, &x.vorNachschuss, &x.ringWert, &x.teilerWert); err != nil {
+			&x.verein, &x.klasse, &x.schiesstag, &x.vorNachschuss, &x.ringWert, &x.teilerWert,
+			&x.kaufScheibeID, &x.sessionID, &x.scheibeName, &x.startedAt, &x.disziplin, &x.schussJeSerie, &x.zehntel, &x.teilnahme); err != nil {
 			rows.Close()
 			return nil, err
 		}

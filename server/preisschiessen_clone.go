@@ -35,6 +35,9 @@ type scheibeSrc struct {
 	standaloneErlaubt, actv bool
 	sortOrder               int
 	maxProTeilnehmer        *int
+	meytonMuster            string
+	maxProTag               *int
+	auswertungUnsichtbar    bool
 }
 
 type setSrc struct {
@@ -69,10 +72,14 @@ func (s *Store) ClonePreisschiessen(ctx context.Context, sourceID, newName strin
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO preisschiessen (name, starts_on, ends_on, shooting_type,
 		                             max_negative_guthaben, active, sets_at_standpc,
-		                             manual_papier, manual_elektronik, manual_granularity, manual_neue_scheibe)
+		                             manual_papier, manual_elektronik, manual_granularity, manual_neue_scheibe,
+		                             kind, saison_wochentage, vorschiessen_erlaubt, nachschiessen_erlaubt,
+		                             beste_x_abende, meyton_starterliste)
 		SELECT $2, starts_on, ends_on, shooting_type,
 		       max_negative_guthaben, active, sets_at_standpc,
-		       manual_papier, manual_elektronik, manual_granularity, manual_neue_scheibe
+		       manual_papier, manual_elektronik, manual_granularity, manual_neue_scheibe,
+		       kind, saison_wochentage, vorschiessen_erlaubt, nachschiessen_erlaubt,
+		       beste_x_abende, meyton_starterliste
 		FROM preisschiessen WHERE id=$1
 		RETURNING id`, sourceID, newName,
 	).Scan(&newPSID); err != nil {
@@ -86,7 +93,7 @@ func (s *Store) ClonePreisschiessen(ctx context.Context, sourceID, newName strin
 	scheibeIDMap := map[string]string{}
 	scRows, err := tx.Query(ctx, `
 		SELECT id, name, discipline_id, price, target_color, standalone_erlaubt,
-		       active, sort_order, max_pro_teilnehmer
+		       active, sort_order, max_pro_teilnehmer, meyton_muster, max_pro_tag, auswertung_unsichtbar
 		FROM ps_scheiben WHERE preisschiessen_id=$1`, sourceID)
 	if err != nil {
 		return "", err
@@ -95,7 +102,7 @@ func (s *Store) ClonePreisschiessen(ctx context.Context, sourceID, newName strin
 	for scRows.Next() {
 		var x scheibeSrc
 		if err := scRows.Scan(&x.id, &x.name, &x.disciplineID, &x.price, &x.targetColor,
-			&x.standaloneErlaubt, &x.actv, &x.sortOrder, &x.maxProTeilnehmer); err != nil {
+			&x.standaloneErlaubt, &x.actv, &x.sortOrder, &x.maxProTeilnehmer, &x.meytonMuster, &x.maxProTag, &x.auswertungUnsichtbar); err != nil {
 			scRows.Close()
 			return "", err
 		}
@@ -109,10 +116,12 @@ func (s *Store) ClonePreisschiessen(ctx context.Context, sourceID, newName strin
 		var newID string
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO ps_scheiben (preisschiessen_id, name, discipline_id, price, target_color,
-			                          standalone_erlaubt, active, sort_order, max_pro_teilnehmer)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+			                          standalone_erlaubt, active, sort_order, max_pro_teilnehmer, meyton_muster,
+			                          max_pro_tag, auswertung_unsichtbar)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
 			newPSID, x.name, x.disciplineID, x.price, x.targetColor,
-			x.standaloneErlaubt, x.actv, x.sortOrder, x.maxProTeilnehmer,
+			x.standaloneErlaubt, x.actv, x.sortOrder, x.maxProTeilnehmer, x.meytonMuster,
+			x.maxProTag, x.auswertungUnsichtbar,
 		).Scan(&newID); err != nil {
 			return "", err
 		}
