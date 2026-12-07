@@ -3,16 +3,22 @@
 Eine **Vereinsabend-Saison** begleitet den regelmäßigen Schießabend des
 Vereins über ein ganzes Jahr: an festen Wochentagen geschossene Scheiben
 werden zu Tages- und Saisonwertungen zusammengefasst, die Anwesenheit wird
-mitgezählt. Verkauf, Guthaben, Teilnehmer und Wertungen laufen über dieselbe
-Oberfläche wie das [Preisschießen](04-preisschiessen.md).
+mitgezählt.
+
+Eine Saison wird in der Kachel [Preis- & Vereinsschießen](04-preisschiessen.md)
+geführt: Verkauf, Guthaben, Teilnehmer und Wertungen laufen dort wie beim
+Preisschießen. Steht unter Verwaltung die Art auf „Vereinsabend-Saison“,
+erscheint zusätzlich der Reiter **Vereinsabend** mit den unten beschriebenen
+Unterreitern.
+
+![Reiter Vereinsabend im Preis- & Vereinsschießen](bilder/vereinsabend-reiter.png)
 
 ## Saisons
 
-Übersicht aller Saisons mit Zeitraum und Status. Von hier gelangt man in die
-jeweilige Saison; neue Saisons werden über die Preisschießen-Liste mit der Art
-„Vereinsabend-Saison“ angelegt.
-
-![Vereinsabend-Saisons](bilder/vereinsabend-liste.png)
+Saisons stehen zusammen mit den Preisschießen in der Liste (oben rechts
+„Liste“), gekennzeichnet mit „Vereinsabend“. Ein Klick öffnet die Saison direkt
+im Reiter Vereinsabend. Neue Saisons entstehen über „+ Neue
+Vereinsabend-Saison“ oder durch Umstellen der Art eines Preisschießens.
 
 ## Tagesergebnisse
 
@@ -69,7 +75,7 @@ Trefferbild, Teiler und alle Wertungen wie bei eigenen Scheiben funktionieren.
   „Saison-2025-2026“); ★ merkt die gewählte Liste als Standard der Saison.
 - **Scheiben:** „zugeordnete Scheiben“ nimmt nur Meyton-Scheiben, die einer
   Saison-Scheibe zugeordnet sind. Die Zuordnung steht in der
-  Preisschießen-Verwaltung bei jeder Scheibe im Feld **Meyton-Name**
+  Verwaltung unter Scheiben im Feld **Meyton-Name**
   (z. B. „LG40 Jahreswertung“, mehrere Namen mit `|`, regulärer Ausdruck
   über den ganzen Namen). Alternativ ein eigener Ausdruck oder alle Scheiben
   im Zeitraum.
@@ -108,7 +114,5 @@ Trefferbild, Teiler und alle Wertungen wie bei eigenen Scheiben funktionieren.
   zählen.
 - **Abweichender Wochentag:** Scheiben, die an einem anderen Tag geschossen
   wurden, als Vor-/Nachschuss einem Abend zuordnen oder bewusst ignorieren.
-- Link zur Preisschießen-Oberfläche für Kasse, Teilnehmer, Scheiben und
-  Wertungen.
 
 ![Verwaltung](bilder/vereinsabend-verwaltung.png)

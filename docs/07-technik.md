@@ -22,9 +22,8 @@ Gruppe zeigt die wichtigsten aktuellen Werte:
    Kalibrierungen zusammen“ und den Gruppen
    - *Gespeicherte Kalibrierungen laden* (nach Stand gefiltert, mit
      Erfassungsmodus und Zonen; SHOW-Ausgabe des Geräts übernehmen),
-   - *Grundwerte* – gelten für jeden Treffer: Mikrofon-Anordnung (ab Firmware
-     4.20 „schräg zur Mitte“, ältere Schüsse „flach“), Temperatur (daraus die
-     Schallgeschwindigkeit), Nachkorrektur OFFSETX/Y, Entfernungskorrektur
+   - *Grundwerte* – gelten für jeden Treffer: Mikrofon-Anordnung,
+     Temperatur (daraus die Schallgeschwindigkeit), Nachkorrektur OFFSETX/Y, Entfernungskorrektur
      DIST0–DIST5 je Mikrofon,
    - *Zonen* – eigene Werte je Bereich der Scheibe (siehe unten),
    - *Auswerteverfahren* – Kugeldurchmesser-Korrektur (Standard 30 %),
@@ -54,20 +53,17 @@ Kalibrierung bestimmt Grundwerte **und** Zonen; Rest-Fehler, Σ9 und der
 Foto-Einzelschritt ändern nur die Grundwerte – sind Zonen eingeschaltet,
 weist die Seite darauf hin, dass deren Sätze dann ggf. nicht mehr passen.
 
-### Mikrofon-Anordnung und Kalibrierwerte (ab Firmware 4.20)
+### Mikrofon-Anordnung und Kalibrierwerte
 
-Seit Firmware 4.20.0 stehen die Mikrofone schräg auf die Scheibenmitte
-ausgerichtet; ihre Positionen (x/y/z je Mikrofon) sind fest in der Firmware
-hinterlegt. Kalibriert wird je Mikrofon eine **Entfernungskorrektur**
-(DIST0–DIST5, 0,001 mm, ±10 mm): sie verschiebt das Mikrofon entlang seiner
-Linie zur Scheibenmitte. Die Schallgeschwindigkeit ergibt sich nur noch aus
-der Temperatur (DHT22 oder Ersatztemperatur TEMP, Standard 20 °C =
-343,2 m/s). Standoff, Mikrofon-Halbabstand, Timing-Offsets (OFS0–OFS5) und
-die feste Schallgeschwindigkeit gibt es nicht mehr. Kalibrierungen und
-Zonen-Sätze älterer Firmware passen nicht zur neuen Anordnung und müssen neu
-bestimmt werden; der Stand-PC lehnt es ab, sie auf ein Gerät mit neuer
-Firmware zurückzuspielen, ebenso eine Simulator-Freigabe für eine andere
-Anordnung.
+Die Mikrofone stehen schräg auf die Scheibenmitte ausgerichtet; ihre
+Positionen (x/y/z je Mikrofon) sind fest in der Firmware hinterlegt.
+Kalibriert wird je Mikrofon eine **Entfernungskorrektur** (DIST0–DIST5,
+0,001 mm, ±10 mm): sie verschiebt das Mikrofon entlang seiner Linie zur
+Scheibenmitte. Die Schallgeschwindigkeit ergibt sich aus der Temperatur
+(DHT22 oder Ersatztemperatur TEMP, Standard 20 °C = 343,2 m/s).
+Kalibrierungen und Zonen-Sätze gelten nur für die Mikrofon-Anordnung, für die
+sie bestimmt wurden; der Stand-PC lehnt Kalibrierungen und
+Simulator-Freigaben für eine andere Anordnung ab.
 
 **Positionen der Mikrofone** (Anordnung „angled“, Stand der Vermessung vom
 15.11.2026). Ursprung ist der Mittelpunkt der Papierscheibe, x nach rechts,
@@ -87,18 +83,8 @@ des Messelements rechnen Firmware und Simulator.
 der Papierebene. *Richtung in der Ebene*: Winkel gegenüber der x-Achse, von
 der Seitenwand aus gesehen.
 
-Bis zu dieser Vermessung waren x = ∓109 / ∓113, y = ±75 / 0, z = 24 / 25
-eingetragen (Abstand 134,47 / 115,73 mm). Die Messelemente liegen damit
-1,71 mm (oben/unten) bzw. 1,46 mm (mitte) weiter vom Mittelpunkt entfernt
-als bisher angenommen; quer zur Linie weichen sie 0,99 bzw. 0,45 mm ab.
-Den Längsanteil hätte die Kalibrierung über DIST ausgeglichen, den
-Queranteil nicht. Mit den korrigierten Positionen liegt DIST bei einem
-korrekt aufgebauten Stand nahe 0 – größere Werte zeigen tatsächliche
-Abweichungen beim Einbau (Distanzkontrolle). DIST-Werte, die mit den alten
-Positionen kalibriert wurden, sind entsprechend um rund +1,5 bis +1,7 mm
-verschoben und sollten neu kalibriert werden. Schüsse von Geräten, die noch
-die alten Positionen melden, erkennt der Simulator weiterhin als „angled“
-und rechnet sie mit den korrigierten Positionen nach.
+Bei einem korrekt aufgebauten Stand liegt DIST nahe 0 – größere Werte zeigen
+tatsächliche Abweichungen beim Einbau (Distanzkontrolle).
 
 ### Zonen-Kalibrierung
 
@@ -224,8 +210,7 @@ Verschiebung aller Schüsse in y lässt sich mit der Bandkontrolle deshalb nicht
 erkennen.
 
 Der Maßstab hängt an der Bandbreite. Ist das Band z. B. nur 89 mm breit,
-erscheint der gemessene Vorschub um gut 1 % zu klein. Eine geplante Schablone
-mit seitlichem Lineal soll den Maßstab künftig unabhängig davon liefern.
+erscheint der gemessene Vorschub um gut 1 % zu klein.
 
 ## Gerätekonfiguration
 
@@ -250,8 +235,9 @@ verteilt.
 
 ## Anbindung über Serial-to-Ethernet-Adapter
 
-Ab Firmware 4.23 kann die Messplatine statt über WLAN (oder zusätzlich) über
-einen Serial-to-Ethernet-Adapter an das Netzwerk angebunden werden. Der
+Die Messplatine kann statt über WLAN (oder zusätzlich) über einen
+Serial-to-Ethernet-Adapter an das Netzwerk angebunden werden (Firmware ab
+4.23). Der
 Adapter hängt an einem eigenen UART der Platine (ESP32-TX GPIO33 → RX des
 Adapters, GPIO32 ← TX, GND; 3,3-V-Pegel, 115200 8N1 ohne Flusskontrolle).
 

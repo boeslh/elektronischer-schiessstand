@@ -128,10 +128,16 @@ def install_anon(ctx):
 # Szenen
 # ---------------------------------------------------------------------------
 
-def server_pages(ctx, ids):
+def start_page(ctx, ids):
     p = ctx.new_page()
     goto(p, SERVER + "/")
     shot(p, "start", full=True)
+    p.close()
+
+
+def server_pages(ctx, ids):
+    start_page(ctx, ids)
+    p = ctx.new_page()
 
     goto(p, SERVER + "/lanes", 1500)
     shot(p, "standsteuerung")
@@ -240,9 +246,17 @@ def preisschiessen_pages(ctx, ids):
 
 def vereinsabend_pages(ctx, ids):
     p = ctx.new_page()
-    goto(p, SERVER + "/vereinsabende-liste")
-    shot(p, "vereinsabend-liste")
-    goto(p, SERVER + f"/vereinsabende?id={ids['saison']}", 1500)
+    # Reiter "Vereinsabend" im Preis- & Vereinsschießen (Saison vorgewählt)
+    goto(p, SERVER + "/", 300)
+    p.evaluate("id => localStorage.setItem('ps_current_id', id)", ids['saison'])
+    goto(p, SERVER + "/preisschiessen?tab=vereinsabend", 1500)
+    # Abend mit den meisten Ergebnissen statt "heute"
+    p.evaluate("u => document.getElementById('va-frame').src = u",
+               f"/vereinsabende?embed=1&id={ids['saison']}&datum={ids['saison_tag']}#ergebnisse")
+    p.wait_for_timeout(3000)
+    shot(p, "vereinsabend-reiter")
+    # Unterreiter: eingebettete Ansicht wie im Reiter
+    goto(p, SERVER + f"/vereinsabende?embed=1&id={ids['saison']}&datum={ids['saison_tag']}#ergebnisse", 1500)
     shot(p, "vereinsabend-tagesergebnisse")
     for tab, name in [("Tageswertung", "vereinsabend-tageswertung"), ("Saisonwertung", "vereinsabend-saisonwertung"),
                       ("Anwesenheit", "vereinsabend-anwesenheit"), ("Verwaltung", "vereinsabend-verwaltung")]:
@@ -258,7 +272,7 @@ def meyton_import(ctx, ids):
         print("  (keine Saison mit Meyton-Starterliste - übersprungen)")
         return
     p = ctx.new_page()
-    goto(p, SERVER + f"/vereinsabende?id={ids['saison_meyton']}", 1500)
+    goto(p, SERVER + f"/vereinsabende?embed=1&id={ids['saison_meyton']}", 1500)
     p.locator(".tab-btn", has_text=re.compile("^Meyton-Import$")).first.click()
     p.wait_for_timeout(2500)
     p.fill("#my-von", "2025-01-10")
@@ -547,6 +561,7 @@ def wertmaschine(ctx, ids):
 
 
 SCENES = {
+    "start": start_page,
     "server": server_pages,
     "preisschiessen": preisschiessen_pages,
     "vereinsabend": vereinsabend_pages,
@@ -563,7 +578,7 @@ SCENES = {
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    wanted = sys.argv[1:] or list(SCENES)
+    wanted = sys.argv[1:] or [n for n in SCENES if n != "start"]  # start steckt in "server"
     sql(f"INSERT INTO ui_role_sessions(token, role_key, browser_session) VALUES ('{TOKEN}','admin',true) "
         "ON CONFLICT (token) DO UPDATE SET last_seen_at=now()")
     global ANON
@@ -582,6 +597,9 @@ def main():
                        "WHERE d.decimal_scoring AND (SELECT count(*) FROM shots s WHERE s.session_id=se.id "
                        "AND s.kind='match')=30 ORDER BY se.started_at DESC LIMIT 1"),
     }
+    ids["saison_tag"] = sql("SELECT COALESCE(ks.schiesstag_override, s.finished_at::date) FROM ps_kauf_scheiben ks "
+                            "JOIN sessions s ON s.id=ks.session_id WHERE ks.preisschiessen_id='%s' "
+                            "GROUP BY 1 ORDER BY count(*) DESC, 1 DESC LIMIT 1" % ids["saison"]) or ""
     ids["runde"] = sql("SELECT id FROM events WHERE type='runde' ORDER BY starts_on DESC NULLS LAST LIMIT 1")
     ids["anz_runde"] = sql("SELECT id FROM anzeige_config WHERE type='runde' ORDER BY id LIMIT 1")
     ids["anz_rwkdyn"] = sql("SELECT id FROM anzeige_config WHERE type='rwk_dynamisch' ORDER BY id LIMIT 1")

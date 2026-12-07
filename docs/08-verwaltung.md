@@ -42,7 +42,7 @@ Nur für Admin. Je Rolle wird festgelegt:
 
 - **Passwort** (optional, gemeinsam für alle, die die Rolle nutzen)
 - Sonderrechte **Ergebnisse korrigieren** und **Preisschießen verwalten**
-  (anlegen, bearbeiten, löschen)
+  (Preisschießen und Vereinsabend-Saisons anlegen, bearbeiten, löschen)
 - sichtbare **Kacheln** der Startseite
 
 Die vier eingebauten Rollen lassen sich nicht löschen; weitere Rollen können
@@ -105,12 +105,12 @@ Adapter 2–3 Minuten); nach dem Neustart prüft der Stand-PC die Version und
 bestätigt sie. Ohne Bestätigung startet das Gerät nach 3 Minuten wieder die
 bisherige Firmware. Jede einmal gebaute Firmware bleibt mit Version und Commit
 erhalten; je Stand lässt sich jede passende Version auswählen (Upgrade oder
-Downgrade). OTA gibt es ab Firmware 4.24.0 – ältere Geräte einmalig
-per USB aktualisieren.
+Downgrade). Voraussetzung für OTA ist Firmware ab 4.24.0 auf dem Gerät;
+sonst das Gerät einmalig per USB aktualisieren.
 
 Voraussetzungen: Internetzugang des Server-Rechners und der Update-Dienst,
-der einmalig mit dem Installationspaket ab Version 0.9.9
-(`sudo ./install.sh`) eingerichtet wird. Ausgeführt wird das Update von
+der einmalig mit dem Installationspaket (`sudo ./install.sh`) eingerichtet
+wird. Ausgeführt wird das Update von
 diesem Dienst (`schiessstand-update`), nicht vom Server selbst.
 
 ## Archiv

@@ -1,21 +1,26 @@
-# 4. Preisschießen
+# 4. Preis- & Vereinsschießen
 
-Das Modul Preisschießen bildet ein komplettes Preis- oder Traditionsschießen
-ab: Teilnehmer anmelden, Scheiben und Sets verkaufen, Kasse führen, am Stand
+Die Kachel **Preis- & Vereinsschießen** bildet ein komplettes Preis- oder
+Traditionsschießen ab: Teilnehmer anmelden, Scheiben und Sets verkaufen, Kasse führen, am Stand
 schießen lassen, Wertungen berechnen und Gewinne zuordnen. Die
-[Vereinsabend-Saison](05-vereinsabend.md) nutzt dieselbe Grundlage.
+[Vereinsabend-Saison](05-vereinsabend.md) nutzt dieselbe Grundlage und
+bekommt zusätzlich den Reiter **Vereinsabend**.
 
 ## Alle Preisschießen
 
-Über „Liste“ (oben rechts) erreicht man alle Preisschießen und Saisons. Dort
-werden neue angelegt; das aktuell bearbeitete wählt man oben rechts in der
-Auswahlliste.
+Über „Liste“ (oben rechts) erreicht man alle Preisschießen und
+Vereinsabend-Saisons; Saisons sind mit „Vereinsabend“ gekennzeichnet und
+öffnen sich direkt im Reiter Vereinsabend. Dort werden neue Preisschießen und
+Saisons angelegt. **Klonen** legt eine Kopie mit allen Einstellungen,
+Scheiben, Sets und Wertungen an (ohne Teilnehmer). Das aktuell bearbeitete
+Preisschießen wählt man oben rechts in der Auswahlliste.
 
 ![Liste aller Preisschießen](bilder/preisschiessen-liste.png)
 
 ## Anmeldung
 
-Mitglied über Nach- oder Vorname suchen oder direkt neu anlegen. Danach geht
+Mitglied suchen (siehe [Namenssuche](01-ueberblick.md#namenssuche)) oder
+direkt neu anlegen. Danach geht
 es automatisch in der Kasse weiter.
 
 ![Anmeldung](bilder/ps-anmeldung.png)
@@ -32,8 +37,6 @@ Je Scheibe lassen sich zwei Grenzen einstellen:
 - **Maximale Anzahl pro Teilnehmer:** gilt beim Kaufen und zählt nur
   einzeln gekaufte Scheiben, keine Scheiben aus Sets.
 - **Maximal pro Tag schießen:** gilt nur beim Schießen, nicht beim Kaufen.
-- **Meyton-Name:** Name der Scheibe in einer Meyton-Anlage für den
-  [Meyton-Import](05-vereinsabend.md#meyton-import) (regulärer Ausdruck, mehrere mit `|`).
   Ein Set mit vielen Scheiben einer Art und zusätzliche Einzelscheiben
   derselben Art lassen sich also zusammen kaufen. Erst wenn eine weitere
   Scheibe dieser Art am selben Tag einem Stand zugewiesen wird, lehnt das
@@ -148,8 +151,8 @@ Für jede Auswertungsliste werden die Preise je Platz hinterlegt.
 
 | Unterreiter | Inhalt |
 |---|---|
-| **Grunddaten** | Name, Zeitraum, Typ, erlaubtes Minus-Guthaben, aktiv/aktuell, Sets am Stand buchbar, manuelle Ergebniserfassung (für Papier- und/oder elektronische Scheiben, vorgeschlagene Erfassungsart, nur gekaufte oder auch neue Scheiben), Art (Preisschießen oder Vereinsabend-Saison, nachträglich änderbar) |
-| **Scheiben** | buchbare Scheiben mit Disziplin, Preis, Zielscheibenfarbe, Höchstanzahl je Teilnehmer und Tag, Einschränkung auf Klassen und Vereine |
+| **Grunddaten** | Name, Zeitraum, Typ, erlaubtes Minus-Guthaben, aktiv/aktuell, Sets am Stand buchbar, manuelle Ergebniserfassung (für Papier- und/oder elektronische Scheiben, vorgeschlagene Erfassungsart, nur gekaufte oder auch neue Scheiben), Art (Preisschießen oder Vereinsabend-Saison, nachträglich änderbar; bei Vereinsabend-Saison erscheint der Reiter **Vereinsabend**) |
+| **Scheiben** | buchbare Scheiben mit Disziplin, Preis, Zielscheibenfarbe, Höchstanzahl je Teilnehmer und Tag, Einschränkung auf Klassen und Vereine, **Meyton-Name** für den [Meyton-Import](05-vereinsabend.md#meyton-import) (regulärer Ausdruck, mehrere Namen mit `|`) |
 | **Sets** | Pakete aus mehreren Scheiben zu einem Gesamtpreis |
 | **Vereine** | teilnehmende Vereine |
 

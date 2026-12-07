@@ -634,6 +634,18 @@ func (a *APIServer) assignLane(w http.ResponseWriter, r *http.Request) (any, err
 	if err != nil || body.DisciplineID == "" {
 		return nil, errors.New("discipline_id erforderlich")
 	}
+	// Echte Staende schiessen elektronisch - Papier-/Teilnahme-Disziplinen
+	// (z.B. "Anwesenheit") nur auf der virtuellen Bahn (manuelle Eingabe).
+	var virtuell bool
+	var modus, dName string
+	if err := a.store.pool.QueryRow(r.Context(), `
+		SELECT COALESCE((SELECT virtual FROM lanes WHERE lane_no = $1), false), d.scoring_mode, d.name
+		FROM disciplines d WHERE d.id::text = $2`, no, body.DisciplineID).Scan(&virtuell, &modus, &dName); err != nil {
+		return nil, errBadRequest("Disziplin nicht gefunden")
+	}
+	if !virtuell && modus != "elektronisch" {
+		return nil, errBadRequest(fmt.Sprintf("„%s“ ist keine elektronische Disziplin und kann nicht am Stand geschossen werden", dName))
+	}
 	id, err := a.store.AssignLane(r.Context(), no, body.ShooterID, body.DisciplineID, body.EventID)
 	if err != nil {
 		return nil, err

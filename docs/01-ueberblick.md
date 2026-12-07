@@ -4,7 +4,7 @@
 
 Die Anlage erfasst Treffer auf Luftgewehr- und Luftpistolenscheiben (10 m)
 elektronisch und verwaltet alles rund um den Schießbetrieb: Mitglieder,
-Disziplinen, Preisschießen, Vereinsabende, Wettkämpfe und Ergebnisse.
+Disziplinen, Preis- & Vereinsschießen (Preisschießen und Vereinsabende), Wettkämpfe und Ergebnisse.
 
 ```
  Je Stand                              Zentral
@@ -27,7 +27,7 @@ Disziplinen, Preisschießen, Vereinsabende, Wettkämpfe und Ergebnisse.
 |---|---|
 | **Messplatine (ESP32)** | misst die Laufzeiten des Schalls an den Mikrofonen und berechnet daraus die Trefferlage |
 | **Stand-PC** | berechnet aus der Trefferlage Ring, Zehntel und Teiler, zählt Probe- und Wertungsschüsse, speichert die Schüsse und zeigt dem Schützen Scheibe und Ergebnisse |
-| **Server** | zentrale Verwaltung im Browser: Stände belegen, Stammdaten, Preisschießen, Vereinsabend, Wettkämpfe, Ergebnisse, Einstellungen |
+| **Server** | zentrale Verwaltung im Browser: Stände belegen, Stammdaten, Preis- & Vereinsschießen, Wettkämpfe, Ergebnisse, Einstellungen |
 | **Datenbank** | PostgreSQL; gemeinsamer Datenbestand von Server, Stand-PCs (Schüsse) und Preisanzeige |
 | **Preisanzeige** | eigener Dienst für die Bildschirme: Live-Anzeigen der Stände und Wettkämpfe sowie Ergebnislisten |
 | **Wertmaschine** | bindet eine Disag-Auswertemaschine für Papierscheiben an |
@@ -46,6 +46,18 @@ gewählten **Rolle** ab (siehe unten).
 
 *Startseite in der Rolle „Admin“. Im unteren Bereich „System“ liegen die
 Verwaltungsfunktionen.*
+
+## Namenssuche
+
+Alle Felder, in denen nach Schützen oder Teilnehmern gesucht wird, verhalten
+sich gleich: angezeigt werden nur Namen, die mit dem eingegebenen Text
+**beginnen**.
+
+- „Mü“ findet Nachnamen oder Vornamen, die mit „Mü“ beginnen.
+- „Müller, Ha“ findet Nachname „Müller…“ mit Vorname „Ha…“ – wie die Anzeige
+  „Nachname, Vorname“.
+- „, Hans“ sucht nur nach dem Vornamen.
+- Wo es passt, wird auch nach Passnummer oder Teilnehmernummer gesucht.
 
 ## Rollen und Rechte
 

@@ -147,6 +147,9 @@ th .sort-ind{font-size:.7rem;margin-left:3px;color:var(--acc)}
 th .sort-ind.sec{opacity:.45}
 .sort-info{font-size:.72rem;color:var(--dim);margin:0 0 6px}
 .sort-info a{color:var(--acc);cursor:pointer;margin-left:6px}
+/* Eingebettet als Reiter "Vereinsabend" in der Preisschießen-Oberfläche (?embed=1) */
+body.embed header, body.embed #card-ps-link, body.embed #ssrole-badge{display:none !important}
+body.embed main{padding-top:4px}
 </style>
 </head>
 <body>
@@ -368,7 +371,7 @@ th .sort-ind.sec{opacity:.45}
 
   <!-- ── Verwaltung (bisherige Einstellungsseite) ────────────────── -->
   <div id="tab-verwaltung" class="tab-content">
-    <div class="card">
+    <div class="card" id="card-ps-link">
       <h2>Kasse / Teilnehmer / Scheiben / Wertungen</h2>
       <div class="form-actions" style="margin-top:0;margin-bottom:6px">
         <a class="btn-link" id="btn-open-ps" href="/preisschiessen">Preisschießen-Oberfläche öffnen →</a>
@@ -630,6 +633,9 @@ const fmtTeiler = v => v == null ? '–' : Number(v).toLocaleString('de-DE', {mi
 // Preisschiessen, ps_current_id) - die Kachel "Vereinsabend" springt so
 // direkt in die aktuelle Saison, andere Saisons nur ueber die Liste.
 const VA_CURRENT_KEY = 'va_current_id';
+// ?embed=1: eingebettet als Reiter in preisschiessen.html (ohne Kopfzeile)
+const EMBED = new URLSearchParams(location.search).get('embed') === '1';
+if (EMBED) document.body.classList.add('embed');
 const idFromUrl = new URLSearchParams(location.search).get('id');
 let idFromStorage = null;
 try { idFromStorage = localStorage.getItem(VA_CURRENT_KEY); } catch (e) {}
@@ -1027,9 +1033,27 @@ function anwFiltered() {
     if (only && !t.anwesenheit.length && !t.geschossen) return false;
     if (!q) return true;
     if (/^\d+$/.test(q)) return String(t.teilnehmer_nr) === q;
-    return `${t.nachname} ${t.vorname} ${t.vorname} ${t.nachname}`.toLowerCase().includes(q);
+    return nameBeginnt(q, t.nachname, t.vorname);
   });
 }
+
+// Namenssuche "beginnt mit" - gleiche Regel wie name_beginnt() in der
+// Datenbank (Migration 105): "Nach, Vor" = Nachname UND Vorname beginnen so,
+// ohne Komma = Nachname ODER Vorname beginnt mit dem Text.
+function nameBeginnt(q, nach, vor) {
+  q = (q || '').trim().toLowerCase();
+  if (!q) return true;
+  nach = (nach || '').toLowerCase(); vor = (vor || '').toLowerCase();
+  const k = q.indexOf(',');
+  if (k >= 0) return nach.startsWith(q.slice(0, k).trim()) && vor.startsWith(q.slice(k + 1).trim());
+  return nach.startsWith(q) || vor.startsWith(q);
+}
+// für "Nachname, Vorname" in einem Feld
+function anzeigeNameBeginnt(q, anzeige) {
+  const [nach, ...rest] = (anzeige || '').split(', ');
+  return nameBeginnt(q, nach, rest.join(', '));
+}
+
 
 function renderAnwesenheit() {
   if (!anwData) return;
@@ -1162,6 +1186,7 @@ async function saveSaison(e) {
     await api('/preisschiessen/' + id, jsonOpts('PUT', body));
     showMsg('pf-msg', 'Gespeichert.', 'ok');
     await load();
+    if (EMBED) window.parent.postMessage({typ: 'va-saison-gespeichert', id}, location.origin);
   } catch (err) { showMsg('pf-msg', 'Fehler: ' + err.message, 'err'); }
 }
 

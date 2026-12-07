@@ -10,7 +10,7 @@ Dauerbetrieb am Stand ausgelegt:
 - **Vollbild** ohne Status- und Navigationsleiste; der Bildschirm bleibt an.
 - **Stabile Verbindung:** Die App überwacht die Live-Verbindung zum Stand-PC
   selbst, baut sie bei Störungen neu auf und gleicht ihren Stand regelmäßig
-  ab. Probleme mit dem Neuladen in manchen Browsern entfallen.
+  ab.
 - **Quer- und Hochformat:** im Querformat Scheibe links und Ergebnisse
   rechts, im Hochformat Scheibe oben und Ergebnisse darunter.
 - Alle Menüs wie im Browser: Umschalter Probe | Wertung, Preisschießen,
@@ -35,6 +35,26 @@ Standnummer** oben rechts. Dort lässt sich die App auch beenden; die
 Zurück-Taste beendet die Anzeige bewusst nicht.
 
 ![Einstellungen der App](bilder/app-einstellungen.png)
+
+### Eingebauter Stand-PC
+
+Mit **Eingebauter Stand-PC (ohne Server)** übernimmt die App selbst die
+Aufgaben des Stand-PC: Die Messplatine verbindet sich direkt mit dem Tablet,
+und die Anzeige läuft ohne Server und ohne separaten Rechner. Einzustellen
+sind:
+
+- **Standnummer** und **Port für den ESP32**,
+- **Schlüssel der Anlage** (optional, wie `esp32_psk_hex` der Stand-PCs),
+- **Serial-to-Ethernet-Adapter** (optional, siehe
+  [Anbindung über Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter)).
+
+Die Seite zeigt die Adresse des Tablets und die Befehle, mit denen die
+Messplatine darauf umgestellt wird (`SET HOST`, `SET PORT`); das Tablet
+braucht dafür eine feste Adresse im WLAN. Jeder Durchgang wird mit Disziplin
+und Zeitpunkt auf dem Tablet gespeichert. Später übernimmt der Server die
+Durchgänge über [Standaktion → Lokale Durchgänge importieren](02-standbetrieb.md#standaktion);
+dort lassen sich unter „Disziplinen übertragen“ auch weitere Disziplinen auf
+das Tablet schicken.
 
 ## App „My Shootings“
 

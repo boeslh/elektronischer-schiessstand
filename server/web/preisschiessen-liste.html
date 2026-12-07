@@ -38,18 +38,20 @@ tr:hover td{background:#1e2530}
 .badge-active{background:#1a3a2a;color:#4ab8a0}
 .badge-inactive{background:#1e2530;color:#75879a}
 .badge-aktuell{background:#3a2f1a;color:#e0b34a}
+.badge-verein{background:#1a2f3a;color:#4ab3e0}
 </style>
 </head>
 <body>
 
 <header>
-  <a href="/preisschiessen">← Preisschießen</a>
-  <h1>Alle Preisschießen</h1>
+  <a href="/preisschiessen">← Preis- &amp; Vereinsschießen</a>
+  <h1>Alle Preisschießen und Vereinsabend-Saisons</h1>
 </header>
 
 <main>
   <div class="top-bar">
     <button class="btn-new" id="btn-new-ps" style="display:none" onclick="location.href='/preisschiessen-bearbeiten'">+ Neues Preisschießen</button>
+    <button class="btn-new" id="btn-new-saison" style="display:none" onclick="location.href='/preisschiessen-bearbeiten?kind=vereinsabend_saison'">+ Neue Vereinsabend-Saison</button>
   </div>
 
   <div class="card">
@@ -81,6 +83,7 @@ let canManage = false;
 function updateManageVisibility() {
   canManage = !!window.SCHIESSSTAND_ROLE?.can_manage_preisschiessen;
   document.getElementById('btn-new-ps').style.display = canManage ? '' : 'none';
+  document.getElementById('btn-new-saison').style.display = canManage ? '' : 'none';
   render();
 }
 window.addEventListener('schiessstand-role-ready', updateManageVisibility);
@@ -104,7 +107,7 @@ function render() {
       ? `${(p.starts_on||'').slice(0,10)} – ${(p.ends_on||'').slice(0,10)}`
       : '–';
     tr.innerHTML = `
-      <td><strong>${esc(p.name)}</strong>${p.aktuell ? ' <span class="badge badge-aktuell">Aktuell</span>' : ''}</td>
+      <td><strong>${esc(p.name)}</strong>${p.aktuell ? ' <span class="badge badge-aktuell">Aktuell</span>' : ''}${p.kind === 'vereinsabend_saison' ? ' <span class="badge badge-verein">Vereinsabend</span>' : ''}</td>
       <td style="font-size:.8rem;white-space:nowrap">${zeitraum}</td>
       <td style="font-size:.8rem">${TYPE_LABEL[p.shooting_type] ?? p.shooting_type}</td>
       <td style="font-size:.8rem">${p.teilnehmer_count}</td>
@@ -114,7 +117,7 @@ function render() {
         ${canManage ? `<button class="btn-edit" onclick="clonePS('${p.id}','${esc(p.name)}');event.stopPropagation()">Klonen</button>` : ''}
         ${canManage ? `<button class="btn-del"  onclick="deletePS('${p.id}','${esc(p.name)}');event.stopPropagation()">Löschen</button>` : ''}
       </td>`;
-    tr.onclick = () => openPS(p.id);
+    tr.onclick = () => openPS(p.id, p.kind === 'vereinsabend_saison' ? 'vereinsabend' : '');
     tbody.appendChild(tr);
   }
 }

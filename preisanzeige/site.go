@@ -925,7 +925,7 @@ func (h *siteHandler) handleSuche(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.pool.Query(r.Context(), `
 		SELECT t.teilnehmer_nr, sh.last_name||', '||sh.first_name
 		FROM ps_teilnehmer t JOIN shooters sh ON sh.id=t.shooter_id
-		WHERE t.preisschiessen_id=$1 AND (sh.last_name ILIKE '%'||$2||'%' OR sh.first_name ILIKE '%'||$2||'%')
+		WHERE t.preisschiessen_id=$1 AND name_beginnt(sh.last_name, sh.first_name, $2)
 		ORDER BY sh.last_name LIMIT 20`, h.preisschiessenID, q)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

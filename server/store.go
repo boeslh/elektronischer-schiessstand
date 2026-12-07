@@ -103,6 +103,9 @@ type Discipline struct {
 	// Wartungs-Schuetzen nach LG/LP-Scheibe auswaehlen kann
 	TargetName  string `json:"target_name,omitempty"`
 	ScoringMode string `json:"scoring_mode,omitempty"`
+	// Glueck: Disziplin auf einer Gluecksscheibe (targets.glueck_no gesetzt) -
+	// fuer die Kalibrierung per Wartungs-Schuetze ungeeignet
+	Glueck bool `json:"glueck,omitempty"`
 }
 
 type SessionInfo struct {
@@ -273,9 +276,10 @@ func (s *Store) ListShooters(ctx context.Context, search string) ([]Shooter, err
 		SELECT sh.id, sh.last_name, sh.first_name,
 		       COALESCE(sh.pass_no,''), COALESCE(c.name,''), COALESCE(sh.birth_date::text,'')
 		FROM shooters sh LEFT JOIN clubs c ON c.id = sh.club_id
-		WHERE $1 = '' OR sh.last_name ILIKE '%'||$1||'%'
-		   OR sh.first_name ILIKE '%'||$1||'%'
-		ORDER BY sh.last_name, sh.first_name LIMIT 100`, search)
+		WHERE name_beginnt(sh.last_name, sh.first_name, $1)
+		   OR ($1 <> '' AND starts_with(lower(COALESCE(sh.pass_no,'')), lower(btrim($1))))
+		ORDER BY starts_with(lower(sh.last_name), lower(btrim(split_part($1, ',', 1)))) DESC,
+		         sh.last_name, sh.first_name LIMIT 100`, search)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +308,7 @@ func (s *Store) CreateShooter(ctx context.Context, last, first, passNo string) (
 func (s *Store) ListDisciplines(ctx context.Context) ([]Discipline, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT d.id, d.name, COALESCE(d.rule_no,''), d.match_shot_count,
-		       COALESCE(t.name,''), d.scoring_mode
+		       COALESCE(t.name,''), d.scoring_mode, t.glueck_no IS NOT NULL
 		FROM disciplines d
 		LEFT JOIN targets t ON t.id = d.target_id
 		WHERE d.active ORDER BY d.name`)
@@ -316,7 +320,7 @@ func (s *Store) ListDisciplines(ctx context.Context) ([]Discipline, error) {
 	for rows.Next() {
 		var d Discipline
 		if err := rows.Scan(&d.ID, &d.Name, &d.RuleNo, &d.MatchShotCount,
-			&d.TargetName, &d.ScoringMode); err != nil {
+			&d.TargetName, &d.ScoringMode, &d.Glueck); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -1119,8 +1123,8 @@ func (s *Store) ListResults(ctx context.Context, date, name, eventID string, raw
 		  AND (se.stechen_no IS NULL OR $4)
 		  AND ($1 = '' OR se.started_at AT TIME ZONE 'Europe/Berlin' >= ($1::date)::timestamptz
 		                AND se.started_at AT TIME ZONE 'Europe/Berlin' <  ($1::date + 1)::timestamptz)
-		  AND ($2 = '' OR sh.last_name ILIKE '%'||$2||'%' OR sh.first_name ILIKE '%'||$2||'%'
-		       OR (se.maintenance AND $6 ILIKE '%'||$2||'%'))
+		  AND ($2 = '' OR name_beginnt(sh.last_name, sh.first_name, $2)
+		       OR (se.maintenance AND name_beginnt($6, '', $2)))
 		  AND ($3 = '' OR se.event_id = $3::uuid)
 		  AND (NOT $4 OR EXISTS (SELECT 1 FROM shots sr WHERE sr.session_id = se.id AND sr.air_ns IS NOT NULL))
 		  AND CASE $5 WHEN 'include' THEN true
@@ -1715,9 +1719,8 @@ func (s *Store) ListShootersFull(ctx context.Context, q, clubID string, limit, o
 	const base = `
 		FROM shooters sh
 		LEFT JOIN clubs c ON c.id = sh.club_id
-		WHERE ($1 = '' OR sh.last_name ILIKE '%'||$1||'%'
-		                OR sh.first_name ILIKE '%'||$1||'%'
-		                OR sh.pass_no   ILIKE '%'||$1||'%')
+		WHERE ($1 = '' OR name_beginnt(sh.last_name, sh.first_name, $1)
+		                OR starts_with(lower(COALESCE(sh.pass_no,'')), lower(btrim($1))))
 		  AND ($2 = '' OR sh.club_id::text = $2)`
 
 	var total int

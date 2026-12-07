@@ -129,8 +129,7 @@ function showMsg(id, text, type) {
 const isSaison = new URLSearchParams(location.search).get('kind') === 'vereinsabend_saison';
 if (isSaison) {
   document.getElementById('pf-title').textContent = 'Neue Vereinsabend-Saison';
-  document.getElementById('pf-back').href = '/vereinsabende-liste';
-  document.getElementById('pf-cancel-btn').onclick = () => location.href = '/vereinsabende-liste';
+  document.getElementById('pf-back').textContent = '← Alle Preisschießen und Saisons';
   document.getElementById('pf-saison-card').style.display = 'block';
   document.getElementById('pf-hint-normal').style.display = 'none';
   document.title = 'Neue Vereinsabend-Saison';
@@ -161,7 +160,7 @@ async function createPS(e) {
   try {
     const res = await api('/preisschiessen', jsonOpts('POST', body));
     localStorage.setItem('ps_current_id', res.id);
-    location.href = isSaison ? '/vereinsabende?id=' + res.id : '/preisschiessen?tab=verwaltung';
+    location.href = isSaison ? '/preisschiessen?tab=vereinsabend' : '/preisschiessen?tab=verwaltung';
   } catch(err) { showMsg('pf-msg', 'Fehler: '+err.message, 'err'); }
 }
 </script>

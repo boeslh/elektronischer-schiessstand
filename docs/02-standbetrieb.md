@@ -11,7 +11,13 @@ Der Punkt oben rechts zeigt, ob der Stand-PC erreichbar ist.
 Funktionen:
 
 - **Stand belegen:** Schütze (aus den Mitgliedern) und Disziplin wählen; der
-  Stand-PC übernimmt die Belegung automatisch.
+  Stand-PC übernimmt die Belegung automatisch. Beim Tippen in das
+  Schützenfeld erscheinen passende Mitglieder direkt darunter (siehe
+  [Namenssuche](01-ueberblick.md#namenssuche)); per Klick oder Pfeiltasten und
+  Enter auswählen, ✕ leert das Feld. Bleibt es leer, wird anonym (Training)
+  geschossen. Zur Wahl stehen nur Disziplinen, die elektronisch geschossen
+  werden – erst die Ringscheiben, dann die Glücksscheiben; Papierscheiben und
+  Anwesenheit erscheinen hier nicht.
 - **Sitzung steuern:** Probe/Wertung, Pause, Beenden bzw. Freigeben.
 - **Live-Übersicht:** Ergebnisse und Schusszahlen aktualisieren sich laufend.
 - **Preisschießen-Stände** werden gekennzeichnet (z. B. „wartet auf
@@ -19,8 +25,9 @@ Funktionen:
 - **Wettkampf-Schnellbelegung:** Starter eines Wettkampfs direkt auf die
   Stände verteilen.
 - **Wartungs-Schütze** (nur Admin): Stand ohne echten Schützen belegen, z. B.
-  für Probeschüsse zur Kalibrierung. Diese Ergebnisse erscheinen nicht in der
-  normalen Ergebnisliste.
+  für Probeschüsse zur Kalibrierung. Auswahl nach Scheibe (vorgewählt
+  LP 10m ISSF) und Disziplin, ohne Glücksscheiben. Diese Ergebnisse erscheinen
+  nicht in der normalen Ergebnisliste.
 - **Preisschießmodus beenden:** Ein Stand im Preisschießen (Selbstbedienung)
   lässt sich über seine Karte wieder freigeben; eine laufende Scheibe wird
   dabei beendet.
@@ -159,10 +166,10 @@ Hilfsfunktionen für Störungen im laufenden Betrieb:
 - **Schütze transferieren:** Eine laufende Sitzung auf einen anderen, freien
   Stand verschieben, z. B. bei einem Geräteausfall. Erst den Quell-Stand,
   dann den Ziel-Stand anklicken.
-- **Schüsse aus lokalem Log importieren:** Jeder Stand-PC protokolliert alle
-  Schüsse zusätzlich lokal. Fehlen Schüsse in der Datenbank (z. B. nach einer
-  Netzwerkstörung), lassen sie sich von dort abrufen und einer Sitzung
-  zuordnen.
+- **Lokale Durchgänge importieren:** Durchgänge, die ein Stand ohne Server
+  geschossen hat (z. B. die Standanzeige-App mit
+  [eingebautem Stand-PC](09-apps.md#eingebauter-stand-pc)), vom Stand-PC
+  abrufen und einem Schützen, Wettkampf oder Preisschießen zuordnen.
 - **Disziplinen auf Stand-PC übertragen:** Disziplinliste für den Betrieb
   ohne Serververbindung auf einen Stand-PC schreiben.
 

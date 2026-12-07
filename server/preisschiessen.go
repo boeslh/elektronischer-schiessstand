@@ -872,8 +872,8 @@ func (s *Store) ListTeilnehmer(ctx context.Context, preisschiessenID, search str
 		LEFT JOIN shooter_classes sc ON sc.id = t.class_id
 		LEFT JOIN v_ps_guthaben g ON g.teilnehmer_id = t.id
 		WHERE t.preisschiessen_id = $1
-		  AND ($2 = '' OR sh.last_name ILIKE '%'||$2||'%' OR sh.first_name ILIKE '%'||$2||'%'
-		               OR t.teilnehmer_nr::text = $2)
+		  AND ($2 = '' OR name_beginnt(sh.last_name, sh.first_name, $2)
+		               OR t.teilnehmer_nr::text = btrim($2))
 		ORDER BY t.teilnehmer_nr`, preisschiessenID, search)
 	if err != nil {
 		return nil, err
@@ -2166,8 +2166,8 @@ func (s *Store) SearchTeilnehmerForSelfServiceLane(ctx context.Context, laneNo i
 		SELECT t.id, t.teilnehmer_nr, sh.last_name || ', ' || sh.first_name
 		FROM ps_teilnehmer t JOIN shooters sh ON sh.id = t.shooter_id
 		WHERE t.preisschiessen_id = $1
-		  AND (sh.last_name ILIKE '%'||$2||'%' OR sh.first_name ILIKE '%'||$2||'%'
-		               OR t.teilnehmer_nr::text = $2)
+		  AND (name_beginnt(sh.last_name, sh.first_name, $2)
+		               OR t.teilnehmer_nr::text = btrim($2))
 		ORDER BY t.teilnehmer_nr LIMIT 20`, preisschiessenID, q)
 	if err != nil {
 		return nil, err

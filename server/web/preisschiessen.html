@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Preisschießen</title>
+<title>Preis- &amp; Vereinsschießen</title>
 <style>
 :root {
   --bg:#12161b; --panel:#1b222b; --line:#2b3542; --text:#dce4ec;
@@ -157,7 +157,7 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
 <header>
   <div class="header-left">
     <a href="/">← Startseite</a>
-    <h1>Preisschießen</h1>
+    <h1>Preis- &amp; Vereinsschießen</h1>
   </div>
   <div class="header-right">
     <select id="ps-select" onchange="onPSChange()"></select>
@@ -179,13 +179,19 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
       <button class="tab-btn" onclick="switchMainTab('auswertung', this)">Auswertung</button>
       <button class="tab-btn" onclick="switchMainTab('gewinne', this)">Gewinne</button>
       <button class="tab-btn" onclick="switchMainTab('verwaltung', this)">Verwaltung</button>
+      <button class="tab-btn" id="navtab-vereinsabend" style="display:none" onclick="switchMainTab('vereinsabend', this)">Vereinsabend</button>
+    </div>
+
+    <!-- Vereinsabend-Funktionen (vereinsabende.html?embed=1), nur bei Art Vereinsabend-Saison -->
+    <div id="maintab-vereinsabend" class="tab-content">
+      <iframe id="va-frame" title="Vereinsabend" style="width:100%;height:calc(100vh - 150px);min-height:500px;border:0;display:block"></iframe>
     </div>
 
     <!-- ══════════════════════════ Anmeldung ══════════════════════════ -->
     <div id="maintab-anmeldung" class="tab-content active">
       <div class="card">
         <h2>Mitglied suchen</h2>
-        <input type="search" id="an-q" placeholder="Nachname oder Vorname…" oninput="anSearchShooters()">
+        <input type="search" id="an-q" placeholder="Nachname, Vorname…" oninput="anSearchShooters()">
         <div class="search-results" id="an-results" style="display:none"></div>
         <button type="button" class="btn-link" style="margin-top:10px" onclick="anToggleNewMember()">+ Neues Mitglied anlegen</button>
 
@@ -861,7 +867,7 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
                 <option value="vereinsabend_saison">Vereinsabend-Saison</option>
               </select>
               <button type="button" class="btn-edit" style="padding:6px 12px" onclick="vwChangeKind()">Art ändern</button>
-              <a id="vw-kind-va-link" href="#" style="display:none;color:var(--acc);font-size:.85rem">Zur Vereinsabend-Seite →</a>
+              <a id="vw-kind-va-link" href="#" style="display:none;color:var(--acc);font-size:.85rem" onclick="event.preventDefault();switchMainTab('vereinsabend', document.getElementById('navtab-vereinsabend'))">Zum Reiter Vereinsabend →</a>
             </div>
             <p class="hint" style="margin-top:4px">Nur Admin. Teilnehmer, Käufe, Ergebnisse und Wertungen bleiben erhalten –
               die Art bestimmt nur, ob es als Vereinsabend-Saison (Tages-/Saisonwertung, Anwesenheit, Wochentage) geführt wird.</p>
@@ -1129,7 +1135,46 @@ function switchMainTab(name, btn) {
   btn.classList.add('active');
   document.getElementById('maintab-'+name).classList.add('active');
   if (name === 'stand') stLoadLaneOverview();
+  if (name === 'vereinsabend') vaFrameLaden();
 }
+
+// ── Reiter "Vereinsabend": bettet vereinsabende.html ein (eine Codebasis
+// mit der Kachel Vereinsabend). Sichtbar nur bei Art Vereinsabend-Saison.
+function vaFrameLaden() {
+  if (!currentPS) return;
+  const f = document.getElementById('va-frame');
+  const soll = '/vereinsabende?embed=1&id=' + encodeURIComponent(currentPS.id);
+  if (f.dataset.psId !== currentPS.id) {
+    f.dataset.psId = currentPS.id;
+    f.src = soll;
+  } else {
+    // gleiche Saison: Daten auffrischen (z.B. nach Änderungen in Kasse/Wertungen), Zustand behalten
+    try {
+      const w = f.contentWindow;
+      w.load?.().then(() => w.reloadActiveTab?.());
+    } catch (e) { f.src = soll; }
+  }
+}
+function vaTabAktualisieren() {
+  const btn = document.getElementById('navtab-vereinsabend');
+  const istSaison = (currentPS?.kind || 'preisschiessen') === 'vereinsabend_saison';
+  btn.style.display = istSaison ? '' : 'none';
+  if (!istSaison && btn.classList.contains('active')) {
+    switchMainTab('anmeldung', document.querySelector('#app > .tabs > .tab-btn:nth-child(1)'));
+  } else if (istSaison && btn.classList.contains('active')) {
+    vaFrameLaden();
+  }
+}
+window.addEventListener('message', async ev => {
+  if (ev.origin !== location.origin || ev.data?.typ !== 'va-saison-gespeichert' || ev.data.id !== currentPS?.id) return;
+  // Saison-Einstellungen im Reiter gespeichert -> Kopf/Verwaltung nachziehen
+  currentPS = await api(`/preisschiessen/${currentPS.id}`);
+  const idx = psList.findIndex(p => p.id === currentPS.id);
+  if (idx !== -1) psList[idx] = currentPS;
+  const opt = document.querySelector(`#ps-select option[value="${currentPS.id}"]`);
+  if (opt) opt.textContent = currentPS.name;
+  vwFillForm(currentPS);
+});
 
 // ══════════════════════════════════════════════════════════════════════
 // Anmeldung
@@ -1566,9 +1611,26 @@ async function kaLoadGuthabenList() {
   kaRenderGuthaben();
 }
 
+// Namenssuche "beginnt mit" - gleiche Regel wie name_beginnt() in der
+// Datenbank (Migration 105): "Nach, Vor" = Nachname UND Vorname beginnen so,
+// ohne Komma = Nachname ODER Vorname beginnt mit dem Text.
+function nameBeginnt(q, nach, vor) {
+  q = (q || '').trim().toLowerCase();
+  if (!q) return true;
+  nach = (nach || '').toLowerCase(); vor = (vor || '').toLowerCase();
+  const k = q.indexOf(',');
+  if (k >= 0) return nach.startsWith(q.slice(0, k).trim()) && vor.startsWith(q.slice(k + 1).trim());
+  return nach.startsWith(q) || vor.startsWith(q);
+}
+// für "Nachname, Vorname" in einem Feld
+function anzeigeNameBeginnt(q, anzeige) {
+  const [nach, ...rest] = (anzeige || '').split(', ');
+  return nameBeginnt(q, nach, rest.join(', '));
+}
+
 function kaRenderGuthaben() {
   const q = document.getElementById('ka-gu-q').value.trim().toLowerCase();
-  const matches = t => !q || t.shooter_name.toLowerCase().includes(q) || String(t.teilnehmer_nr) === q;
+  const matches = t => !q || anzeigeNameBeginnt(q, t.shooter_name) || String(t.teilnehmer_nr) === q;
 
   const relevant = kaGuthabenList.filter(t => t.guthaben !== 0 && matches(t));
   const neg = relevant.filter(t => t.guthaben < 0).sort((a, b) => a.guthaben - b.guthaben);
@@ -1608,7 +1670,7 @@ function tnRenderList() {
   const q = document.getElementById('tn-q').value.trim().toLowerCase();
   const tbody = document.getElementById('tn-tbody');
   const filtered = !q ? tnTeilnehmerList : tnTeilnehmerList.filter(t =>
-    t.shooter_name.toLowerCase().includes(q) || String(t.teilnehmer_nr) === q);
+    anzeigeNameBeginnt(q, t.shooter_name) || String(t.teilnehmer_nr) === q);
   tbody.innerHTML = '';
   if (!filtered.length) {
     tbody.innerHTML = '<tr><td colspan="6" style="color:var(--dim);text-align:center">Keine Teilnehmer</td></tr>';
@@ -3078,7 +3140,7 @@ function vwFillKind(p) {
   document.getElementById('vw-kind').value = kind;
   const link = document.getElementById('vw-kind-va-link');
   link.style.display = kind === 'vereinsabend_saison' ? '' : 'none';
-  link.href = '/vereinsabende?id=' + encodeURIComponent(p.id);
+  vaTabAktualisieren();
 }
 
 async function vwChangeKind() {
@@ -3086,9 +3148,9 @@ async function vwChangeKind() {
   const kind = document.getElementById('vw-kind').value;
   if (kind === (currentPS.kind || 'preisschiessen')) { showMsg('vw-kind-msg', 'Art ist bereits eingestellt.', 'info'); return; }
   const text = kind === 'vereinsabend_saison'
-    ? `"${currentPS.name}" zur Vereinsabend-Saison machen?\n\nEs erscheint dann in der Vereinsabend-Liste mit Tages-/Saisonwertung und Anwesenheit. ` +
+    ? `"${currentPS.name}" zur Vereinsabend-Saison machen?\n\nEs bekommt dann den Reiter „Vereinsabend“ mit Tages-/Saisonwertung, Anwesenheit und Meyton-Import. ` +
       'Für Punkte braucht es eine Wertung vom Typ „Punkte-Saison“; Wochentage in der Saison-Verwaltung einstellen.'
-    : `"${currentPS.name}" wieder zum normalen Preisschießen machen?\n\nEs verschwindet dann aus der Vereinsabend-Liste.`;
+    : `"${currentPS.name}" wieder zum normalen Preisschießen machen?\n\nDer Reiter „Vereinsabend“ verschwindet dann.`;
   if (!confirm(text + '\n\nTeilnehmer, Käufe und Ergebnisse bleiben erhalten.')) {
     document.getElementById('vw-kind').value = currentPS.kind || 'preisschiessen';
     return;
@@ -3463,11 +3525,12 @@ async function vwDeleteSet(id, name) {
 // ── Init ─────────────────────────────────────────────────────────────────
 (async function init() {
   const initialTab = new URLSearchParams(location.search).get('tab');
-  if (initialTab) {
-    const idx = {anmeldung:1, kasse:2, teilnehmer:3, stand:4, verwaltung:5}[initialTab];
-    if (idx) document.querySelector(`#app > .tabs > .tab-btn:nth-child(${idx})`).click();
-  }
+  const tabBtn = name => [...document.querySelectorAll('#app > .tabs > .tab-btn')]
+    .find(b => (b.getAttribute('onclick') || '').includes(`'${name}'`));
+  if (initialTab && initialTab !== 'vereinsabend') tabBtn(initialTab)?.click();
   await loadPS();
+  // Reiter Vereinsabend erst nach dem Laden (nur bei Vereinsabend-Saison sichtbar)
+  if (initialTab === 'vereinsabend' && currentPS?.kind === 'vereinsabend_saison') tabBtn('vereinsabend')?.click();
   const pendingTid = localStorage.getItem('ps_kasse_open_teilnehmer_id');
   if (pendingTid) {
     localStorage.removeItem('ps_kasse_open_teilnehmer_id');

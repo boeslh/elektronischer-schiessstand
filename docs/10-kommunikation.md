@@ -2,8 +2,7 @@
 
 Dieses Kapitel beschreibt, welche Programme der Anlage miteinander
 sprechen, über welchen Weg, wer eine Aktion auslöst und welche Daten
-dabei fließen. Grundlage ist der Programmcode (Stand Oktober 2026,
-Migration 087).
+dabei fließen.
 
 ![Kommunikationsbeziehungen – Beispiel mit 3 Ständen und 2 Anzeige-Bildschirmen](bilder/kommunikation.png)
 
@@ -22,7 +21,8 @@ Migration 087).
 | **Preisanzeige** | `schiessstand-preisanzeige` | Server-Rechner (oder ein anderer Rechner mit Datenbankzugang) | HTTP 8091 |
 | **Wertmaschine** | `schiessstand-wertmaschine` | Rechner an der Disag-Maschine | HTTP 8092, RS-232 zur Maschine |
 | **Browser** | – | beliebige Geräte im Netz | greifen per HTTP auf die Dienste oben zu |
-| **Standanzeige-App** | Android-App | Tablet am Stand | wie ein Browser zum Stand-PC |
+| **Standanzeige-App** | Android-App | Tablet am Stand | wie ein Browser zum Stand-PC; mit [eingebautem Stand-PC](09-apps.md#eingebauter-stand-pc) zusätzlich TCP-Server für die Messplatine |
+| **Meyton-Datenbank** (optional) | MariaDB/MySQL einer Meyton-Anlage | fremder Rechner | TCP 3306; der Server liest nur, siehe [Meyton-Import](05-vereinsabend.md#meyton-import) |
 | **App „My Shootings“** | Android-App | Smartphone des Schützen | **keine** Netzverbindung zur Anlage, nur QR-Code |
 | **Mailserver, Drucker** | extern | – | SMTP, CUPS (`lp`) |
 | **Online-Anzeige** (optional) | `schiessstand-online` | Server im Internet, eigene Datenbank | HTTPS (443); siehe [Kapitel 11](11-online.md) |
@@ -109,7 +109,7 @@ Adresse):
 | `PUT /api/font-sizes` | Einstellungen → Schriftgrößen „an alle Stände senden“ | Schriftgrößen der Anzeige |
 | `PUT /api/admin-password-hash` | Einstellungen → Admin-Passwort | Passwort-Hash der Admin-Oberfläche |
 | `PUT /api/disciplines/config` | Standaktion → Disziplinen übertragen | Disziplinliste für den Betrieb ohne Server |
-| `GET /api/local-sessions`, `…/{id}/shots` | Standaktion → Schüsse aus lokalem Log importieren | lokal protokollierte Sitzungen und Schüsse |
+| `GET /api/local-sessions`, `…/{id}/shots` | Standaktion → Lokale Durchgänge importieren | ohne Server geschossene Durchgänge und ihre Schüsse |
 
 ### Stand-PC → Datenbank
 
@@ -192,6 +192,7 @@ sofort an den Server.
 | Wertmaschine → Server | Papierscheiben | Seriennummer der Scheibe, Schüsse mit Ring/Zehntel/Teiler; Abfrage von Konfiguration und Preisschießen |
 | Schützenanzeige → App „My Shootings“ | QR-Code (optisch) | bis zu 60 Schüsse mit Lage, Zehntel und Kopfdaten |
 | Server → Mailserver / Drucker | Ergebnisausgabe | Einzelergebnis als PDF |
+| Meyton-Datenbank → Server | Meyton-Import (nur lesen) | Scheiben einer Starterliste mit allen Einzelschüssen (Lage, Ring, Zehntel, Teiler, Zeit) |
 | Server → Online-Anzeige | Veröffentlichungen | Momentaufnahmen von Preisschießen (Ergebnislisten) und Rundenwettkämpfen (Starter, Ergebnisse, Treffer), siehe [Kapitel 11](11-online.md#was-wird-übertragen) |
 
 ## Anmeldung und Absicherung
@@ -205,6 +206,7 @@ sofort an den Server.
 | Browser → Stand-PC-Admin | Passwort (Hash wird vom Server verteilt) |
 | Server, Stand-PC, Preisanzeige → Datenbank | Benutzer und Passwort der Datenbank aus der jeweiligen Konfiguration (`/etc/schiessstand/…`, `config.json`) |
 | Browser → Preisanzeige | keine (nur lesende, öffentliche Anzeigen) |
+| Server → Meyton-Datenbank | Benutzer und Passwort der Meyton-Datenbank (Einstellung im Meyton-Import, nur Admin); nur lesende Abfragen |
 | Server → Online-Anzeige | HTTPS mit Zertifikatsprüfung, API-Schlüssel des Vereins (`Authorization: Bearer ssk_…`) |
 
 ### Server → Online-Anzeige (Internet)

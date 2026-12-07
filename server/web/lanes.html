@@ -82,6 +82,18 @@
   button{background:var(--acc);color:#0c1410;border:none;border-radius:4px;
     padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer}
   button.sec{background:var(--line);color:var(--text)}
+  .sp-wrap{position:relative;display:inline-block}
+  .sp-wrap input{padding-right:28px}
+  .sp-wrap input.sp-ok{border-color:var(--acc)}
+  .sp-clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;color:var(--dim);
+    padding:2px 6px;font-weight:400;display:none}
+  .sp-clear:hover{color:var(--text)}
+  .sp-list{position:absolute;left:0;top:100%;margin-top:2px;min-width:100%;max-height:260px;overflow:auto;z-index:30;
+    background:var(--panel);border:1px solid var(--line);border-radius:4px;display:none;box-shadow:0 6px 18px rgba(0,0,0,.4)}
+  .sp-list div{padding:6px 10px;font-size:13px;cursor:pointer;white-space:nowrap}
+  .sp-list div.akt,.sp-list div:hover{background:var(--line)}
+  .sp-list div .pn{color:var(--dim);margin-left:6px}
+  .sp-list div.leer{color:var(--dim);cursor:default}
   button.warn{background:var(--warn);color:#241a08}
   button.err{background:var(--err);color:#fff}
   button:disabled{opacity:.4;cursor:default}
@@ -206,8 +218,13 @@
   <!-- Belegen (wenn frei) -->
   <div id="assignBox">
     <div class="row">
-      <input id="shooterSearch" placeholder="Schütze suchen…" size="18">
-      <select id="shooterSel"><option value="">– anonym (Training) –</option></select>
+      <!-- Schütze: Suchen und Auswählen im selben Feld (leer = anonym/Training) -->
+      <div class="sp-wrap">
+        <input id="shooterSearch" placeholder="Nachname, Vorname – leer = anonym (Training)" autocomplete="off" size="30">
+        <button type="button" class="sp-clear" id="shooterClear" title="Auswahl löschen (anonym)" onclick="spWaehlen(null)">✕</button>
+        <div class="sp-list" id="shooterList"></div>
+      </div>
+      <input type="hidden" id="shooterSel" value="">
       <select id="discSel"></select>
       <button onclick="assign()">Stand belegen</button>
     </div>
@@ -548,14 +565,17 @@ function updateMaintVisibility() {
 
 // Wartungs-Auswahl: erst die Scheibe (LG/LP ...), dann die elektronischen
 // Disziplinen auf dieser Scheibe - Papier-/Teilnahme-Disziplinen (z.B.
-// "Anwesenheit") sind fuer die Kalibrierung sinnlos und werden ausgeblendet.
+// "Anwesenheit") und Glücksscheiben sind fuer die Kalibrierung sinnlos und
+// werden ausgeblendet.
 function maintDisciplines() {
-  return disciplines.filter(d => (d.scoring_mode || 'elektronisch') === 'elektronisch');
+  return disciplines.filter(d => (d.scoring_mode || 'elektronisch') === 'elektronisch' && !d.glueck);
 }
+const MAINT_DEFAULT_TARGET = 'LP 10m ISSF';
 function fillMaintTargetSel() {
   const sel = document.getElementById('maintTargetSel');
   const targets = [...new Set(maintDisciplines().map(d => d.target_name || '–'))].sort();
   sel.innerHTML = targets.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+  if (targets.includes(MAINT_DEFAULT_TARGET)) sel.value = MAINT_DEFAULT_TARGET;
   fillMaintDiscSel();
 }
 function fillMaintDiscSel() {
@@ -624,6 +644,11 @@ async function setStatus(status) {
 }
 
 async function assign() {
+  if (!document.getElementById('shooterSel').value && document.getElementById('shooterSearch').value.trim()) {
+    alert('Bitte einen Schützen aus der Liste auswählen – oder das Feld leeren, um anonym (Training) zu belegen.');
+    document.getElementById('shooterSearch').focus();
+    return;
+  }
   try {
     await api(`/lanes/${current.lane_no}/assign`,
       {method:'POST', headers:{'Content-Type':'application/json'},
@@ -633,6 +658,7 @@ async function assign() {
     await refreshLanes();
     current = lanes.find(x => x.lane_no === current.lane_no);
     renderDetail(); loadShots();
+    spWaehlen(null);
   } catch (e) { alert(e.message); }
 }
 
@@ -644,25 +670,79 @@ async function createShooter() {
     headers:{'Content-Type':'application/json'},
     body: JSON.stringify({last_name:last, first_name:first,
       pass_no: document.getElementById('newPass').value.trim()})});
-  await loadShooters('');
-  document.getElementById('shooterSel').value = r.id;
+  spWaehlen({id: r.id, last_name: last, first_name: first, pass_no: document.getElementById('newPass').value.trim()});
 }
 
-async function loadShooters(q) {
+// ── Schützen-Auswahl: Tippen sucht, Liste darunter, Klick/Enter wählt ──
+let spTreffer = [], spAkt = -1, spTimer = null, spSeq = 0;
+const spName = x => `${x.last_name}, ${x.first_name}`;
+function spWaehlen(x) {
+  const inp = document.getElementById('shooterSearch');
+  document.getElementById('shooterSel').value = x ? x.id : '';
+  inp.value = x ? spName(x) + (x.pass_no ? ` (${x.pass_no})` : '') : '';
+  inp.classList.toggle('sp-ok', !!x);
+  document.getElementById('shooterClear').style.display = x ? 'block' : 'none';
+  spSchliessen();
+}
+function spSchliessen() { document.getElementById('shooterList').style.display = 'none'; spAkt = -1; }
+function spZeichnen() {
+  const l = document.getElementById('shooterList');
+  l.innerHTML = spTreffer.length
+    ? spTreffer.map((x, i) => `<div data-i="${i}" class="${i === spAkt ? 'akt' : ''}">${esc(spName(x))}${x.pass_no ? `<span class="pn">${esc(x.pass_no)}</span>` : ''}</div>`).join('')
+    : '<div class="leer">Kein Schütze gefunden – unten neu anlegen</div>';
+  l.style.display = 'block';
+  l.querySelector('.akt')?.scrollIntoView({block: 'nearest'});
+}
+async function spSuchen(q) {
+  const seq = ++spSeq;
   const list = await api('/shooters?q=' + encodeURIComponent(q)) || [];
-  const sel = document.getElementById('shooterSel');
-  sel.innerHTML = '<option value="">– anonym (Training) –</option>';
-  for (const s of list) {
-    const o = document.createElement('option');
-    o.value = s.id;
-    o.textContent = `${s.last_name}, ${s.first_name}` +
-      (s.pass_no ? ` (${s.pass_no})` : '');
-    sel.appendChild(o);
-  }
+  if (seq !== spSeq) return; // veraltete Antwort
+  spTreffer = list.slice(0, 50);
+  spAkt = spTreffer.length ? 0 : -1;
+  spZeichnen();
 }
-
-document.getElementById('shooterSearch').addEventListener('input',
-  e => loadShooters(e.target.value));
+(() => {
+  const inp = document.getElementById('shooterSearch');
+  inp.addEventListener('input', () => {
+    // Tippen hebt eine vorherige Auswahl auf
+    document.getElementById('shooterSel').value = '';
+    inp.classList.remove('sp-ok');
+    document.getElementById('shooterClear').style.display = inp.value ? 'block' : 'none';
+    clearTimeout(spTimer);
+    const q = inp.value.trim();
+    if (!q) { spSchliessen(); return; }
+    spTimer = setTimeout(() => spSuchen(q), 150);
+  });
+  inp.addEventListener('focus', () => { if (!document.getElementById('shooterSel').value) inp.select(); });
+  inp.addEventListener('keydown', e => {
+    const offen = document.getElementById('shooterList').style.display === 'block';
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!offen) { if (inp.value.trim()) spSuchen(inp.value.trim()); return; }
+      e.preventDefault();
+      if (!spTreffer.length) return;
+      spAkt = (spAkt + (e.key === 'ArrowDown' ? 1 : -1) + spTreffer.length) % spTreffer.length;
+      spZeichnen();
+    } else if (e.key === 'Enter') {
+      if (offen && spAkt >= 0) { e.preventDefault(); spWaehlen(spTreffer[spAkt]); }
+    } else if (e.key === 'Escape') {
+      spSchliessen();
+    }
+  });
+  // mousedown statt click: vor dem blur des Eingabefelds
+  document.getElementById('shooterList').addEventListener('mousedown', e => {
+    const d = e.target.closest('[data-i]');
+    if (!d) return;
+    e.preventDefault();
+    spWaehlen(spTreffer[+d.dataset.i]);
+  });
+  inp.addEventListener('blur', () => setTimeout(() => {
+    spSchliessen();
+    // nur Text getippt, aber nichts gewählt: genau ein Treffer -> übernehmen, sonst Hinweis
+    if (!document.getElementById('shooterSel').value && inp.value.trim()) {
+      if (spTreffer.length === 1) spWaehlen(spTreffer[0]);
+    }
+  }, 120));
+})();
 
 function ticker(msg, hl) {
   const t = document.getElementById('ticker');
@@ -843,13 +923,16 @@ function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;'
 (async () => {
   disciplines = await api('/disciplines') || [];
   const sel = document.getElementById('discSel');
-  for (const d of disciplines) {
+  // nur elektronisch schießbare Disziplinen (keine Papierscheiben, keine Anwesenheit)
+  // normale Ringscheiben zuerst, Glücksscheiben danach (je alphabetisch)
+  const belegbar = disciplines.filter(d => (d.scoring_mode || 'elektronisch') === 'elektronisch')
+    .sort((a, b) => (!!a.glueck - !!b.glueck) || a.name.localeCompare(b.name, 'de'));
+  for (const d of belegbar) {
     const o = document.createElement('option');
     o.value = d.id; o.textContent = d.name;
     sel.appendChild(o);
   }
   fillMaintTargetSel();
-  await loadShooters('');
   await refreshLanes();
   await loadWKCompetitions();
   setInterval(refreshLanes, 10000);   // Fallback-Poll
