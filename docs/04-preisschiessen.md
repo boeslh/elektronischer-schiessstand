@@ -86,6 +86,13 @@ Stände freigeben oder für **Selbstbedienung** öffnen. Bei Selbstbedienung
 wählt sich der Teilnehmer am Stand selbst aus und sucht dort seine Scheibe
 aus (siehe [Preisschießen am Stand](02-standbetrieb.md#preisschießen-am-stand)).
 
+Nach der Suche steht der gewählte Teilnehmer oben mit Standauswahl und
+**Zuweisen**; daneben eine Kurzübersicht seiner Scheiben (z. B. „12 Scheiben:
+1 Begonnen · 8 Gekauft · 3 Beendet“). Die vollständige Liste mit
+Seriennummer, Status und Stand öffnet **Scheiben anzeigen** in einem Fenster
+über der Seite (schließen mit ✕, Esc oder Klick daneben). Darunter folgt die
+Übersicht aller Stände.
+
 ![Stände](bilder/ps-stand.png)
 
 ## Auswertung

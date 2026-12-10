@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // Firmware 4.15: status/config-Felder werden gelesen und einem nachfolgenden
 // Schuss als Kontext mitgegeben (Schallgeschwindigkeit, Erfassung, WALKK),
@@ -120,4 +123,40 @@ func TestZoneTransferCommands(t *testing.T) {
 	if cmds := transferCommands(diffTransfer(&ConfigTelegram{}, set)); len(cmds) != 0 {
 		t.Fatalf("alte Firmware: %v", cmds)
 	}
+}
+
+// Scheibenwechsler (Firmware 4.25.0): ok-Antworten auf ACTION DISCIPLINE/
+// SERVO fuehren Stellung, Winkel und ZHOLE im Cache nach; SERVOLP/LG werden
+// gesichert.
+func TestServoOkUpdatesState(t *testing.T) {
+	st := NewDeviceState()
+	dispatchLine([]byte(`{"type":"status","version":"4.25.0","mac":"AA","lane":1,"discipline":"lp","servo_deg":30}`), nil, nil, st)
+	dispatchLine([]byte(`{"type":"config","mac":"AA","lane":1,"zones":0,"z_hole_um":29750,"servo_lp_deg":30,"servo_lg_deg":150}`), nil, nil, st)
+	dispatchLine([]byte(`{"type":"ok","action":"discipline","state":"lg","servo_deg":150,"z_hole_um":15250}`), nil, nil, st)
+	s := st.Snapshot()
+	if s.Status.Discipline != "lg" || *s.Status.ServoDeg != 150 || *s.Config.ZHoleUm != 15250 {
+		t.Fatalf("nach DISCIPLINE=LG: %s %d %d", s.Status.Discipline, *s.Status.ServoDeg, *s.Config.ZHoleUm)
+	}
+	dispatchLine([]byte(`{"type":"ok","action":"servo","servo_deg":90}`), nil, nil, st)
+	if d := st.Discipline(); d != "manual" {
+		t.Fatalf("nach SERVO=90: %q", d)
+	}
+	got := deviceConfigSettings(st.Snapshot().Config)
+	if got["SERVOLP"] != "30" || got["SERVOLG"] != "150" {
+		t.Fatalf("Sicherung SERVOLP/LG: %v", got)
+	}
+}
+
+func TestServoManualHold(t *testing.T) {
+	now := time.Now()
+	if servoManualRemaining("lp", now) != 0 {
+		t.Fatal("lp darf nicht halten")
+	}
+	if servoManualRemaining("manual", now) <= 0 {
+		t.Fatal("manual muss halten")
+	}
+	if servoManualRemaining("manual", now.Add(servoManualHold+time.Second)) != 0 {
+		t.Fatal("Haltezeit muss ablaufen")
+	}
+	servoManualRemaining("lg", now) // zuruecksetzen
 }

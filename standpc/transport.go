@@ -138,7 +138,29 @@ func dispatchLine(line []byte, out chan<- RawShot, cmds *CommandManager, state *
 		if err := json.Unmarshal(line, &a); err == nil && state != nil {
 			state.NoteAlive(a.N, a.UptimeS)
 		}
-	case "ready", "pong", "ok", "cand", "net":
+	case "ok":
+		// Scheibenwechsler (Firmware Rev 4.25.0): Stellung im Cache
+		// nachfuehren, egal wer den Befehl geschickt hat
+		var ok struct {
+			Action   string `json:"action"`
+			State    string `json:"state"`
+			ServoDeg *int   `json:"servo_deg"`
+			ZHoleUm  *int   `json:"z_hole_um"`
+		}
+		if json.Unmarshal(line, &ok) == nil && state != nil && ok.ServoDeg != nil {
+			switch ok.Action {
+			case "discipline":
+				zh := -1
+				if ok.ZHoleUm != nil {
+					zh = *ok.ZHoleUm
+				}
+				state.NoteServo(ok.State, *ok.ServoDeg, zh)
+			case "servo":
+				state.NoteServo("manual", *ok.ServoDeg, -1)
+			}
+		}
+		log.Printf("ESP32: %s", line)
+	case "ready", "pong", "cand", "net":
 		log.Printf("ESP32: %s", line)
 	case "error":
 		log.Printf("ESP32 FEHLER: %s", line)

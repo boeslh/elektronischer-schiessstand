@@ -260,6 +260,10 @@ func currentSettingValue(c *ConfigTelegram, key string) (string, bool) {
 		return itoa(c.PaperDirInvert), true
 	case "PAPERJOGSPEED":
 		return f2(c.PaperJogSpeedMmps), true
+	case "SERVOLP": // Scheibenwechsler, Firmware Rev 4.25.0
+		return optItoa(c.ServoLpDeg)
+	case "SERVOLG":
+		return optItoa(c.ServoLgDeg)
 	}
 	return "", false
 }
@@ -332,7 +336,7 @@ var firmwareOptionalKeys = map[string]bool{
 	"CLUSTERCORR": true, "CLUSTERITER": true, "LSQ": true, "LSQPELLETR": true,
 	"CAPTURE": true, "WALKK": true, "WALKCAL": true, "WALKMAX": true, "DHT": true, "RAWLOG": true,
 	"ZONES": true, "ZHOLE": true, "ZBAND": true, "ZBLEND": true, "ZCALA": true, "ZCALB": true, "ZCALC": true,
-	"BUFFER": true,
+	"BUFFER": true, "SERVOLP": true, "SERVOLG": true,
 }
 
 // layoutMismatch: Fehlermeldung, wenn die Freigabe fuer eine andere

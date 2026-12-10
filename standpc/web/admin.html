@@ -22,7 +22,7 @@
   .kv { display:grid; grid-template-columns:1fr; gap:2px; font-size:13px; margin-bottom:6px }
   .kv b { color:var(--dim); font-weight:500 }
 
-  input[type=text], input[type=password] {
+  input[type=text], input[type=password], input[type=number] {
     background:#0d1117; border:1px solid var(--line); border-radius:6px;
     color:var(--text); font-size:14px; padding:8px 12px;
   }
@@ -115,6 +115,28 @@
       <button onclick="refreshStatus()">Aktualisieren</button>
       <div id="msg-status" class="msg"></div>
     </div>
+  </div>
+
+  <div class="section" id="servo-section" style="display:none">
+    <h2>Scheibenwechsler LP/LG</h2>
+    <div class="kv" id="servo-state"></div>
+    <div class="row">
+      <button onclick="servoAction('DISCIPLINE=LP')">LP-Stellung anfahren</button>
+      <button onclick="servoAction('DISCIPLINE=LG')">LG-Stellung anfahren</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <span style="font-size:13px">Winkel testen</span>
+      <input type="number" id="servo-deg" min="0" max="180" step="1" style="width:90px">
+      <span style="color:var(--dim);font-size:13px">Grad</span>
+      <button class="secondary" onclick="servoTest()">Anfahren</button>
+      <button class="secondary" onclick="servoTake('SERVOLP')">als LP-Winkel speichern</button>
+      <button class="secondary" onclick="servoTake('SERVOLG')">als LG-Winkel speichern</button>
+    </div>
+    <p style="color:var(--dim);font-size:13px;margin:10px 0 0">Der Stand-PC stellt den Wechsler bei jedem
+      Disziplinwechsel selbst passend zur Scheibe (LG/LP) um (ACTION DISCIPLINE, setzt auch ZHOLE).
+      Nach „Winkel testen“ wartet er damit 10 Minuten bzw. bis eine Stellung angefahren wird.
+      Die Winkel der Stellungen stehen auch unter Konfiguration → Scheibenwechsler LP/LG.</p>
+    <div id="msg-servo" class="msg"></div>
   </div>
 
   <div class="section">
@@ -232,7 +254,7 @@
 
 <script>
 let configKeys = [];
-let keysFrom421 = [], keysFrom423 = []; // erst ab Firmware 4.21.0 (BUFFER) bzw. 4.23.0 (Adapter)
+let keysFrom421 = [], keysFrom423 = [], keysFrom425 = []; // erst ab Firmware 4.21.0 (BUFFER) bzw. 4.23.0 (Adapter)
 let keysFrom420 = [], keysUntil419 = []; // Schluessel nur ab Firmware 4.20.0 bzw. nur bis 4.19
 let networkKeys = [];
 
@@ -314,6 +336,8 @@ const CONFIG_GROUPS = [
    keys: ['DEBOUNCE', 'REJECTLOCK', 'WINDOW']},
   {id: 'paper', name: 'Papiervorschub', desc: 'Strecke, Geschwindigkeit, Auslöser',
    keys: ['PAPERFEED', 'PAPERSPEED', 'PAPERAUTO', 'PAPERTRIGGER', 'PAPERDIR', 'PAPERJOGSPEED']},
+  {id: 'servo', name: 'Scheibenwechsler LP/LG', desc: 'Servo-Winkel der beiden Stellungen (ab Firmware 4.25.0)',
+   keys: ['SERVOLP', 'SERVOLG']},
   {id: 'misc', name: 'Allgemein & Diagnose', desc: 'Bahnnummer, Debug, Rohdaten für den Simulator',
    keys: ['LANE', 'DEBUG', 'RAWLOG', 'SENDREJECT', 'TESTCOOLDOWN']},
 ];
@@ -352,6 +376,7 @@ function renderConfigGroups() {
   const fw420 = !lastCfg || lastCfg.mic_dist_um != null;
   const hidden = new Set(fw420 ? keysUntil419 : keysFrom420);
   if (lastCfg && lastCfg.buffer == null) keysFrom421.forEach(k => hidden.add(k));
+  if (lastCfg && lastCfg.servo_lp_deg == null) keysFrom425.forEach(k => hidden.add(k)); // Scheibenwechsler
   const byKey = new Map(configKeys.filter(k => !hidden.has(k.key)).map(k => [k.key, k]));
   const used = new Set();
   const groups = CONFIG_GROUPS.map(g => {
@@ -411,6 +436,7 @@ async function loadKeys() {
   keysUntil419 = r.until_419 || [];
   keysFrom421 = r.from_421 || [];
   keysFrom423 = r.from_423 || [];
+  keysFrom425 = r.from_425 || [];
   renderConfigGroups();
   renderTable('network-table', networkKeys, 'msg-network');
 }
@@ -457,6 +483,7 @@ const CONFIG_FIELD_MAP = {
   OFFSETX:'offset_x_um', OFFSETY:'offset_y_um', SOUNDSPEED:'sound_mps', TEMP:'temp_set_c',
   PAPERFEED:'paper_feed_mm', PAPERSPEED:'paper_speed_mmps', PAPERAUTO:'paper_auto',
   PAPERTRIGGER:'paper_trigger', PAPERDIR:'paper_dir_invert', PAPERJOGSPEED:'paper_jog_speed_mmps',
+  SERVOLP:'servo_lp_deg', SERVOLG:'servo_lg_deg',
   CALSHOTS:'cal_shots',
   // ab Firmware 4.13-4.15
   WALKK:'walk_k', WALKCAL:'walk_cal', WALKMAX:'walk_max_us', DHT:'dht', RAWLOG:'raw_log',
@@ -605,6 +632,7 @@ function renderStatus(s, fillTables) {
     html = '<div class="kv" style="color:var(--dim)">Kein Geraet verbunden.</div>';
   }
   document.getElementById('status-body').innerHTML = html;
+  renderServo(st, cfg);
 
   if (cfg) lastCfg = cfg;
   if (s.zones) lastZones = s.zones;
@@ -950,6 +978,50 @@ async function rebootDevice() {
   } catch(e) {
     showMsg('msg-action', 'Fehler: ' + e.message, 'err');
   }
+}
+
+// ── Scheibenwechsler LP/LG (Firmware 4.25.0) ───────────────────────────
+const SERVO_LABEL = {lp: 'LP-Stellung', lg: 'LG-Stellung', manual: 'manuell (Winkel testen)'};
+function renderServo(st, cfg) {
+  const box = document.getElementById('servo-section');
+  if (!st || !st.discipline) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  let t = `<b>Stellung</b>${esc(SERVO_LABEL[st.discipline] || st.discipline)}`;
+  if (st.servo_deg != null) t += ` · Servo ${st.servo_deg}°`;
+  if (cfg && cfg.servo_lp_deg != null) t += ` · eingestellt LP ${cfg.servo_lp_deg}°, LG ${cfg.servo_lg_deg}°`;
+  document.getElementById('servo-state').innerHTML = t;
+  const inp = document.getElementById('servo-deg');
+  if (inp.value === '' && st.servo_deg != null) inp.value = st.servo_deg;
+}
+async function servoAction(cmd) {
+  try {
+    await api('/admin/api/action', {cmd});
+    showMsg('msg-servo', `ACTION ${cmd} gesendet.`, 'ok');
+    // die ok-Antwort landet kurz nach der Zustellung im Cache des Stand-PC
+    setTimeout(() => refreshStatus(false, true), 600);
+  } catch(e) { showMsg('msg-servo', 'Fehler: ' + e.message, 'err'); }
+}
+function servoWinkel() {
+  const v = document.getElementById('servo-deg').value.trim();
+  const n = Number(v);
+  if (v === '' || !Number.isInteger(n) || n < 0 || n > 180) {
+    showMsg('msg-servo', 'Bitte einen Winkel von 0 bis 180 eingeben.', 'err');
+    return null;
+  }
+  return n;
+}
+async function servoTest() {
+  const n = servoWinkel();
+  if (n != null) await servoAction('SERVO=' + n);
+}
+async function servoTake(key) {
+  const n = servoWinkel();
+  if (n == null) return;
+  try {
+    await api('/admin/api/set', {key, value: String(n)});
+    showMsg('msg-servo', `${key}=${n} gespeichert.`, 'ok');
+    refreshStatus();
+  } catch(e) { showMsg('msg-servo', 'Fehler: ' + e.message, 'err'); }
 }
 
 async function action(cmd) {

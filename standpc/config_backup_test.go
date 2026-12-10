@@ -20,7 +20,7 @@ func TestDeviceConfigSettings_CoversAllAdminKeys(t *testing.T) {
 			if k.Key == "ZHOLE" {
 				continue // setzt der Stand-PC je Scheibe selbst, bewusst nicht gesichert
 			}
-			if adminKeysFrom421[k.Key] { // BUFFER: erst ab Firmware 4.21.0, unten geprueft
+			if adminKeysFrom421[k.Key] || adminKeysFrom425[k.Key] { // BUFFER ab 4.21.0, SERVOLP/LG ab 4.25.0
 				if _, ok := got[k.Key]; ok {
 					t.Errorf("Firmware %s: %s gesichert, kennt das Geraet nicht", fw, k.Key)
 				}

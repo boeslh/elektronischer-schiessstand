@@ -48,6 +48,11 @@ type StatusTelegram struct {
 	RhPct       *float64 `json:"rh_pct,omitempty"`
 	DhtAgeS     *uint    `json:"dht_age_s,omitempty"`
 	DhtErr      *uint    `json:"dht_err,omitempty"`
+	// Seit Rev 4.25.0: Stellung des Scheibenwechslers LP/LG per Servo
+	// ("lp" | "lg" | "manual" nach ACTION SERVO) und der Servo-Winkel -
+	// "" bzw. nil bei Firmware ohne Scheibenwechsler.
+	Discipline string `json:"discipline,omitempty"`
+	ServoDeg   *int   `json:"servo_deg,omitempty"`
 
 	Corr *int `json:"corr,omitempty"`
 }
@@ -128,6 +133,10 @@ type ConfigTelegram struct {
 	// SHOWZONES -> ZoneSets). nil = Firmware ohne Zonen.
 	Zones   *int `json:"zones,omitempty"`
 	ZHoleUm *int `json:"z_hole_um,omitempty"`
+	// Seit Rev 4.25.0: Servo-Winkel der LP-/LG-Stellung des Scheibenwechslers
+	// (SET SERVOLP/SERVOLG) - nil bei aelterer Firmware.
+	ServoLpDeg *int `json:"servo_lp_deg,omitempty"`
+	ServoLgDeg *int `json:"servo_lg_deg,omitempty"`
 	// ZoneSets: Antwort auf SHOWZONES (nicht Teil von config) - nur bei
 	// Bedarf gelesen, siehe WebServer.readDeviceConfig.
 	ZoneSets *ZonesTelegram `json:"-"`
@@ -291,6 +300,39 @@ func (d *DeviceState) SetConfig(c ConfigTelegram) {
 	d.configCh = make(chan struct{})
 	d.mu.Unlock()
 }
+
+// NoteServo uebernimmt die ok-Antwort auf ACTION DISCIPLINE/SERVO (Firmware
+// Rev 4.25.0) in den Cache - die Firmware sendet danach kein neues status-
+// Telegramm. discipline "" = unveraendert, zHoleUm < 0 = unveraendert.
+func (d *DeviceState) NoteServo(discipline string, deg, zHoleUm int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.status != nil {
+		st := *d.status
+		if discipline != "" {
+			st.Discipline = discipline
+		}
+		st.ServoDeg = &deg
+		d.status = &st
+	}
+	if d.config != nil && zHoleUm >= 0 && d.config.ZHoleUm != nil {
+		c := *d.config
+		c.ZHoleUm = &zHoleUm
+		d.config = &c
+	}
+}
+
+// Discipline: Stellung des Scheibenwechslers laut Cache ("" = Firmware ohne
+// Scheibenwechsler bzw. noch kein status).
+func (d *DeviceState) Discipline() string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if d.status == nil {
+		return ""
+	}
+	return d.status.Discipline
+}
+
 func (d *DeviceState) SetConfignet(c ConfignetTelegram) { d.mu.Lock(); d.confignet = &c; d.mu.Unlock() }
 func (d *DeviceState) SetZones(z ZonesTelegram)         { d.mu.Lock(); d.zones = &z; d.mu.Unlock() }
 func (d *DeviceState) SetCal(c CalTelegram)             { d.mu.Lock(); d.cal = &c; d.mu.Unlock() }

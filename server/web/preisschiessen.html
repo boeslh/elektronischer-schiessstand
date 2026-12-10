@@ -386,17 +386,6 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
         <div class="search-results" id="st-results" style="display:none"></div>
       </div>
 
-      <!-- Kompakte Übersicht aller Stände - analog der Standsteuerung im
-           Server-Bereich, aber auf das Wesentliche fürs Preisschießen
-           reduziert (Name/Scheibe/Schüsse) und mit Ein-Klick-Freigabe. -->
-      <div class="card">
-        <h2>Stände</h2>
-        <table>
-          <thead><tr><th>Stand</th><th>Teilnehmer</th><th>Scheibe</th><th>Schüsse</th><th></th></tr></thead>
-          <tbody id="st-overview-tbody"></tbody>
-        </table>
-      </div>
-
       <div id="st-detail-card" class="card" style="display:none">
         <h2>Standbelegung</h2>
         <div class="teilnehmer-badge">
@@ -423,16 +412,40 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
         </div>
         <div id="st-msg" class="msg"></div>
 
-        <label style="margin-top:16px">Übersicht</label>
-        <table>
-          <thead><tr><th>Ser.-Nr.</th><th>Scheibe</th><th>Status</th><th>Stand</th></tr></thead>
-          <tbody id="st-tbody"></tbody>
-        </table>
-
-        <div class="form-actions">
-          <button type="button" class="btn-cancel" onclick="stCloseDetail()">Anderer Teilnehmer</button>
+        <div class="form-actions" style="align-items:center">
+          <button type="button" class="btn-edit" onclick="stScheibenOeffnen()">Scheiben anzeigen</button>
+          <span id="st-scheiben-summe" class="hint" style="margin:0"></span>
+          <button type="button" class="btn-cancel" style="margin-left:auto" onclick="stCloseDetail()">Anderer Teilnehmer</button>
         </div>
       </div>
+
+      <div class="aw-modal" id="st-scheiben-modal" onclick="if(event.target===this)stScheibenSchliessen()">
+        <div class="card" style="width:min(640px,94vw);max-height:86vh;overflow:auto">
+          <div style="display:flex;align-items:center;gap:8px">
+            <h2 id="st-scheiben-titel" style="flex:1">Scheiben</h2>
+            <button type="button" class="btn-cancel" style="padding:2px 10px" title="Schließen (Esc)" onclick="stScheibenSchliessen()">✕</button>
+          </div>
+          <table>
+            <thead><tr><th>Ser.-Nr.</th><th>Scheibe</th><th>Status</th><th>Stand</th></tr></thead>
+            <tbody id="st-tbody"></tbody>
+          </table>
+          <div class="form-actions">
+            <button type="button" class="btn-cancel" onclick="stScheibenSchliessen()">Schließen</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Kompakte Übersicht aller Stände - analog der Standsteuerung im
+           Server-Bereich, aber auf das Wesentliche fürs Preisschießen
+           reduziert (Name/Scheibe/Schüsse) und mit Ein-Klick-Freigabe. -->
+      <div class="card">
+        <h2>Stände</h2>
+        <table>
+          <thead><tr><th>Stand</th><th>Teilnehmer</th><th>Scheibe</th><th>Schüsse</th><th></th></tr></thead>
+          <tbody id="st-overview-tbody"></tbody>
+        </table>
+      </div>
+
     </div>
 
     <!-- ══════════════════════════ Auswertung ══════════════════════════ -->
@@ -1292,7 +1305,14 @@ function kaSearchTeilnehmer() {
   if (!q) { results.style.display = 'none'; return; }
   kaSearchTimer = setTimeout(async () => {
     const list = await api(`/preisschiessen/${currentPS.id}/teilnehmer?q=` + encodeURIComponent(q)) || [];
-    results.style.display = list.length ? 'block' : 'none';
+    if (document.getElementById('st-q').value.trim() !== q) return; // inzwischen weitergetippt
+    results.style.display = 'block';
+    if (!list.length) {
+      results.innerHTML = `<div class="search-result-item" style="cursor:default;color:var(--dim)"><span>
+        Kein Teilnehmer in „${esc(currentPS.name)}“ gefunden – neue Teilnehmer werden unter
+        <a href="#" onclick="switchMainTab('anmeldung', document.querySelector('#app > .tabs > .tab-btn:nth-child(1)'));return false">Anmeldung</a> angemeldet.</span></div>`;
+      return;
+    }
     results.innerHTML = list.map(t => `
       <div class="search-result-item" onclick="kaOpenTeilnehmer('${t.id}')">
         <span><span class="nr">#${t.teilnehmer_nr}</span>${esc(t.shooter_name)}</span>
@@ -2007,7 +2027,14 @@ function stSearchTeilnehmer() {
   if (!q) { results.style.display = 'none'; return; }
   stSearchTimer = setTimeout(async () => {
     const list = await api(`/preisschiessen/${currentPS.id}/teilnehmer?q=` + encodeURIComponent(q)) || [];
-    results.style.display = list.length ? 'block' : 'none';
+    if (document.getElementById('st-q').value.trim() !== q) return; // inzwischen weitergetippt
+    results.style.display = 'block';
+    if (!list.length) {
+      results.innerHTML = `<div class="search-result-item" style="cursor:default;color:var(--dim)"><span>
+        Kein Teilnehmer in „${esc(currentPS.name)}“ gefunden – neue Teilnehmer werden unter
+        <a href="#" onclick="switchMainTab('anmeldung', document.querySelector('#app > .tabs > .tab-btn:nth-child(1)'));return false">Anmeldung</a> angemeldet.</span></div>`;
+      return;
+    }
     results.innerHTML = list.map(t => `
       <div class="search-result-item" onclick="stOpenTeilnehmer('${t.id}')">
         <span><span class="nr">#${t.teilnehmer_nr}</span>${esc(t.shooter_name)}</span>
@@ -2025,6 +2052,7 @@ async function stOpenTeilnehmer(id) {
 
 function stCloseDetail() {
   stCurrentTeilnehmerId = null;
+  stScheibenSchliessen();
   document.getElementById('st-search-card').style.display = 'block';
   document.getElementById('st-detail-card').style.display = 'none';
   document.getElementById('st-q').value = '';
@@ -2072,6 +2100,16 @@ async function stRefreshDetail() {
 
   document.getElementById('st-assign-btn').disabled = !stFreeLanes.length;
 
+  const anz = {};
+  (einheiten || []).forEach(e => { anz[e.status] = (anz[e.status] || 0) + 1; });
+  document.getElementById('st-scheiben-summe').textContent = (einheiten && einheiten.length)
+    ? `${einheiten.length} Scheibe${einheiten.length === 1 ? '' : 'n'}: ` +
+      ['begonnen', 'gekauft', 'beendet'].filter(k => anz[k])
+        .map(k => `${anz[k]} ${TN_STATUS_LABEL[k]}`).join(' · ')
+    : 'keine Scheiben gekauft';
+  document.getElementById('st-scheiben-titel').textContent =
+    `Scheiben von #${t.teilnehmer_nr} ${t.shooter_name}`;
+
   const tbody = document.getElementById('st-tbody');
   tbody.innerHTML = (einheiten && einheiten.length) ? einheiten.map(e => `
       <tr>
@@ -2081,6 +2119,16 @@ async function stRefreshDetail() {
         <td style="font-size:.82rem">${e.lane_no ? `Stand ${e.lane_no}` : '–'}</td>
       </tr>`).join('') : '<tr><td colspan="4" style="color:var(--dim);text-align:center">Keine Scheiben gekauft</td></tr>';
 }
+
+function stScheibenOeffnen() {
+  document.getElementById('st-scheiben-modal').classList.add('open');
+}
+function stScheibenSchliessen() {
+  document.getElementById('st-scheiben-modal').classList.remove('open');
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') stScheibenSchliessen();
+});
 
 async function stAssign() {
   const laneNo = parseInt(document.getElementById('st-lane-sel').value, 10);

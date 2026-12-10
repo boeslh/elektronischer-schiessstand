@@ -103,8 +103,10 @@ Entfernungskorrekturen der Mikrofone und Nachkorrektur:
 
 An den Zonengrenzen wird zwischen den Sätzen übergeblendet. Die Messplatine
 rechnet identisch zum Simulator. Den Lochradius der Vorsatzscheibe setzt der
-Stand-PC je Scheibe (LG/LP); der Simulator übernimmt ihn genauso aus der
-Scheibe der geladenen Serie, auch beim Laden einer gespeicherten Kalibrierung.
+Stand-PC je Scheibe (LG/LP), bei Messplatinen mit Scheibenwechsler zusammen
+mit dessen Stellung (siehe [Scheibenwechsler LP/LG](#scheibenwechsler-lplg));
+der Simulator übernimmt ihn genauso aus der Scheibe der geladenen Serie, auch
+beim Laden einer gespeicherten Kalibrierung.
 
 ### Foto-Kalibrierung
 
@@ -232,6 +234,29 @@ Einstellungen der Messplatine sind in aufklappbaren Gruppen geordnet,
 die Zonen-Sätze werden angezeigt. Das Passwort wird zentral in den
 [Einstellungen](08-verwaltung.md#einstellungen) gesetzt und an alle Stände
 verteilt.
+
+### Scheibenwechsler LP/LG
+
+Ab Firmware 4.25.0 kann die Messplatine über einen Servo mechanisch zwischen
+Luftpistole und Luftgewehr umstellen. Der Stand-PC stellt den Wechsler bei
+jedem Disziplinwechsel selbst passend zur Scheibe um; damit wird auch der
+Lochradius der Vorsatzscheibe für die Zonen-Kalibrierung gesetzt. Die
+Stellung bleibt über einen Neustart der Platine erhalten. Bei anderen
+Scheiben (z. B. Glücksscheiben) bleibt die Stellung unverändert.
+
+In der Übersicht der Admin-Oberfläche zeigt der Abschnitt
+**Scheibenwechsler LP/LG** die aktuelle Stellung und den Servo-Winkel:
+
+- **LP-/LG-Stellung anfahren** stellt den Wechsler von Hand um. Passt das
+  nicht zur laufenden Disziplin, stellt der Stand-PC ihn nach wenigen
+  Sekunden zurück.
+- **Winkel testen** fährt einen beliebigen Winkel (0–180°) an, um die
+  richtige Stellung zu finden. **als LP-/LG-Winkel speichern** übernimmt ihn.
+  Nach einem Test stellt der Stand-PC den Wechsler 10 Minuten lang nicht
+  selbst um, oder bis eine Stellung angefahren wird.
+- Die Winkel stehen außerdem unter Konfiguration in der Gruppe
+  **Scheibenwechsler LP/LG** (Standard LP 30°, LG 150°) und werden mit der
+  Gerätekonfiguration gesichert.
 
 ## Anbindung über Serial-to-Ethernet-Adapter
 

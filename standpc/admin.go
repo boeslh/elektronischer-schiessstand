@@ -78,7 +78,7 @@ var adminConfigKeys = []adminConfigKey{
 	{"WALKCAL", "0|1", "0", false, "CAL START bestimmt WALKK mit (ab Firmware 4.14.0)"},
 	{"WALKMAX", "5-500 (us)", "150", false, "groesste plausible Pulsbreite, laengere gelten als ungueltig (ab Firmware 4.14.0)"},
 	{"ZONES", "0|1", "0", false, "Zonen-Kalibrierung: je Bereich der Scheibe eigener Satz (Loch der Vorsatzscheibe / neben dem Band / Band + Vorsatz), Saetze kommen per Freigabe aus dem Simulator (ab Firmware 4.17.0)"},
-	{"ZHOLE", "0-60000 (0.001mm)", "0", false, "Radius des Lochs der Vorsatzscheibe - setzt der Stand-PC beim Scheibenwechsel automatisch (LG 15250, LP 29750) (ab Firmware 4.17.0)"},
+	{"ZHOLE", "0-60000 (0.001mm)", "0", false, "Radius des Lochs der Vorsatzscheibe - setzt der Stand-PC beim Scheibenwechsel automatisch (LG 15250, LP 29750), ab Firmware 4.25.0 ueber ACTION DISCIPLINE (ab Firmware 4.17.0)"},
 	{"ZBAND", "0-100000 (0.001mm)", "45000", false, "halbe Breite des Schussbands (ab Firmware 4.17.0)"},
 	{"ZBLEND", "0-10000 (0.001mm)", "2250", false, "Ueberblendung an den Zonengrenzen (ab Firmware 4.17.0)"},
 	{"ZCALA", "<dist0..5>,<offx>,<offy> | OFF", "OFF", false, "Satz Zone A (Loch der Vorsatzscheibe) - normalerweise per Freigabe aus dem Simulator (ab Firmware 4.17.0, bis 4.19 mit Schallgeschwindigkeit und OFS statt DIST)"},
@@ -108,6 +108,8 @@ var adminConfigKeys = []adminConfigKey{
 	{"PAPERTRIGGER", "ANY|PIEZO|CLEAN", "PIEZO", false, "wann automatisch vorgeschoben wird"},
 	{"PAPERDIR", "0|1", "1", false, "Vorschub-Drehrichtung invertieren"},
 	{"PAPERJOGSPEED", "1.0-100.0 (mm/s)", "75.0", false, "Geschwindigkeit manueller Dauerbetrieb"},
+	{"SERVOLP", "0-180 (Grad)", "30", false, "Scheibenwechsler: Servo-Winkel der LP-Stellung - steht der Wechsler gerade auf LP, faehrt der Servo sofort nach (ab Firmware 4.25.0)"},
+	{"SERVOLG", "0-180 (Grad)", "150", false, "Scheibenwechsler: Servo-Winkel der LG-Stellung - steht der Wechsler gerade auf LG, faehrt der Servo sofort nach (ab Firmware 4.25.0)"},
 	{"CALSHOTS", "3-20", "10", false, "Anzahl Kalibrier-Schuesse fuer CAL START"},
 	{"MICEN0", "0|1", "1", false, "Mikrofonkanal 0 beruecksichtigen"},
 	{"MICEN1", "0|1", "1", false, "Mikrofonkanal 1 beruecksichtigen"},
@@ -155,11 +157,12 @@ var adminNetworkKeys = []adminConfigKey{
 	{"LINKAUTH", "0|1", "1", false, "Signatur auf dem Adapter-UART; 0 nur zusammen mit \"adapter_auth\": false in der Stand-PC-Konfiguration (ab Firmware 4.23.0)"},
 }
 
-// adminKeysFrom421/From423: erst ab dieser Firmware bekannt - die Admin-GUI
+// adminKeysFrom421/From423/From425: erst ab dieser Firmware bekannt - die Admin-GUI
 // blendet sie bei aelteren Geraeten aus (erkennbar am fehlenden Feld im
 // config- bzw. confignet-Telegramm).
 var adminKeysFrom421 = map[string]bool{"BUFFER": true}
 var adminKeysFrom423 = map[string]bool{"TRANSPORTMODE": true, "LINKBAUD": true, "LINKAUTH": true}
+var adminKeysFrom425 = map[string]bool{"SERVOLP": true, "SERVOLG": true} // Scheibenwechsler
 
 func (ws *WebServer) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin", ws.handleAdminPage)
@@ -275,6 +278,7 @@ func (ws *WebServer) handleAdminKeys(w http.ResponseWriter, r *http.Request) {
 		"until_419": keyList(adminKeysUntil419),
 		"from_421":  keyList(adminKeysFrom421),
 		"from_423":  keyList(adminKeysFrom423),
+		"from_425":  keyList(adminKeysFrom425),
 	})
 }
 
@@ -562,7 +566,9 @@ func captureMismatch(calCapture *string, deviceCapture string) string {
 		strings.ToUpper(cc), strings.ToUpper(dc))
 }
 
-// handleAdminAction: ACTION LIGHT=ON|OFF|AUTO, ACTION TARGETCHANGE, REBOOT.
+// handleAdminAction: ACTION LIGHT=ON|OFF|AUTO, ACTION TARGETCHANGE,
+// ACTION DISCIPLINE=LP|LG, ACTION SERVO=<0-180> (Scheibenwechsler, Firmware
+// Rev 4.25.0), REBOOT.
 func (ws *WebServer) handleAdminAction(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Cmd string `json:"cmd"`
@@ -571,8 +577,17 @@ func (ws *WebServer) handleAdminAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ungueltiger Body", http.StatusBadRequest)
 		return
 	}
+	if deg, ok := strings.CutPrefix(body.Cmd, "SERVO="); ok {
+		if n, err := strconv.Atoi(deg); err != nil || n < 0 || n > 180 {
+			http.Error(w, "Servo-Winkel 0-180", http.StatusBadRequest)
+			return
+		}
+		ws.noteManualServo()
+		ws.sendAdminCommand(w, "ACTION "+body.Cmd)
+		return
+	}
 	switch body.Cmd {
-	case "LIGHT=ON", "LIGHT=OFF", "LIGHT=AUTO", "TARGETCHANGE":
+	case "LIGHT=ON", "LIGHT=OFF", "LIGHT=AUTO", "TARGETCHANGE", "DISCIPLINE=LP", "DISCIPLINE=LG":
 		ws.sendAdminCommand(w, "ACTION "+body.Cmd)
 	case "REBOOT":
 		// Neustart des ESP32 - noetig, damit SET CAPTURE bzw. Netzwerk-

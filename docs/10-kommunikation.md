@@ -66,7 +66,7 @@ Bildschirme den Server nicht belasten.
 | **Format** | ein Text-Zeilenstrom: ESP32 → Stand-PC je Zeile ein JSON-Telegramm, Stand-PC → ESP32 Befehlszeilen (`SET …`, `SHOW`, `CAL …`, `STATUS`, …). Mit einem Suffix `#<id>` tragen die Antworten die Kennung `"corr"`, so ordnet der Stand-PC sie dem Befehl zu. |
 | **Absicherung** | Ist ein anlagenweiter Schlüssel (`esp32_psk_hex`) eingerichtet, trägt jede TCP-Zeile in beide Richtungen eine HMAC-SHA256-Signatur (64 Bit). Die serielle Verbindung ist unsigniert (Kabelzugang ist die Absicherung). |
 | **ESP32 → Stand-PC** | `shot` (Trefferlage `x_um`/`y_um`, Laufzeiten `air_ns`, Qualitätswerte, Zone), `reject` (verworfene Auslösung), `raw` (Rohdaten für den Simulator, nur mit `SET RAWLOG=1`), `status`, `config`, `confignet`, `zones`, `cal` (Kalibrierfortschritt), `ok`/`error`/`pong`/`ready` |
-| **Stand-PC → ESP32** | Konfiguration (`SET <KEY>=<Wert>`, z. B. Lochradius `SET ZHOLE` je Scheibe, `SET RAWLOG` bei Wartungsbelegung), Abfragen (`SHOW`, `SHOWZONES`, `SHOWNET`, `STATUS`), Kalibrierung (`CAL START`, `CAL IMPORT`, `CAL STATUS`) |
+| **Stand-PC → ESP32** | Konfiguration (`SET <KEY>=<Wert>`, z. B. `SET RAWLOG` bei Wartungsbelegung), Disziplin je Scheibe (`ACTION DISCIPLINE=LP\|LG` stellt den Scheibenwechsler um und setzt den Lochradius; bei Firmware vor 4.25.0 nur `SET ZHOLE`), Abfragen (`SHOW`, `SHOWZONES`, `SHOWNET`, `STATUS`), Kalibrierung (`CAL START`, `CAL IMPORT`, `CAL STATUS`) |
 
 Die Messplatine **berechnet die Trefferlage selbst**. Der Stand-PC rechnet
 daraus nur Ring, Zehntel und Teiler und zählt Probe- und Wertungsschüsse.
