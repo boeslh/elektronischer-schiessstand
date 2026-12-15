@@ -2,8 +2,31 @@
   "_kommentar": "Versionsdatei fuer die Update-Kachel (server/update.go). Bei jedem Release: neuen Eintrag OBEN in releases anlegen, version anpassen, committen und Tag v<version> pushen. firmware.min = aeltere Firmware wird nicht mehr unterstuetzt (leer = keine Untergrenze), firmware.empfohlen = fuer alle Funktionen noetig, firmware.funktionen = welche Funktion ab welcher Firmware.",
   "repo": "boeslh/elektronischer-schiessstand",
   "firmware_repo": "boeslh/schiessstand-firmware",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "releases": [
+    {
+      "version": "1.1.1",
+      "datum": "2026-12-15",
+      "aenderungen": [
+        "Meyton-Import für den Vereinsabend, Wertungen kopieren, Einzelergebnisse in der Saisonwertung.",
+        "Preis- & Vereinsschießen mit Reiter Vereinsabend und einheitlicher Namenssuche; die Standzuweisung zeigt die Scheiben eines Teilnehmers als Overlay.",
+        "Scheibenwechsler Luftpistole/Luftgewehr per Servo: Der Stand-PC stellt beim Disziplinwechsel um, Servo-Einstellungen in der Admin-Oberfläche (Firmware 4.25.0).",
+        "Testschuss im Entwicklermodus landet zufällig bis zu 3 Ringe neben dem Klickpunkt.",
+        "Admin-Oberfläche zeigt die neuen Werks-Defaults der Firmware 4.26.0."
+      ],
+      "firmware": {
+        "min": "",
+        "empfohlen": "4.25.0",
+        "hinweis": "Ältere Firmware funktioniert weiter (WLAN-Betrieb); einzelne Funktionen brauchen die angegebene Version.",
+        "funktionen": [
+          {"ab": "4.20.0", "funktion": "neue Mikrofon-Anordnung mit Entfernungskalibrierung (DIST0–5)"},
+          {"ab": "4.21.0", "funktion": "Erfassung und Rechenweg getrennt (SET BUFFER)"},
+          {"ab": "4.22.0", "funktion": "Leervorschub beim Scheibenwechsel wird bei laufendem Vorschub vorgemerkt"},
+          {"ab": "4.23.0", "funktion": "Anbindung über Serial-to-Ethernet-Adapter (TRANSPORTMODE, Lebenszeichen)"},
+          {"ab": "4.25.0", "funktion": "Scheibenwechsler LP/LG per Servo (ACTION DISCIPLINE)"}
+        ]
+      }
+    },
     {
       "version": "1.1.0",
       "datum": "2026-12-06",
