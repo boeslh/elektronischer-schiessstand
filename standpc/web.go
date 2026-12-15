@@ -26,10 +26,12 @@ import (
 	"io"
 	"log"
 	"math"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -440,17 +442,63 @@ func (ws *WebServer) handleDevShot(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ungueltige Anfrage", http.StatusBadRequest)
 		return
 	}
+	// Gegen Missbrauch (gute Ergebnisse "anklicken"): der Testschuss landet
+	// nicht am Klickpunkt, sondern zufaellig bis zu devShotMaxRings Ringbreiten
+	// daneben, in beliebiger Richtung.
+	x, y := devShotScatter(body.XMM, body.YMM, ws.currentRingWidthMm(), rand.Float64(), rand.Float64())
 	seq := int(atomic.AddInt32(&ws.devSeq, 1))
 	ws.devShotCh <- RawShot{
 		Type:     "shot",
 		Seq:      seq,
-		XUm:      int64(math.Round(body.XMM * 1000)),
-		YUm:      int64(math.Round(body.YMM * 1000)),
+		XUm:      int64(math.Round(x * 1000)),
+		YUm:      int64(math.Round(y * 1000)),
 		PosValid: 1,
 		Hits:     4,
 		Clean:    1,
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// devShotMaxRings: groesste Abweichung des Testschusses vom Klickpunkt in
+// Ringbreiten der aktuellen Scheibe.
+const devShotMaxRings = 3.0
+
+// devShotScatter verschiebt den Klickpunkt um bis zu devShotMaxRings
+// Ringbreiten in eine zufaellige Richtung. u1/u2 sind gleichverteilt in
+// [0,1). Die Abweichung ist gleichmaessig ueber die Kreisflaeche verteilt -
+// kleine Abweichungen sind also selten, ein gezielter Zehner gelingt kaum.
+func devShotScatter(xMm, yMm, ringWidthMm, u1, u2 float64) (float64, float64) {
+	r := devShotMaxRings * ringWidthMm * math.Sqrt(u1)
+	a := 2 * math.Pi * u2
+	return xMm + r*math.Cos(a), yMm + r*math.Sin(a)
+}
+
+// currentRingWidthMm: Ringbreite der Scheibe der aktuellen Disziplin (LG
+// 2,5 mm, LP 8 mm), 2,5 mm wenn unbekannt.
+func (ws *WebServer) currentRingWidthMm() float64 {
+	if ws.sessions != nil {
+		if def := ws.sessions.CurrentDiscipline(); def != nil {
+			if tg, ok := ws.targets[strconv.Itoa(def.TargetNo)]; ok {
+				if w := ringWidthMm(tg); w > 0 {
+					return w
+				}
+			}
+		}
+	}
+	return 2.5
+}
+
+// ringWidthMm: Ringbreite aus den Ringdurchmessern (Ring 9 bis 1, der
+// Zehner ist bei manchen Scheiben anders), 0 wenn nicht bestimmbar.
+func ringWidthMm(tg TargetGeometry) float64 {
+	d := map[int]float64{}
+	for _, r := range tg.Rings {
+		d[r.V] = r.D
+	}
+	if d[9] > 0 && d[1] > d[9] {
+		return (d[1] - d[9]) / 2 / 8
+	}
+	return 0
 }
 
 func (ws *WebServer) handleSetMode(w http.ResponseWriter, r *http.Request) {

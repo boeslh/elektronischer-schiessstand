@@ -24,6 +24,8 @@
 //    fuer diese Pins automatisch ab.
 //  - Strapping-Pins 0, 2, 5, 12, 15 meiden (GPIO12 HIGH beim Boot = falsche
 //    Flash-Spannung, ESP32 startet nicht). GPIO 6-11 = Flash, tabu.
+//    Ausnahme GPIO2 (SERVO_PIN): reiner Ausgang an einem hochohmigen
+//    Eingang, unkritisch.
 //  - MCPWM_SYNC_PIN wird intern als Ausgang genutzt und MUSS unbeschaltet
 //    bleiben.
 // ============================================================================
@@ -50,6 +52,9 @@
   #define PAPER_SW_REV_PIN    17
   #define LIGHT_PIN           22
   #define DHT_PIN             15
+  #define LINK_TX_PIN         33    // Serial-to-Ethernet-Adapter, siehe Layout 1.0
+  #define LINK_RX_PIN         32
+  #define SERVO_PIN            2    // Scheibenwechsler LP/LG, siehe Layout 1.0
 
 #elif BOARD_LAYOUT == BOARD_LAYOUT_1_0
   #define BOARD_NAME          "1.0"
@@ -67,6 +72,16 @@
   #define PAPER_SW_REV_PIN    17
   #define LIGHT_PIN           22
   #define DHT_PIN             15
+  // Serial-to-Ethernet-Adapter (UART2, Rev 4.23.0, SET TRANSPORTMODE):
+  // ESP32-TX -> RX des Adapters, ESP32-RX <- TX des Adapters, GND verbinden.
+  // Pegel 3,3 V - ein 5-V-Adapter braucht einen Pegelwandler.
+  #define LINK_TX_PIN         33
+  #define LINK_RX_PIN         32
+  // Servo fuer den Scheibenwechsler LP/LG (Rev 4.25.0, ACTION DISCIPLINE).
+  // GPIO2 ist ein Strapping-Pin, aber nur zusammen mit GPIO0=LOW (Flash-
+  // Modus) relevant - der hochohmige Servo-Eingang stoert das nicht. Servo
+  // mit eigener 5-V-Versorgung, GND gemeinsam mit dem ESP32.
+  #define SERVO_PIN            2
 
 #else
   #error "Unbekanntes BOARD_LAYOUT - siehe include/board_layout.h"
