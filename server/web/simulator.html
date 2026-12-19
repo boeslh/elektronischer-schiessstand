@@ -1667,9 +1667,11 @@ function renderTargetSVG(geo, shots) {
   }
 
   let outerR;
+  let strokeW; // auch fuer die Treffer unten - bei Glueckscheiben ebenso noetig
   if (geo.glueck) { // Glücksscheibe (glueck.js)
     outerR = geo.glueck.window_r || 85;
     lastOuterR = outerR;
+    strokeW = Math.max(outerR * 0.004, 0.08);
     applyViewBox();
     drawGlueck(targetSvg, geo.glueck);
   } else {
@@ -1678,7 +1680,7 @@ function renderTargetSVG(geo, shots) {
     lastOuterR = outerR;
     applyViewBox();
 
-    const strokeW = Math.max(outerR * 0.004, 0.08);
+    strokeW = Math.max(outerR * 0.004, 0.08);
 
     const bg = document.createElementNS(SVG_NS, 'circle');
     bg.setAttribute('r', outerR); bg.setAttribute('fill', '#e8e4dc');

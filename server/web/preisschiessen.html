@@ -121,7 +121,7 @@ tr.gw-row.active td{background:#1a2a2a}
 /* Auswertung: Wertungsformular braucht seit Serien-Auswahl je Scheibe und
    den Ring-/Teiler-Punktetabellen (Migration 062/063) spürbar mehr Breite
    als die übrigen .split-Formulare (Teilnehmer/Kasse/Vereine). */
-#maintab-auswertung .split{grid-template-columns:1fr 480px}
+#verwaltung-sub-wertungen .split{grid-template-columns:1fr 480px}
 @media (max-width: 900px) { .split { grid-template-columns:1fr } }
 .form-card{position:sticky;top:16px}
 .check-row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:.83rem}
@@ -150,6 +150,58 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
 .msg.ok{background:#1a3a2a;color:#4ab8a0}
 .msg.err{background:#3a1a1a;color:#e05c5c}
 .msg.info{background:#1a2a3a;color:#64b5f6}
+/* ── Stand-Leiste (rechter Rand, in allen Tabs) ── */
+body.sl-open{padding-right:280px}
+#sl{position:fixed;top:0;right:0;bottom:0;width:280px;background:var(--panel);border-left:1px solid var(--line);
+    display:flex;flex-direction:column;z-index:40}
+body:not(.sl-open) #sl{display:none}
+#sl-open-btn{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:40;background:var(--panel);
+    border:1px solid var(--line);border-right:none;border-radius:8px 0 0 8px;color:var(--acc);
+    padding:14px 6px;cursor:pointer;writing-mode:vertical-rl;font-size:.8rem;letter-spacing:1px}
+body.sl-open #sl-open-btn{display:none}
+#sl-head{display:flex;align-items:center;gap:8px;padding:12px 12px 8px}
+#sl-head h2{flex:1;font-size:10px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim)}
+#sl-head button{background:none;border:1px solid var(--line);border-radius:5px;color:var(--dim);cursor:pointer;padding:1px 8px}
+#sl-head button:hover{color:var(--text);border-color:var(--text)}
+#sl-search{padding:0 12px 8px;position:relative}
+#sl-results{position:absolute;left:12px;right:12px;z-index:5;max-height:300px;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+#sl-sel{margin:0 12px 8px;padding:7px 9px;border:1px dashed var(--acc);border-radius:6px;font-size:.8rem;
+    display:none;align-items:center;gap:6px;color:var(--acc)}
+#sl-sel span{flex:1}
+#sl-sel button{background:none;border:none;color:var(--dim);cursor:pointer;font-size:.9rem}
+#sl-msg{margin:0 12px 8px}
+#sl-lanes{flex:1;overflow-y:auto;padding:0 12px 12px;display:flex;flex-direction:column;gap:6px}
+.sl-lane{position:relative;border:1px solid var(--line);border-left:4px solid var(--line);border-radius:7px;
+    background:#151b23;padding:7px 9px;font-size:.8rem;min-height:46px}
+.sl-lane .sl-top{display:flex;align-items:center;gap:6px}
+.sl-lane .sl-no{font-weight:700;font-size:.9rem;min-width:56px}
+.sl-lane .sl-state{flex:1;color:var(--dim);font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-lane .sl-name{margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-lane .sl-name .nr{color:var(--acc);font-weight:700;margin-right:5px}
+.sl-lane .sl-sub{color:var(--dim);font-size:.72rem;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-lane.free{border-left-color:#3dcc6e}
+.sl-lane.free .sl-state{color:#3dcc6e}
+.sl-lane.pending{border-left-color:#e8a030}
+.sl-lane.shooting{border-left-color:#64b5f6}
+.sl-lane.self{border-left-color:#9a7ad0}
+.sl-lane.other{opacity:.55}
+.sl-lane[draggable=true]{cursor:grab}
+body.sl-dragging .sl-lane.free, body.sl-picking .sl-lane.free{background:#16281d;border-color:#2f6b45;border-left-color:#3dcc6e}
+body.sl-picking .sl-lane.free{cursor:pointer}
+body.sl-picking .sl-lane.free:hover{background:#1d3a28}
+.sl-lane.drop-ok{outline:2px solid #3dcc6e;background:#1d3a28 !important}
+.sl-lane.drop-no{outline:2px solid var(--err)}
+.sl-menu-btn{background:none;border:none;color:var(--dim);cursor:pointer;font-size:1rem;padding:0 4px;line-height:1}
+.sl-menu-btn:hover{color:var(--text)}
+.sl-menu{position:absolute;right:6px;top:28px;z-index:6;background:#0e1218;border:1px solid var(--line);border-radius:6px;
+    box-shadow:0 6px 18px rgba(0,0,0,.5);display:flex;flex-direction:column;min-width:170px}
+.sl-menu button{background:none;border:none;border-bottom:1px solid #1e2530;color:var(--text);text-align:left;
+    padding:8px 11px;font-size:.8rem;cursor:pointer}
+.sl-menu button:last-child{border-bottom:none}
+.sl-menu button:hover{background:#1e2530}
+.sl-menu button.danger{color:var(--err)}
+[data-drag-tid]{cursor:grab}
+@media (max-width: 900px) { body.sl-open{padding-right:0} }
 </style>
 </head>
 <body>
@@ -172,12 +224,10 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
 
   <div id="app" style="display:none">
     <div class="tabs">
-      <button class="tab-btn active" onclick="switchMainTab('anmeldung', this)">Anmeldung</button>
+      <button class="tab-btn" onclick="switchMainTab('anmeldung', this)">Anmeldung</button>
       <button class="tab-btn" onclick="switchMainTab('kasse', this)">Kasse</button>
-      <button class="tab-btn" onclick="switchMainTab('teilnehmer', this)">Teilnehmer</button>
-      <button class="tab-btn" id="navtab-stand" onclick="switchMainTab('stand', this)">Stand</button>
+      <button class="tab-btn active" id="navtab-teilnehmer" onclick="switchMainTab('teilnehmer', this)">Teilnehmer</button>
       <button class="tab-btn" onclick="switchMainTab('auswertung', this)">Auswertung</button>
-      <button class="tab-btn" onclick="switchMainTab('gewinne', this)">Gewinne</button>
       <button class="tab-btn" onclick="switchMainTab('verwaltung', this)">Verwaltung</button>
       <button class="tab-btn" id="navtab-vereinsabend" style="display:none" onclick="switchMainTab('vereinsabend', this)">Vereinsabend</button>
     </div>
@@ -188,7 +238,7 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
     </div>
 
     <!-- ══════════════════════════ Anmeldung ══════════════════════════ -->
-    <div id="maintab-anmeldung" class="tab-content active">
+    <div id="maintab-anmeldung" class="tab-content">
       <div class="card">
         <h2>Mitglied suchen</h2>
         <input type="search" id="an-q" placeholder="Nachname, Vorname…" oninput="anSearchShooters()">
@@ -235,7 +285,7 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
 
         <div id="ka-konto-card" class="card" style="display:none">
           <h2>Konto</h2>
-          <div class="teilnehmer-badge">
+          <div class="teilnehmer-badge" id="ka-tk-badge" draggable="true" title="Auf einen freien Stand in der Stand-Leiste ziehen">
             <div>
               <div class="name" id="ka-tk-name"></div>
               <div class="class" id="ka-tk-class"></div>
@@ -285,7 +335,7 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
           </table>
 
           <div class="form-actions">
-            <button type="button" class="btn-save" onclick="kaGoToStand()">Zum Stand zuweisen →</button>
+            <button type="button" class="btn-save" onclick="kaGoToStand()" title="Teilnehmer in der Stand-Leiste auswählen, dann freien Stand anklicken">Stand zuweisen →</button>
             <button type="button" class="btn-cancel" onclick="kaCloseTeilnehmer()">Anderer Teilnehmer</button>
           </div>
         </div>
@@ -342,7 +392,7 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
     </div>
 
     <!-- ══════════════════════════ Teilnehmer ══════════════════════════ -->
-    <div id="maintab-teilnehmer" class="tab-content">
+    <div id="maintab-teilnehmer" class="tab-content active">
       <div class="card">
         <h2>Teilnehmer</h2>
         <input type="search" id="tn-q" placeholder="Nummer oder Name suchen…" oninput="tnRenderList()">
@@ -372,80 +422,10 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
 
         <div class="row-actions" style="margin-top:16px;justify-content:flex-start">
           <button type="button" class="btn-buy" onclick="tnGotoKasse()">Zur Kasse (Scheiben nachkaufen)</button>
-          <button type="button" class="btn-buy" onclick="tnGotoStand()">Zum Stand (Standbelegung)</button>
+          <button type="button" class="btn-buy" onclick="tnGotoStand()">Stand zuweisen</button>
           <button type="button" class="btn-cancel" onclick="tnCloseDetail()">Schließen</button>
         </div>
       </div>
-    </div>
-
-    <!-- ══════════════════════════ Stand ══════════════════════════ -->
-    <div id="maintab-stand" class="tab-content">
-      <div id="st-search-card" class="card">
-        <h2>Teilnehmer suchen</h2>
-        <input type="search" id="st-q" placeholder="Teilnehmernummer oder Name…" oninput="stSearchTeilnehmer()">
-        <div class="search-results" id="st-results" style="display:none"></div>
-      </div>
-
-      <div id="st-detail-card" class="card" style="display:none">
-        <h2>Standbelegung</h2>
-        <div class="teilnehmer-badge">
-          <div>
-            <div class="name" id="st-d-name"></div>
-            <div class="class" id="st-d-class"></div>
-          </div>
-          <div class="nr" id="st-d-nr"></div>
-        </div>
-
-        <p class="hint">Der Teilnehmer wird nur einem Stand zugewiesen. Die Scheibe wählt der Schütze
-          selbst am Stand-PC (dort erscheint dazu ein Menü); ebenso kann er dort weitere Scheiben/Sets
-          gegen sein Guthaben nachbuchen.</p>
-        <div id="st-pending-info" class="hint" style="display:none"></div>
-        <div class="form-row2">
-          <div>
-            <label for="st-lane-sel">Stand</label>
-            <select id="st-lane-sel"></select>
-          </div>
-        </div>
-        <div class="form-actions">
-          <button type="button" class="btn-save" id="st-assign-btn" onclick="stAssign()">Zuweisen</button>
-          <button type="button" class="btn-cancel" id="st-clear-btn" onclick="stClearPending()" style="display:none">Zuweisung aufheben</button>
-        </div>
-        <div id="st-msg" class="msg"></div>
-
-        <div class="form-actions" style="align-items:center">
-          <button type="button" class="btn-edit" onclick="stScheibenOeffnen()">Scheiben anzeigen</button>
-          <span id="st-scheiben-summe" class="hint" style="margin:0"></span>
-          <button type="button" class="btn-cancel" style="margin-left:auto" onclick="stCloseDetail()">Anderer Teilnehmer</button>
-        </div>
-      </div>
-
-      <div class="aw-modal" id="st-scheiben-modal" onclick="if(event.target===this)stScheibenSchliessen()">
-        <div class="card" style="width:min(640px,94vw);max-height:86vh;overflow:auto">
-          <div style="display:flex;align-items:center;gap:8px">
-            <h2 id="st-scheiben-titel" style="flex:1">Scheiben</h2>
-            <button type="button" class="btn-cancel" style="padding:2px 10px" title="Schließen (Esc)" onclick="stScheibenSchliessen()">✕</button>
-          </div>
-          <table>
-            <thead><tr><th>Ser.-Nr.</th><th>Scheibe</th><th>Status</th><th>Stand</th></tr></thead>
-            <tbody id="st-tbody"></tbody>
-          </table>
-          <div class="form-actions">
-            <button type="button" class="btn-cancel" onclick="stScheibenSchliessen()">Schließen</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Kompakte Übersicht aller Stände - analog der Standsteuerung im
-           Server-Bereich, aber auf das Wesentliche fürs Preisschießen
-           reduziert (Name/Scheibe/Schüsse) und mit Ein-Klick-Freigabe. -->
-      <div class="card">
-        <h2>Stände</h2>
-        <table>
-          <thead><tr><th>Stand</th><th>Teilnehmer</th><th>Scheibe</th><th>Schüsse</th><th></th></tr></thead>
-          <tbody id="st-overview-tbody"></tbody>
-        </table>
-      </div>
-
     </div>
 
     <!-- ══════════════════════════ Auswertung ══════════════════════════ -->
@@ -456,11 +436,94 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
          die eigentliche Anzeigetafel läuft als eigener Prozess (preisanzeige/). -->
     <div id="maintab-auswertung" class="tab-content">
       <div class="tabs">
-        <button class="tab-btn active" onclick="switchAuswertungSubtab('wertungen', this)">Wertungen</button>
-        <button class="tab-btn" onclick="switchAuswertungSubtab('vorschau', this)">Ergebnisvorschau</button>
+        <button class="tab-btn active" onclick="switchAuswertungSubtab('vorschau', this)">Ergebnisvorschau</button>
         <button class="tab-btn" onclick="switchAuswertungSubtab('verein', this)">Vereins-Wertung</button>
-        <button class="tab-btn" onclick="switchAuswertungSubtab('anzeige', this)">Anzeige-Konfiguration</button>
         <button class="tab-btn" onclick="switchAuswertungSubtab('berechnen', this)">Berechnen</button>
+      </div>
+
+      <div id="auswertung-sub-vorschau" class="tab-content active">
+        <div class="card">
+          <div class="card-head"><h2>Ergebnisvorschau</h2>
+            <span class="export-btns"><button type="button" onclick="awExportPreview('csv')">CSV</button>
+              <button type="button" onclick="awExportPreview('pdf')">PDF</button></span></div>
+          <label for="aw-preview-sel">Wertung</label>
+          <select id="aw-preview-sel" onchange="awLoadPreview()"></select>
+          <p class="hint">Bei Gleichstand in der Summe entscheidet die nächstbeste Scheibe/der nächstbeste
+            Schuss (hier die besten 5 zur Kontrolle), bei komplettem Gleichstand die kleinere Teilnehmernummer.</p>
+          <table style="margin-top:10px">
+            <thead><tr id="aw-preview-thead-row">
+              <th>Platz</th><th>Nr.</th><th>Name</th><th>Verein</th><th>Klasse</th>
+              <th id="aw-preview-summe-th">Summe</th><th colspan="5" id="aw-preview-werte-th">Beste 5</th>
+            </tr></thead>
+            <tbody id="aw-preview-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="auswertung-sub-verein" class="tab-content">
+        <div class="card">
+          <div class="card-head"><h2>Vereins-Wertungen</h2>
+            <span class="export-btns"><button type="button" onclick="awExportVereine('csv')">CSV</button>
+              <button type="button" onclick="awExportVereine('pdf')">PDF</button></span></div>
+          <p class="hint">Teilnehmende Vereine und Punkte-Zeiträume werden im Tab "Verwaltung" →
+            "Vereine" konfiguriert. Der Gastgeber-Verein (falls gesetzt) belegt hier immer den
+            letzten Platz.</p>
+          <div id="vw-auswertung-vereine-hint" class="hint" style="display:none">Noch keine Vereine
+            für die Vereins-Auswertung ausgewählt.</div>
+          <div id="vw-auswertung-vereine-tables" style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px">
+            <div>
+              <h3 style="font-size:12px;color:var(--dim);margin-bottom:8px">Teilnehmer Anzahl</h3>
+              <table><thead><tr><th>Platz</th><th>Verein</th><th>Anzahl</th></tr></thead>
+                <tbody id="aw-vn-anzahl-tbody"></tbody></table>
+            </div>
+            <div>
+              <h3 style="font-size:12px;color:var(--dim);margin-bottom:8px">Teilnehmer Prozent</h3>
+              <table><thead><tr><th>Platz</th><th>Verein</th><th>Prozent</th></tr></thead>
+                <tbody id="aw-vn-prozent-tbody"></tbody></table>
+            </div>
+            <div>
+              <h3 style="font-size:12px;color:var(--dim);margin-bottom:8px">Teilnehmer Punkte</h3>
+              <table><thead><tr><th>Platz</th><th>Verein</th><th>Punkte</th></tr></thead>
+                <tbody id="aw-vn-punkte-tbody"></tbody></table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="auswertung-sub-berechnen" class="tab-content">
+        <div class="card">
+          <h2>Berechnen</h2>
+          <div id="aw-status-text" class="hint">Lade Status…</div>
+          <div class="form-row2" style="margin-top:10px;max-width:420px">
+            <div>
+              <label for="aw-interval">Berechnungsintervall</label>
+              <select id="aw-interval" onchange="awSaveInterval()">
+                <option value="">Aus (nur manuell)</option>
+                <option value="300">5 Minuten</option>
+                <option value="600">10 Minuten</option>
+                <option value="900">15 Minuten</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:flex-end">
+              <button type="button" class="btn-save" id="aw-recompute-btn" onclick="awRecompute()" style="display:none">Jetzt neu berechnen</button>
+            </div>
+          </div>
+          <p class="hint" style="margin-top:8px">Die Berechnung kann bei großen Preisschießen mehrere Minuten
+            dauern und läuft deshalb automatisch im Hintergrund, nicht bei jedem Seitenaufruf.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════ Verwaltung ══════════════════════════ -->
+    <div id="maintab-verwaltung" class="tab-content">
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchVerwaltungSubtab('grunddaten', this)">Grunddaten</button>
+        <button class="tab-btn" onclick="switchVerwaltungSubtab('scheiben', this)">Scheiben</button>
+        <button class="tab-btn" onclick="switchVerwaltungSubtab('sets', this)">Sets</button>
+        <button class="tab-btn" onclick="switchVerwaltungSubtab('wertungen', this)">Wertungen</button>
+        <button class="tab-btn" onclick="switchVerwaltungSubtab('gewinne', this)">Gewinne</button>
+        <button class="tab-btn" onclick="switchVerwaltungSubtab('vereine', this)">Vereine</button>
+        <button class="tab-btn" onclick="switchVerwaltungSubtab('anzeige', this)">Anzeige-Konfiguration</button>
       </div>
 
       <div class="aw-modal" id="aw-kopie-modal">
@@ -482,7 +545,7 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
         </div>
       </div>
 
-      <div id="auswertung-sub-wertungen" class="tab-content active">
+      <div id="verwaltung-sub-wertungen" class="tab-content">
         <div class="split">
           <div class="card">
             <h2>Wertungen</h2>
@@ -602,56 +665,44 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
         </div>
       </div>
 
-      <div id="auswertung-sub-vorschau" class="tab-content">
-        <div class="card">
-          <div class="card-head"><h2>Ergebnisvorschau</h2>
-            <span class="export-btns"><button type="button" onclick="awExportPreview('csv')">CSV</button>
-              <button type="button" onclick="awExportPreview('pdf')">PDF</button></span></div>
-          <label for="aw-preview-sel">Wertung</label>
-          <select id="aw-preview-sel" onchange="awLoadPreview()"></select>
-          <p class="hint">Bei Gleichstand in der Summe entscheidet die nächstbeste Scheibe/der nächstbeste
-            Schuss (hier die besten 5 zur Kontrolle), bei komplettem Gleichstand die kleinere Teilnehmernummer.</p>
-          <table style="margin-top:10px">
-            <thead><tr id="aw-preview-thead-row">
-              <th>Platz</th><th>Nr.</th><th>Name</th><th>Verein</th><th>Klasse</th>
-              <th id="aw-preview-summe-th">Summe</th><th colspan="5" id="aw-preview-werte-th">Beste 5</th>
-            </tr></thead>
-            <tbody id="aw-preview-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div id="auswertung-sub-verein" class="tab-content">
-        <div class="card">
-          <div class="card-head"><h2>Vereins-Wertungen</h2>
-            <span class="export-btns"><button type="button" onclick="awExportVereine('csv')">CSV</button>
-              <button type="button" onclick="awExportVereine('pdf')">PDF</button></span></div>
-          <p class="hint">Teilnehmende Vereine und Punkte-Zeiträume werden im Tab "Verwaltung" →
-            "Vereine" konfiguriert. Der Gastgeber-Verein (falls gesetzt) belegt hier immer den
-            letzten Platz.</p>
-          <div id="vw-auswertung-vereine-hint" class="hint" style="display:none">Noch keine Vereine
-            für die Vereins-Auswertung ausgewählt.</div>
-          <div id="vw-auswertung-vereine-tables" style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px">
-            <div>
-              <h3 style="font-size:12px;color:var(--dim);margin-bottom:8px">Teilnehmer Anzahl</h3>
-              <table><thead><tr><th>Platz</th><th>Verein</th><th>Anzahl</th></tr></thead>
-                <tbody id="aw-vn-anzahl-tbody"></tbody></table>
+      <!-- ══════════════════════════ Gewinne ══════════════════════════ -->
+      <!-- Geldbeträge/Sachpreise je Auswertungsliste (Teilnehmer-Wertung ODER
+           eine der drei festen Vereins-Auswertungen) und Platz, siehe
+           server/preisschiessen_gewinne.go. -->
+      <div id="verwaltung-sub-gewinne" class="tab-content">
+        <div class="split">
+          <div class="card">
+            <h2>Auswertungslisten</h2>
+            <p class="hint">Teilnehmer-Wertungen (Verwaltung → Wertungen) und die drei Vereins-Auswertungen
+              (Auswertung → Vereins-Wertung). Zahl rechts = Anzahl konfigurierter Plätze.</p>
+            <table>
+              <thead><tr><th>Liste</th><th style="text-align:right">Plätze</th></tr></thead>
+              <tbody id="gw-listen-tbody"></tbody>
+            </table>
+          </div>
+          <div class="card form-card">
+            <h2>Gewinne: <span id="gw-liste-title">– Liste wählen –</span></h2>
+            <p class="hint" id="gw-liste-hint">Links eine Auswertungsliste auswählen.</p>
+            <div class="toolbar" id="gw-copy-row" style="display:none;gap:8px;align-items:flex-end;margin-bottom:10px">
+              <label style="font-size:12px;color:var(--dim)">Gewinne kopieren von
+                <select id="gw-copy-source" style="display:block;margin-top:4px;min-width:220px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px"></select>
+              </label>
+              <button type="button" class="btn-edit" style="padding:6px 12px" onclick="gwCopyFromSource()">Kopieren</button>
             </div>
-            <div>
-              <h3 style="font-size:12px;color:var(--dim);margin-bottom:8px">Teilnehmer Prozent</h3>
-              <table><thead><tr><th>Platz</th><th>Verein</th><th>Prozent</th></tr></thead>
-                <tbody id="aw-vn-prozent-tbody"></tbody></table>
+            <table id="gw-zeilen-table" style="display:none">
+              <thead><tr><th>Platz</th><th>Betrag (€)</th><th>Sachpreis</th><th></th></tr></thead>
+              <tbody id="gw-zeilen-tbody"></tbody>
+            </table>
+            <div class="form-actions" id="gw-zeilen-actions" style="display:none">
+              <button type="button" class="btn-edit" style="padding:6px 12px" onclick="gwAddRow()">+ Platz</button>
+              <button type="button" class="btn-save" id="gw-save-btn" onclick="gwSave()" style="display:none">Speichern</button>
             </div>
-            <div>
-              <h3 style="font-size:12px;color:var(--dim);margin-bottom:8px">Teilnehmer Punkte</h3>
-              <table><thead><tr><th>Platz</th><th>Verein</th><th>Punkte</th></tr></thead>
-                <tbody id="aw-vn-punkte-tbody"></tbody></table>
-            </div>
+            <div id="gw-msg" class="msg"></div>
           </div>
         </div>
       </div>
 
-      <div id="auswertung-sub-anzeige" class="tab-content">
+      <div id="verwaltung-sub-anzeige" class="tab-content">
         <div class="card">
           <h2>Anzeige-Konfiguration</h2>
           <p class="hint">Legt fest, welche Wertungen der eigenständige Anzeige-Prozess (preisanzeige)
@@ -719,75 +770,6 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
         </div>
       </div>
 
-      <div id="auswertung-sub-berechnen" class="tab-content">
-        <div class="card">
-          <h2>Berechnen</h2>
-          <div id="aw-status-text" class="hint">Lade Status…</div>
-          <div class="form-row2" style="margin-top:10px;max-width:420px">
-            <div>
-              <label for="aw-interval">Berechnungsintervall</label>
-              <select id="aw-interval" onchange="awSaveInterval()">
-                <option value="">Aus (nur manuell)</option>
-                <option value="300">5 Minuten</option>
-                <option value="600">10 Minuten</option>
-                <option value="900">15 Minuten</option>
-              </select>
-            </div>
-            <div style="display:flex;align-items:flex-end">
-              <button type="button" class="btn-save" id="aw-recompute-btn" onclick="awRecompute()" style="display:none">Jetzt neu berechnen</button>
-            </div>
-          </div>
-          <p class="hint" style="margin-top:8px">Die Berechnung kann bei großen Preisschießen mehrere Minuten
-            dauern und läuft deshalb automatisch im Hintergrund, nicht bei jedem Seitenaufruf.</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- ══════════════════════════ Gewinne ══════════════════════════ -->
-    <!-- Geldbeträge/Sachpreise je Auswertungsliste (Teilnehmer-Wertung ODER
-         eine der drei festen Vereins-Auswertungen) und Platz, siehe
-         server/preisschiessen_gewinne.go. -->
-    <div id="maintab-gewinne" class="tab-content">
-      <div class="split">
-        <div class="card">
-          <h2>Auswertungslisten</h2>
-          <p class="hint">Teilnehmer-Wertungen (Tab "Auswertung") und die drei Vereins-Auswertungen
-            (Tab "Auswertung" → Vereins-Wertungen). Zahl rechts = Anzahl konfigurierter Plätze.</p>
-          <table>
-            <thead><tr><th>Liste</th><th style="text-align:right">Plätze</th></tr></thead>
-            <tbody id="gw-listen-tbody"></tbody>
-          </table>
-        </div>
-        <div class="card form-card">
-          <h2>Gewinne: <span id="gw-liste-title">– Liste wählen –</span></h2>
-          <p class="hint" id="gw-liste-hint">Links eine Auswertungsliste auswählen.</p>
-          <div class="toolbar" id="gw-copy-row" style="display:none;gap:8px;align-items:flex-end;margin-bottom:10px">
-            <label style="font-size:12px;color:var(--dim)">Gewinne kopieren von
-              <select id="gw-copy-source" style="display:block;margin-top:4px;min-width:220px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px"></select>
-            </label>
-            <button type="button" class="btn-edit" style="padding:6px 12px" onclick="gwCopyFromSource()">Kopieren</button>
-          </div>
-          <table id="gw-zeilen-table" style="display:none">
-            <thead><tr><th>Platz</th><th>Betrag (€)</th><th>Sachpreis</th><th></th></tr></thead>
-            <tbody id="gw-zeilen-tbody"></tbody>
-          </table>
-          <div class="form-actions" id="gw-zeilen-actions" style="display:none">
-            <button type="button" class="btn-edit" style="padding:6px 12px" onclick="gwAddRow()">+ Platz</button>
-            <button type="button" class="btn-save" id="gw-save-btn" onclick="gwSave()" style="display:none">Speichern</button>
-          </div>
-          <div id="gw-msg" class="msg"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ══════════════════════════ Verwaltung ══════════════════════════ -->
-    <div id="maintab-verwaltung" class="tab-content">
-      <div class="tabs">
-        <button class="tab-btn active" onclick="switchVerwaltungSubtab('grunddaten', this)">Grunddaten</button>
-        <button class="tab-btn" onclick="switchVerwaltungSubtab('scheiben', this)">Scheiben</button>
-        <button class="tab-btn" onclick="switchVerwaltungSubtab('sets', this)">Sets</button>
-        <button class="tab-btn" onclick="switchVerwaltungSubtab('vereine', this)">Vereine</button>
-      </div>
 
       <!-- ══ Grunddaten ══ -->
       <div id="verwaltung-sub-grunddaten" class="tab-content active">
@@ -1045,6 +1027,43 @@ input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line
   </div>
 </main>
 
+<!-- Stand-Leiste: Stände aller Tabs auf einen Blick, Zuweisen per Drag & Drop
+     (Teilnehmer auf einen freien Stand ziehen) oder per Klick (Teilnehmer
+     wählen, dann freien Stand anklicken). -->
+<button type="button" id="sl-open-btn" onclick="slSetOpen(true)" title="Stand-Leiste einblenden">◀ Stände</button>
+<aside id="sl" aria-label="Stände">
+  <div id="sl-head">
+    <h2>Stände</h2>
+    <button type="button" title="Stand-Leiste ausblenden" onclick="slSetOpen(false)">»</button>
+  </div>
+  <div id="sl-search">
+    <input type="search" id="sl-q" placeholder="Teilnehmer suchen…" oninput="slSearch()" autocomplete="off">
+    <div class="search-results" id="sl-results" style="display:none"></div>
+  </div>
+  <div id="sl-sel"><span id="sl-sel-text"></span><button type="button" title="Auswahl aufheben (Esc)" onclick="slClearSelection()">✕</button></div>
+  <div id="sl-msg" class="msg"></div>
+  <div id="sl-lanes"></div>
+</aside>
+
+<!-- Scheiben eines Teilnehmers (aus der Stand-Leiste, Menü ⋯ → Scheiben anzeigen) -->
+<div class="aw-modal" id="st-scheiben-modal" onclick="if(event.target===this)stScheibenSchliessen()">
+  <div class="card" style="width:min(640px,94vw);max-height:86vh;overflow:auto">
+    <div style="display:flex;align-items:center;gap:8px">
+      <h2 id="st-scheiben-titel" style="flex:1">Scheiben</h2>
+      <button type="button" class="btn-cancel" style="padding:2px 10px" title="Schließen (Esc)" onclick="stScheibenSchliessen()">✕</button>
+    </div>
+    <p class="hint" id="st-scheiben-summe" style="margin-bottom:8px"></p>
+    <table>
+      <thead><tr><th>Ser.-Nr.</th><th>Scheibe</th><th>Status</th><th>Stand</th></tr></thead>
+      <tbody id="st-tbody"></tbody>
+    </table>
+    <div class="form-actions">
+      <button type="button" class="btn-cancel" onclick="stScheibenSchliessen()">Schließen</button>
+    </div>
+  </div>
+</div>
+
+
 <!-- ══ Manuelle Ergebniserfassung (ps_manual_result.go) ══ -->
 <div id="mr-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center">
   <div class="card" style="width:min(580px,92vw);max-height:88vh;overflow:auto;margin:0">
@@ -1125,7 +1144,8 @@ async function onPSChange() {
   kaCloseTeilnehmer();
   anResetForm();
   tnCloseDetail();
-  stCloseDetail();
+  stScheibenSchliessen();
+  slClearSelection();
   await reloadAllTabs();
 }
 
@@ -1135,7 +1155,7 @@ async function reloadAllTabs() {
     tnLoadTeilnehmerList(),
     kaLoadAuswertung(),
     vwLoadForCurrentPS(),
-    stLoadLaneOverview(),
+    slRefresh(),
     awLoadForCurrentPS(),
   ]);
   // erst nach awLoadForCurrentPS (braucht awWertungen für die Listen-Auswahl)
@@ -1147,7 +1167,6 @@ function switchMainTab(name, btn) {
   document.querySelectorAll('#app > .tab-content').forEach(c => c.classList.remove('active'));
   btn.classList.add('active');
   document.getElementById('maintab-'+name).classList.add('active');
-  if (name === 'stand') stLoadLaneOverview();
   if (name === 'vereinsabend') vaFrameLaden();
 }
 
@@ -1173,7 +1192,7 @@ function vaTabAktualisieren() {
   const istSaison = (currentPS?.kind || 'preisschiessen') === 'vereinsabend_saison';
   btn.style.display = istSaison ? '' : 'none';
   if (!istSaison && btn.classList.contains('active')) {
-    switchMainTab('anmeldung', document.querySelector('#app > .tabs > .tab-btn:nth-child(1)'));
+    switchMainTab('teilnehmer', document.getElementById('navtab-teilnehmer'));
   } else if (istSaison && btn.classList.contains('active')) {
     vaFrameLaden();
   }
@@ -1305,7 +1324,7 @@ function kaSearchTeilnehmer() {
   if (!q) { results.style.display = 'none'; return; }
   kaSearchTimer = setTimeout(async () => {
     const list = await api(`/preisschiessen/${currentPS.id}/teilnehmer?q=` + encodeURIComponent(q)) || [];
-    if (document.getElementById('st-q').value.trim() !== q) return; // inzwischen weitergetippt
+    if (document.getElementById('ka-q').value.trim() !== q) return; // inzwischen weitergetippt
     results.style.display = 'block';
     if (!list.length) {
       results.innerHTML = `<div class="search-result-item" style="cursor:default;color:var(--dim)"><span>
@@ -1314,7 +1333,7 @@ function kaSearchTeilnehmer() {
       return;
     }
     results.innerHTML = list.map(t => `
-      <div class="search-result-item" onclick="kaOpenTeilnehmer('${t.id}')">
+      <div class="search-result-item" ${slDragAttrs(t.id, '#' + t.teilnehmer_nr + ' ' + t.shooter_name)} onclick="kaOpenTeilnehmer('${t.id}')">
         <span><span class="nr">#${t.teilnehmer_nr}</span>${esc(t.shooter_name)}</span>
         <span class="club">${eur(t.guthaben)}</span>
       </div>`).join('');
@@ -1349,15 +1368,13 @@ function kaCloseTeilnehmer() {
 }
 
 // Normaler Ablauf nach der Kasse: der Teilnehmer bekommt einen Stand
-// zugewiesen - Direktsprung in den Stand-Tab mit bereits ausgewähltem
-// Teilnehmer, statt ihn dort erneut suchen zu müssen. Der Kasse-Tab bleibt
-// im Hintergrund unverändert (kein kaCloseTeilnehmer()), falls man zurück-
-// wechselt, um den nächsten Einkauf desselben Teilnehmers fortzusetzen.
+// zugewiesen - ohne Tab-Wechsel: er wird in der Stand-Leiste ausgewählt,
+// dann genügt ein Klick auf einen freien Stand (oder den Kassen-Kopf direkt
+// auf den Stand ziehen).
 function kaGoToStand() {
   if (!kaCurrentTeilnehmer) return;
-  const id = kaCurrentTeilnehmer.id;
-  switchMainTab('stand', document.getElementById('navtab-stand'));
-  stOpenTeilnehmer(id);
+  const t = kaCurrentTeilnehmer;
+  slSelect(t.id, t.teilnehmer_nr ? `#${t.teilnehmer_nr} ${t.shooter_name}` : 'Teilnehmer');
 }
 
 async function kaRefreshTeilnehmer() {
@@ -1365,6 +1382,9 @@ async function kaRefreshTeilnehmer() {
   document.getElementById('ka-tk-name').textContent = kaCurrentTeilnehmer.shooter_name;
   document.getElementById('ka-tk-class').textContent = kaCurrentTeilnehmer.class_name || 'keine Klasse zugeordnet';
   document.getElementById('ka-tk-nr').textContent = '#' + kaCurrentTeilnehmer.teilnehmer_nr;
+  const kaBadge = document.getElementById('ka-tk-badge');
+  kaBadge.dataset.dragTid = kaCurrentTeilnehmer.id;
+  kaBadge.dataset.dragLabel = `#${kaCurrentTeilnehmer.teilnehmer_nr} ${kaCurrentTeilnehmer.shooter_name}`;
   const saldoEl = document.getElementById('ka-tk-saldo');
   saldoEl.textContent = eur(kaCurrentTeilnehmer.guthaben);
   saldoEl.classList.toggle('neg', kaCurrentTeilnehmer.guthaben < 0);
@@ -1699,6 +1719,10 @@ function tnRenderList() {
   for (const t of filtered) {
     const tr = document.createElement('tr');
     tr.className = 'tn-row' + (t.id === tnSelectedId ? ' active' : '');
+    tr.draggable = true;
+    tr.dataset.dragTid = t.id;
+    tr.dataset.dragLabel = `#${t.teilnehmer_nr} ${t.shooter_name}`;
+    tr.title = 'Klick: Details · Ziehen auf einen freien Stand in der Stand-Leiste: zuweisen';
     tr.innerHTML = `
       <td>#${t.teilnehmer_nr}</td>
       <td>${esc(t.shooter_name)}</td>
@@ -1707,7 +1731,7 @@ function tnRenderList() {
       <td style="font-size:.8rem">${t.scheiben_count}</td>
       <td class="row-actions">
         <button class="btn-eval" onclick="tnOpenKasseDirect('${t.id}');event.stopPropagation()">Kasse</button>
-        <button class="btn-eval" onclick="tnOpenStandDirect('${t.id}');event.stopPropagation()">Stand</button>
+        <button class="btn-eval" title="Stand zuweisen: danach freien Stand in der Stand-Leiste anklicken" onclick="tnOpenStandDirect('${t.id}');event.stopPropagation()">Stand</button>
         ${mrEnabled() ? `<button class="btn-eval" title="Ergebnis manuell erfassen" onclick="mrOpen('${t.id}');event.stopPropagation()">Ergebnis</button>` : ''}
       </td>`;
     tr.onclick = () => tnSelectTeilnehmer(t.id);
@@ -1817,15 +1841,13 @@ function tnOpenKasseDirect(tid) {
 }
 
 function tnGotoStand() {
-  if (!tnSelectedId) return;
-  const id = tnSelectedId;
-  document.querySelector('#app > .tabs > .tab-btn:nth-child(4)').click(); // Stand-Tab
-  stOpenTeilnehmer(id);
+  if (tnSelectedId) tnOpenStandDirect(tnSelectedId);
 }
 
+// Stand zuweisen ohne Tab-Wechsel: Teilnehmer in der Stand-Leiste auswählen.
 function tnOpenStandDirect(tid) {
-  document.querySelector('#app > .tabs > .tab-btn:nth-child(4)').click(); // Stand-Tab
-  stOpenTeilnehmer(tid);
+  const t = tnTeilnehmerList.find(x => x.id === tid);
+  slSelect(tid, t ? `#${t.teilnehmer_nr} ${t.shooter_name}` : 'Teilnehmer');
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -2011,116 +2033,28 @@ async function mrSave() {
   } finally { btn.disabled = false; }
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// Stand (Standbelegung) - eigener Tab auf gleicher Ebene wie Teilnehmer,
-// je Teilnehmer direkt über den "Stand"-Button (Teilnehmer-Liste bzw.
-// -Detail) oder über die Suche hier erreichbar.
-// ══════════════════════════════════════════════════════════════════════
-let stCurrentTeilnehmerId = null;
-let stSearchTimer = null;
-let stFreeLanes = [];
-
-function stSearchTeilnehmer() {
-  clearTimeout(stSearchTimer);
-  const q = document.getElementById('st-q').value.trim();
-  const results = document.getElementById('st-results');
-  if (!q) { results.style.display = 'none'; return; }
-  stSearchTimer = setTimeout(async () => {
-    const list = await api(`/preisschiessen/${currentPS.id}/teilnehmer?q=` + encodeURIComponent(q)) || [];
-    if (document.getElementById('st-q').value.trim() !== q) return; // inzwischen weitergetippt
-    results.style.display = 'block';
-    if (!list.length) {
-      results.innerHTML = `<div class="search-result-item" style="cursor:default;color:var(--dim)"><span>
-        Kein Teilnehmer in „${esc(currentPS.name)}“ gefunden – neue Teilnehmer werden unter
-        <a href="#" onclick="switchMainTab('anmeldung', document.querySelector('#app > .tabs > .tab-btn:nth-child(1)'));return false">Anmeldung</a> angemeldet.</span></div>`;
-      return;
-    }
-    results.innerHTML = list.map(t => `
-      <div class="search-result-item" onclick="stOpenTeilnehmer('${t.id}')">
-        <span><span class="nr">#${t.teilnehmer_nr}</span>${esc(t.shooter_name)}</span>
-        <span class="club">${esc(t.class_name || '')}</span>
-      </div>`).join('');
-  }, 250);
-}
-
-async function stOpenTeilnehmer(id) {
-  stCurrentTeilnehmerId = id;
-  document.getElementById('st-search-card').style.display = 'none';
-  document.getElementById('st-detail-card').style.display = 'block';
-  await stRefreshDetail();
-}
-
-function stCloseDetail() {
-  stCurrentTeilnehmerId = null;
-  stScheibenSchliessen();
-  document.getElementById('st-search-card').style.display = 'block';
-  document.getElementById('st-detail-card').style.display = 'none';
-  document.getElementById('st-q').value = '';
-  document.getElementById('st-results').style.display = 'none';
-}
-
-async function stRefreshDetail() {
-  const [t, einheiten, lanes, pendingList] = await Promise.all([
-    api(`/preisschiessen/${currentPS.id}/teilnehmer/${stCurrentTeilnehmerId}`),
-    api(`/preisschiessen/${currentPS.id}/teilnehmer/${stCurrentTeilnehmerId}/scheiben-einheiten`),
-    api('/lanes'),
-    api('/preisschiessen/pending-lanes'),
+// Scheiben eines Teilnehmers als Fenster über der Seite (aus der Stand-Leiste).
+async function slScheibenOeffnen(tid) {
+  const [t, einheiten] = await Promise.all([
+    api(`/preisschiessen/${currentPS.id}/teilnehmer/${tid}`),
+    api(`/preisschiessen/${currentPS.id}/teilnehmer/${tid}/scheiben-einheiten`),
   ]);
-  document.getElementById('st-d-name').textContent = t.shooter_name;
-  document.getElementById('st-d-class').textContent = t.class_name || 'keine Klasse zugeordnet';
-  document.getElementById('st-d-nr').textContent = '#' + t.teilnehmer_nr;
-
-  const myPending = (pendingList || []).find(p => p.teilnehmer_id === stCurrentTeilnehmerId);
-  const otherPendingLanes = new Set((pendingList || [])
-    .filter(p => p.teilnehmer_id !== stCurrentTeilnehmerId).map(p => p.lane_no));
-  const activeEinheit = (einheiten || []).find(e => e.lane_no && e.status !== 'beendet');
-
-  const infoEl = document.getElementById('st-pending-info');
-  if (myPending) {
-    infoEl.textContent = `Wartet an Stand ${myPending.lane_no} auf Scheibenauswahl durch den Schützen.`;
-    infoEl.style.display = 'block';
-  } else if (activeEinheit) {
-    infoEl.textContent = `Schießt aktuell an Stand ${activeEinheit.lane_no} (${activeEinheit.scheibe_name}).`;
-    infoEl.style.display = 'block';
-  } else {
-    infoEl.style.display = 'none';
-  }
-  document.getElementById('st-clear-btn').style.display = myPending ? 'inline-block' : 'none';
-
-  // Freie Stände: aktiv, keine laufende Session, nicht bereits für einen
-  // ANDEREN Teilnehmer wartend zugewiesen.
-  stFreeLanes = (lanes || [])
-    .filter(l => l.active && !l.session_id && !otherPendingLanes.has(l.lane_no))
-    .map(l => l.lane_no).sort((a,b) => a-b);
-
-  const laneSel = document.getElementById('st-lane-sel');
-  laneSel.innerHTML = stFreeLanes.length
-    ? stFreeLanes.map(no => `<option value="${no}"${myPending && myPending.lane_no===no ? ' selected':''}>Stand ${no}</option>`).join('')
-    : '<option value="">– keine frei –</option>';
-
-  document.getElementById('st-assign-btn').disabled = !stFreeLanes.length;
-
   const anz = {};
   (einheiten || []).forEach(e => { anz[e.status] = (anz[e.status] || 0) + 1; });
+  document.getElementById('st-scheiben-titel').textContent =
+    `Scheiben von #${t.teilnehmer_nr} ${t.shooter_name}`;
   document.getElementById('st-scheiben-summe').textContent = (einheiten && einheiten.length)
     ? `${einheiten.length} Scheibe${einheiten.length === 1 ? '' : 'n'}: ` +
       ['begonnen', 'gekauft', 'beendet'].filter(k => anz[k])
         .map(k => `${anz[k]} ${TN_STATUS_LABEL[k]}`).join(' · ')
     : 'keine Scheiben gekauft';
-  document.getElementById('st-scheiben-titel').textContent =
-    `Scheiben von #${t.teilnehmer_nr} ${t.shooter_name}`;
-
-  const tbody = document.getElementById('st-tbody');
-  tbody.innerHTML = (einheiten && einheiten.length) ? einheiten.map(e => `
+  document.getElementById('st-tbody').innerHTML = (einheiten && einheiten.length) ? einheiten.map(e => `
       <tr>
         <td>#${e.serial_no}${e.physical_serial_no ? ` (${esc(e.physical_serial_no)})` : ''}</td>
         <td>${esc(e.scheibe_name)}</td>
         <td><span class="badge badge-${e.status}">${TN_STATUS_LABEL[e.status]||e.status}</span></td>
         <td style="font-size:.82rem">${e.lane_no ? `Stand ${e.lane_no}` : '–'}</td>
       </tr>`).join('') : '<tr><td colspan="4" style="color:var(--dim);text-align:center">Keine Scheiben gekauft</td></tr>';
-}
-
-function stScheibenOeffnen() {
   document.getElementById('st-scheiben-modal').classList.add('open');
 }
 function stScheibenSchliessen() {
@@ -2130,79 +2064,260 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') stScheibenSchliessen();
 });
 
-async function stAssign() {
-  const laneNo = parseInt(document.getElementById('st-lane-sel').value, 10);
-  if (!laneNo) return;
-  try {
-    await api(`/preisschiessen/${currentPS.id}/teilnehmer/${stCurrentTeilnehmerId}/stand`,
-      jsonOpts('POST', {lane_no: laneNo}));
-    await stRefreshDetail();
-    await tnLoadTeilnehmerList();
-    await stLoadLaneOverview();
-    showMsg('st-msg', `Stand ${laneNo} zugewiesen. Der Schütze wählt die Scheibe am Stand-PC.`, 'ok');
-  } catch(err) { showMsg('st-msg', 'Fehler: '+err.message, 'err'); }
+// ══════════════════════════════════════════════════════════════════════
+// Stand-Leiste (rechter Rand, in allen Tabs): Übersicht der Stände und
+// Zuweisen per Drag & Drop (Teilnehmer auf freien Stand ziehen) oder per
+// Klick (Teilnehmer auswählen, dann freien Stand anklicken). Ziehbar ist
+// alles mit data-drag-tid/data-drag-label (Teilnehmerliste, Suchergebnisse,
+// Kassen-Kopf, wartende Teilnehmer in der Leiste selbst = umsetzen).
+// ══════════════════════════════════════════════════════════════════════
+let slLanes = [];
+let slSel = null;        // {tid, label} - Klick-Weg
+let slDrag = null;       // {tid, label} - laufendes Ziehen
+let slMenuLane = null;   // Stand mit offenem Menü
+let slSearchTimer = null;
+
+function slSetOpen(open) {
+  document.body.classList.toggle('sl-open', open);
+  localStorage.setItem('ps_sl_open', open ? '1' : '0');
+  if (open) slRefresh();
 }
 
-async function stClearPending() {
-  try {
-    await api(`/preisschiessen/${currentPS.id}/teilnehmer/${stCurrentTeilnehmerId}/stand`, {method:'DELETE'});
-    await stRefreshDetail();
-    await tnLoadTeilnehmerList();
-    await stLoadLaneOverview();
-    showMsg('st-msg', 'Zuweisung aufgehoben.', 'ok');
-  } catch(err) { showMsg('st-msg', 'Fehler: '+err.message, 'err'); }
+function slLaneState(l) {
+  if (l.needs_teilnehmer) return 'self';
+  if (l.shooter_name) return l.pending ? 'pending' : 'shooting';
+  if (l.belegt_sonst) return 'other';
+  return 'free';
 }
 
-// ── Übersicht aller Stände (kompakt, analog Standsteuerung) ────────────────
-async function stLoadLaneOverview() {
-  if (!currentPS) return;
-  const lanes = await api(`/preisschiessen/${currentPS.id}/lanes-overview`) || [];
-  const tbody = document.getElementById('st-overview-tbody');
-  tbody.innerHTML = lanes.map(l => {
-    let teilnehmerCell = '<span style="color:var(--dim)">– frei –</span>';
-    let scheibeCell = '–';
-    let schuesseCell = '–';
-    let actionCell = `<button class="btn-edit" style="padding:4px 10px" onclick="stAssignSelfService(${l.lane_no})">Selbstbedienung</button>`;
-    if (l.needs_teilnehmer) {
-      teilnehmerCell = '<span style="color:var(--dim)">Selbstbedienung – wartet auf Teilnehmer</span>';
-      actionCell = `<button class="btn-cancel" style="padding:4px 10px" onclick="stLeaveSelfServiceFromOverview(${l.lane_no})">Verlassen</button>`;
-    } else if (l.shooter_name) {
-      teilnehmerCell = `#${l.teilnehmer_nr} ${esc(l.shooter_name)}`;
-      if (l.pending) {
-        scheibeCell = '<span style="color:var(--dim)">wartet auf Scheibenwahl</span>';
+// Darf tid auf diesen Stand? Frei, oder dort schon wartend (dann no-op).
+function slCanDrop(l, tid) {
+  const st = slLaneState(l);
+  return st === 'free' || (st === 'pending' && l.teilnehmer_id === tid);
+}
+
+async function slRefresh() {
+  if (!currentPS || !document.body.classList.contains('sl-open')) return;
+  if (slDrag || slMenuLane !== null) return; // nicht unter der Maus neu aufbauen
+  try {
+    slLanes = await api(`/preisschiessen/${currentPS.id}/lanes-overview`) || [];
+  } catch (e) { return; }
+  if (slDrag || slMenuLane !== null) return;
+  slRender();
+}
+
+function slRender() {
+  const box = document.getElementById('sl-lanes');
+  if (!slLanes.length) { box.innerHTML = '<p class="hint">Keine aktiven Stände.</p>'; return; }
+  box.innerHTML = slLanes.map(l => {
+    const st = slLaneState(l);
+    let state = '', name = '', sub = '', drag = '';
+    if (st === 'free') state = 'frei';
+    else if (st === 'other') state = 'anderweitig belegt';
+    else if (st === 'self') state = 'Selbstbedienung';
+    if (l.shooter_name) {
+      name = `<div class="sl-name"><span class="nr">#${l.teilnehmer_nr}</span>${esc(l.shooter_name)}</div>`;
+      const label = `#${l.teilnehmer_nr} ${l.shooter_name}`;
+      if (st === 'pending') {
+        state = 'wartet auf Scheibe';
+        drag = ` draggable="true" data-drag-tid="${l.teilnehmer_id}" data-drag-label="${esc(label)}" title="Auf einen anderen freien Stand ziehen, um umzusetzen"`;
       } else {
-        scheibeCell = esc(l.scheibe_name || '–');
-        schuesseCell = l.required_shots ? `${l.shot_count}/${l.required_shots}` : String(l.shot_count);
+        state = l.required_shots ? `${l.shot_count}/${l.required_shots} Schuss` : `${l.shot_count || 0} Schuss`;
+        sub = `<div class="sl-sub">${esc(l.scheibe_name || '')}</div>`;
       }
-      actionCell = `<button class="btn-cancel" style="padding:4px 10px" onclick="stFreeLaneFromOverview(${l.lane_no})">Freigeben</button>`;
+    } else if (st === 'self') {
+      sub = '<div class="sl-sub">wartet auf Teilnehmer am Stand-PC</div>';
     }
-    return `<tr><td>Stand ${l.lane_no}</td><td>${teilnehmerCell}</td><td>${scheibeCell}</td><td>${schuesseCell}</td><td>${actionCell}</td></tr>`;
-  }).join('') || '<tr><td colspan="5" style="color:var(--dim);text-align:center">Keine Stände</td></tr>';
+    const menuBtn = st === 'other' ? '' :
+      `<button type="button" class="sl-menu-btn" title="Aktionen" onclick="slToggleMenu(${l.lane_no},event)">⋯</button>`;
+    return `<div class="sl-lane ${st}" data-lane="${l.lane_no}"${drag} onclick="slLaneClick(${l.lane_no},event)">
+      <div class="sl-top"><span class="sl-no">Stand ${l.lane_no}</span><span class="sl-state">${state}</span>${menuBtn}</div>
+      ${name}${sub}${slMenuHtml(l, st)}</div>`;
+  }).join('');
 }
 
-async function stFreeLaneFromOverview(laneNo) {
-  try {
-    await api(`/lanes/${laneNo}/preisschiessen/freigeben`, {method:'POST'});
-    await stLoadLaneOverview();
-    if (stCurrentTeilnehmerId) await stRefreshDetail();
-    await tnLoadTeilnehmerList();
-  } catch(err) { alert('Fehler: ' + err.message); }
+function slMenuHtml(l, st) {
+  if (slMenuLane !== l.lane_no) return '';
+  const items = [];
+  if (st === 'free') items.push(`<button onclick="slAction('self',${l.lane_no},event)">Selbstbedienung</button>`);
+  if (st === 'pending') {
+    items.push(`<button onclick="slAction('scheiben',${l.lane_no},event)">Scheiben anzeigen</button>`);
+    items.push(`<button class="danger" onclick="slAction('unpend',${l.lane_no},event)">Zuweisung aufheben</button>`);
+  }
+  if (st === 'shooting') {
+    items.push(`<button onclick="slAction('scheiben',${l.lane_no},event)">Scheiben anzeigen</button>`);
+    items.push(`<button class="danger" onclick="slAction('free',${l.lane_no},event)">Stand freigeben</button>`);
+  }
+  if (st === 'self') items.push(`<button class="danger" onclick="slAction('leave',${l.lane_no},event)">Selbstbedienung beenden</button>`);
+  return items.length ? `<div class="sl-menu">${items.join('')}</div>` : '';
 }
 
-async function stAssignSelfService(laneNo) {
+function slToggleMenu(laneNo, ev) {
+  ev.stopPropagation();
+  slMenuLane = slMenuLane === laneNo ? null : laneNo;
+  slRender();
+}
+function slCloseMenu() {
+  if (slMenuLane === null) return;
+  slMenuLane = null;
+  slRender();
+}
+document.addEventListener('click', e => { if (!e.target.closest('.sl-menu')) slCloseMenu(); });
+
+async function slAction(kind, laneNo, ev) {
+  ev.stopPropagation();
+  const l = slLanes.find(x => x.lane_no === laneNo);
+  slMenuLane = null;
   try {
-    await api(`/preisschiessen/${currentPS.id}/lane-selfservice`, jsonOpts('POST', {lane_no: laneNo}));
-    await stLoadLaneOverview();
-  } catch(err) { alert('Fehler: ' + err.message); }
+    if (kind === 'self') {
+      await api(`/preisschiessen/${currentPS.id}/lane-selfservice`, jsonOpts('POST', {lane_no: laneNo}));
+    } else if (kind === 'unpend') {
+      await api(`/preisschiessen/${currentPS.id}/teilnehmer/${l.teilnehmer_id}/stand`, {method:'DELETE'});
+      slMsg(`Zuweisung an Stand ${laneNo} aufgehoben.`, 'ok');
+    } else if (kind === 'free') {
+      if (!confirm(`Stand ${laneNo} freigeben? ${l.shooter_name} schießt dort gerade.`)) { slRender(); return; }
+      await api(`/lanes/${laneNo}/preisschiessen/freigeben`, {method:'POST'});
+      slMsg(`Stand ${laneNo} freigegeben.`, 'ok');
+    } else if (kind === 'leave') {
+      if (!confirm(`Selbstbedienung an Stand ${laneNo} beenden?`)) { slRender(); return; }
+      await api(`/lanes/${laneNo}/preisschiessen/verlassen`, {method:'POST'});
+    } else if (kind === 'scheiben') {
+      slRender();
+      await slScheibenOeffnen(l.teilnehmer_id);
+      return;
+    }
+  } catch (err) { slMsg('Fehler: ' + err.message, 'err'); }
+  await slAfterChange();
 }
 
-async function stLeaveSelfServiceFromOverview(laneNo) {
-  if (!confirm(`Selbstbedienung an Stand ${laneNo} beenden?`)) return;
-  try {
-    await api(`/lanes/${laneNo}/preisschiessen/verlassen`, {method:'POST'});
-    await stLoadLaneOverview();
-  } catch(err) { alert('Fehler: ' + err.message); }
+function slMsg(text, type) {
+  const el = document.getElementById('sl-msg');
+  el.textContent = text; el.className = 'msg ' + type; el.style.display = 'block';
+  clearTimeout(slMsg._t);
+  slMsg._t = setTimeout(() => { el.style.display = 'none'; }, type === 'err' ? 8000 : 4000);
 }
+
+// Nach jeder Änderung: Leiste und Teilnehmerliste auffrischen.
+async function slAfterChange() {
+  slMenuLane = null;
+  await Promise.all([
+    slRefresh(),
+    tnLoadTeilnehmerList(),
+  ]);
+}
+
+async function slAssign(tid, label, laneNo) {
+  const l = slLanes.find(x => x.lane_no === laneNo);
+  if (l && l.pending && l.teilnehmer_id === tid) { slClearSelection(); return; }
+  try {
+    await api(`/preisschiessen/${currentPS.id}/teilnehmer/${tid}/stand`, jsonOpts('POST', {lane_no: laneNo}));
+    slMsg(`${label} → Stand ${laneNo}. Die Scheibe wählt der Schütze am Stand-PC.`, 'ok');
+  } catch (err) {
+    slMsg('Fehler: ' + err.message, 'err');
+  }
+  slClearSelection();
+  await slAfterChange();
+}
+
+// ── Klick-Weg ──
+function slSelect(tid, label) {
+  if (!tid) return;
+  slSetOpen(true);
+  slSel = {tid, label};
+  document.getElementById('sl-sel-text').textContent = `${label} – freien Stand anklicken`;
+  document.getElementById('sl-sel').style.display = 'flex';
+  document.body.classList.add('sl-picking');
+}
+function slClearSelection() {
+  slSel = null;
+  document.getElementById('sl-sel').style.display = 'none';
+  document.body.classList.remove('sl-picking');
+}
+function slLaneClick(laneNo, ev) {
+  if (ev.target.closest('.sl-menu, .sl-menu-btn')) return;
+  if (!slSel) return;
+  const l = slLanes.find(x => x.lane_no === laneNo);
+  if (!l || !slCanDrop(l, slSel.tid)) { slMsg(`Stand ${laneNo} ist nicht frei.`, 'err'); return; }
+  slAssign(slSel.tid, slSel.label, laneNo);
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { slClearSelection(); slCloseMenu(); }
+});
+
+// ── Suche in der Leiste ──
+function slSearch() {
+  clearTimeout(slSearchTimer);
+  const q = document.getElementById('sl-q').value.trim();
+  const results = document.getElementById('sl-results');
+  if (!q) { results.style.display = 'none'; return; }
+  slSearchTimer = setTimeout(async () => {
+    const list = await api(`/preisschiessen/${currentPS.id}/teilnehmer?q=` + encodeURIComponent(q)) || [];
+    if (document.getElementById('sl-q').value.trim() !== q) return; // inzwischen weitergetippt
+    results.style.display = 'block';
+    results.innerHTML = list.length ? list.map(t => {
+      const label = `#${t.teilnehmer_nr} ${t.shooter_name}`;
+      return `<div class="search-result-item" ${slDragAttrs(t.id, label)} onclick="slPickFromSearch('${t.id}', this.dataset.dragLabel)">
+        <span><span class="nr">#${t.teilnehmer_nr}</span>${esc(t.shooter_name)}</span></div>`;
+    }).join('') : '<div class="search-result-item" style="cursor:default;color:var(--dim)">Kein Teilnehmer gefunden</div>';
+  }, 250);
+}
+function slPickFromSearch(tid, label) {
+  slSearchReset();
+  slSelect(tid, label);
+}
+function slSearchReset() {
+  document.getElementById('sl-q').value = '';
+  document.getElementById('sl-results').style.display = 'none';
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('#sl-search')) document.getElementById('sl-results').style.display = 'none';
+});
+
+function slDragAttrs(tid, label) {
+  return `draggable="true" data-drag-tid="${tid}" data-drag-label="${esc(label)}" title="Auf einen freien Stand in der Stand-Leiste ziehen"`;
+}
+
+// ── Drag & Drop ──
+document.addEventListener('dragstart', e => {
+  const src = e.target.closest?.('[data-drag-tid]');
+  if (!src || !src.dataset.dragTid) return;
+  slDrag = {tid: src.dataset.dragTid, label: src.dataset.dragLabel || 'Teilnehmer'};
+  e.dataTransfer.setData('text/plain', slDrag.label);
+  e.dataTransfer.effectAllowed = 'move';
+  slMenuLane = null;
+  if (!document.body.classList.contains('sl-open')) slSetOpen(true);
+  document.body.classList.add('sl-dragging');
+});
+document.addEventListener('dragend', () => {
+  slDrag = null;
+  document.body.classList.remove('sl-dragging');
+  document.querySelectorAll('.sl-lane.drop-ok, .sl-lane.drop-no').forEach(x => x.classList.remove('drop-ok', 'drop-no'));
+  document.getElementById('sl-results').style.display = 'none';
+});
+const slLanesBox = document.getElementById('sl-lanes');
+slLanesBox.addEventListener('dragover', e => {
+  const el = e.target.closest('.sl-lane');
+  if (!el || !slDrag) return;
+  const l = slLanes.find(x => x.lane_no === +el.dataset.lane);
+  const ok = l && slCanDrop(l, slDrag.tid);
+  el.classList.toggle('drop-ok', !!ok);
+  el.classList.toggle('drop-no', !ok);
+  if (ok) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
+});
+slLanesBox.addEventListener('dragleave', e => {
+  const el = e.target.closest('.sl-lane');
+  if (el && !el.contains(e.relatedTarget)) el.classList.remove('drop-ok', 'drop-no');
+});
+slLanesBox.addEventListener('drop', e => {
+  const el = e.target.closest('.sl-lane');
+  if (!el || !slDrag) return;
+  e.preventDefault();
+  const {tid, label} = slDrag;
+  slDrag = null;
+  document.body.classList.remove('sl-dragging');
+  el.classList.remove('drop-ok', 'drop-no');
+  slAssign(tid, label, +el.dataset.lane);
+});
 
 // ══════════════════════════════════════════════════════════════════════
 // Auswertung (Meister/Punkt/Adler-Wertungen je Preisschiessen)
@@ -2302,7 +2417,7 @@ function gwRenderListen() {
   const tbody = document.getElementById('gw-listen-tbody');
   const items = gwListItems();
   if (!items.length) {
-    tbody.innerHTML = '<tr><td colspan="2" class="hint">Keine Auswertungslisten vorhanden - erst im Tab "Auswertung" eine Wertung anlegen.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="2" class="hint">Keine Auswertungslisten vorhanden - erst unter Verwaltung → Wertungen eine Wertung anlegen.</td></tr>';
     return;
   }
   tbody.innerHTML = items.map(it => `
@@ -3028,10 +3143,7 @@ window.addEventListener('schiessstand-role-ready', updateManageVisibility);
 function switchVerwaltungSubtab(name, btn) {
   const scope = document.getElementById('maintab-verwaltung');
   scope.querySelectorAll(':scope > .tabs > .tab-btn').forEach(b => b.classList.remove('active'));
-  document.getElementById('verwaltung-sub-grunddaten').classList.remove('active');
-  document.getElementById('verwaltung-sub-scheiben').classList.remove('active');
-  document.getElementById('verwaltung-sub-sets').classList.remove('active');
-  document.getElementById('verwaltung-sub-vereine').classList.remove('active');
+  scope.querySelectorAll(':scope > .tab-content').forEach(c => c.classList.remove('active'));
   btn.classList.add('active');
   document.getElementById('verwaltung-sub-'+name).classList.add('active');
 }
@@ -3572,6 +3684,8 @@ async function vwDeleteSet(id, name) {
 
 // ── Init ─────────────────────────────────────────────────────────────────
 (async function init() {
+  // Stand-Leiste: standardmäßig offen, Zustand merkt sich der Browser
+  document.body.classList.toggle('sl-open', localStorage.getItem('ps_sl_open') !== '0');
   const initialTab = new URLSearchParams(location.search).get('tab');
   const tabBtn = name => [...document.querySelectorAll('#app > .tabs > .tab-btn')]
     .find(b => (b.getAttribute('onclick') || '').includes(`'${name}'`));
@@ -3591,7 +3705,7 @@ async function vwDeleteSet(id, name) {
   // Selbstbedienungs-Status) - ohne Polling sieht man Änderungen erst nach
   // der nächsten eigenen Aktion oder einem Tab-Wechsel, siehe lanes.html
   // (dort dasselbe Fallback-Poll-Muster).
-  setInterval(stLoadLaneOverview, 3000);
+  setInterval(() => { if (!document.hidden) slRefresh(); }, 3000);
 })();
 </script>
 <script src="/role.js"></script>

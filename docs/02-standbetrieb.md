@@ -23,7 +23,7 @@ Funktionen:
 - **Preisschießen-Stände** werden gekennzeichnet (z. B. „wartet auf
   Teilnehmerwahl am Stand“ bei Selbstbedienung).
 - **Wettkampf-Schnellbelegung:** Starter eines Wettkampfs direkt auf die
-  Stände verteilen.
+  Stände verteilen, siehe [unten](#wettkampf-schnellbelegung).
 - **Wartungs-Schütze** (nur Admin): Stand ohne echten Schützen belegen, z. B.
   für Probeschüsse zur Kalibrierung. Auswahl nach Scheibe (vorgewählt
   LP 10m ISSF) und Disziplin, ohne Glücksscheiben. Diese Ergebnisse erscheinen
@@ -60,6 +60,33 @@ Steht in einem laufenden Paarungswettkampf eine Paarung nach allen
 Wertungsschüssen gleich, erscheint oben der Kasten **„Stechen
 erforderlich“** mit den Ständen der beiden Schützen und den Knöpfen
 **Stände markieren** und **Stechschuss n starten**.
+
+
+### Wettkampf-Schnellbelegung
+
+Unten in der Standsteuerung (aufklappen, Wettkampf wählen). Links stehen die
+Starter, rechts die Stände im eingestellten Bereich als Kacheln.
+
+- **Ziehen:** einen Starter auf einen freien Stand ziehen.
+- **Klicken:** Starter anklicken, dann einen freien Stand anklicken (Esc hebt
+  die Auswahl auf).
+- **Alle verteilen:** verteilt alle noch offenen Starter der Reihe nach auf
+  die freien Stände. Vorher erscheint die Liste „Stand → Schütze“ zur
+  Bestätigung.
+
+**Paarungswettkampf:** Die Starter erscheinen als Paarungstabelle (P1, P2 …,
+Heim links, Gast rechts). Es tritt immer der Heimschütze einer Paarung gegen
+den Gastschützen derselben Paarung an.
+
+- **▲ / ▼** schiebt einen Schützen eine Paarung nach oben bzw. unten; der
+  Mannschaftskamerad aus der Nachbar-Paarung tauscht dafür den Platz.
+- Starter ohne Paarung stehen darunter und lassen sich über „Paarung …“
+  einer Paarung zuordnen.
+- Eine **Paarung (⠿ P1)** auf einen freien Stand ziehen belegt diesen Stand
+  mit dem Heimschützen und den rechten Nachbarstand mit dem Gastschützen.
+- **Alle verteilen** setzt jede Paarung auf zwei nebeneinanderliegende freie
+  Stände (Heim links). Ist das nicht möglich, steht ein Hinweis in der
+  Rückfrage; ⚠ in der Tabelle zeigt Paarungen, die nicht nebeneinander stehen.
 
 ## Anzeige am Stand
 

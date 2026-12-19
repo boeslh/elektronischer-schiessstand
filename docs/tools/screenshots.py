@@ -216,20 +216,22 @@ def preisschiessen_pages(ctx, ids):
     goto(p, SERVER + "/preisschiessen-liste")
     shot(p, "preisschiessen-liste")
     goto(p, SERVER + "/preisschiessen", 1500)
+    p.locator(".tab-btn", has_text=re.compile("^Anmeldung$")).first.click()  # Start-Reiter ist Teilnehmer
+    p.wait_for_timeout(800)
     shot(p, "ps-anmeldung")
-    for tab, name in [("Kasse", "ps-kasse"), ("Teilnehmer", "ps-teilnehmer"), ("Stand", "ps-stand"),
-                      ("Gewinne", "ps-gewinne"), ("Verwaltung", "ps-verwaltung")]:
+    for tab, name in [("Kasse", "ps-kasse"), ("Teilnehmer", "ps-teilnehmer"), ("Verwaltung", "ps-verwaltung")]:
         p.locator(".tab-btn", has_text=re.compile(f"^{tab}$")).first.click()
         p.wait_for_timeout(1200)
         shot(p, name)
-    p.locator(".tab-btn", has_text=re.compile("^Scheiben$")).first.click()
-    p.wait_for_timeout(1200)
-    shot(p, "ps-verwaltung-scheiben")
+    # Unterreiter der Verwaltung (Wertungen/Gewinne/Anzeige-Konfiguration seit 2026-12 dort)
+    for tab, name in [("Scheiben", "ps-verwaltung-scheiben"), ("Wertungen", "ps-auswertung-wertungen"),
+                      ("Gewinne", "ps-gewinne"), ("Anzeige-Konfiguration", "ps-auswertung-anzeige")]:
+        p.locator("#maintab-verwaltung .tab-btn", has_text=re.compile(f"^{tab}$")).first.click()
+        p.wait_for_timeout(1200)
+        shot(p, name)
     p.locator(".tab-btn", has_text=re.compile("^Auswertung$")).first.click()
     p.wait_for_timeout(1200)
-    shot(p, "ps-auswertung-wertungen")
-    for tab, name in [("Ergebnisvorschau", "ps-auswertung-vorschau"), ("Vereins-Wertung", "ps-auswertung-verein"),
-                      ("Anzeige-Konfiguration", "ps-auswertung-anzeige")]:
+    for tab, name in [("Ergebnisvorschau", "ps-auswertung-vorschau"), ("Vereins-Wertung", "ps-auswertung-verein")]:
         p.locator(".tab-btn", has_text=re.compile(f"^{tab}$")).first.click()
         p.wait_for_timeout(1500)
         shot(p, name)

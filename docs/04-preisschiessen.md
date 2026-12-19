@@ -6,6 +6,9 @@ schießen lassen, Wertungen berechnen und Gewinne zuordnen. Die
 [Vereinsabend-Saison](05-vereinsabend.md) nutzt dieselbe Grundlage und
 bekommt zusätzlich den Reiter **Vereinsabend**.
 
+Beim Öffnen der Kachel ist der Reiter **Teilnehmer** aktiv. Am rechten Rand
+steht in allen Reitern die [Stand-Leiste](#stand-leiste).
+
 ## Alle Preisschießen
 
 Über „Liste“ (oben rechts) erreicht man alle Preisschießen und
@@ -56,7 +59,9 @@ Unterreiter:
 ## Teilnehmer
 
 Alle Teilnehmer mit Nummer, Klasse, Guthaben und Anzahl Scheiben. Von hier
-aus gelangt man direkt in die Kasse oder zur Standzuweisung.
+aus gelangt man direkt in die Kasse. Einen Stand weist man zu, indem man die
+Zeile auf einen freien Stand in der [Stand-Leiste](#stand-leiste) zieht oder
+auf **Stand** klickt und dann den Stand anklickt.
 
 ![Teilnehmer](bilder/ps-teilnehmer.png)
 
@@ -79,23 +84,72 @@ es erlaubt, kann im Dialog auch eine **neue Scheibe** gewählt werden. Sie wird
 beim Speichern wie an der Kasse gekauft und vom Guthaben abgebucht; das
 erlaubte Minus gilt, bei Papierscheiben wird die Seriennummer abgefragt.
 
-## Stand
+## Stand-Leiste
 
-Belegung der Stände für das Preisschießen: Teilnehmer einem Stand zuweisen,
-Stände freigeben oder für **Selbstbedienung** öffnen. Bei Selbstbedienung
+Die Leiste am rechten Rand zeigt in allen Reitern alle Stände: frei (grün),
+Teilnehmer wartet auf die Scheibenwahl (orange), Teilnehmer schießt mit
+Scheibe und Schusszahl (blau), Selbstbedienung (violett) und anderweitig
+belegt (blass, z. B. Training oder ein anderes Preisschießen). Mit » wird sie
+eingeklappt, mit „◀ Stände“ wieder geöffnet.
+
+Einen Teilnehmer weist man so einem Stand zu:
+
+- **Ziehen:** eine Zeile der Teilnehmerliste, ein Suchergebnis oder den
+  Namenskopf in der Kasse auf einen freien Stand ziehen. Freie Stände
+  leuchten grün, belegte nehmen nichts an.
+- **Klicken:** **Stand** in der Teilnehmerliste, **Stand zuweisen** in der
+  Kasse oder ein Treffer aus dem Suchfeld der Leiste wählt den Teilnehmer
+  aus; danach einen freien Stand anklicken. Esc oder ✕ hebt die Auswahl auf.
+- **Umsetzen:** einen wartenden Teilnehmer in der Leiste auf einen anderen
+  freien Stand ziehen.
+
+Die Scheibe wählt der Schütze danach am Stand-PC. Bei **Selbstbedienung**
 wählt sich der Teilnehmer am Stand selbst aus und sucht dort seine Scheibe
 aus (siehe [Preisschießen am Stand](02-standbetrieb.md#preisschießen-am-stand)).
 
-Nach der Suche steht der gewählte Teilnehmer oben mit Standauswahl und
-**Zuweisen**; daneben eine Kurzübersicht seiner Scheiben (z. B. „12 Scheiben:
-1 Begonnen · 8 Gekauft · 3 Beendet“). Die vollständige Liste mit
-Seriennummer, Status und Stand öffnet **Scheiben anzeigen** in einem Fenster
-über der Seite (schließen mit ✕, Esc oder Klick daneben). Darunter folgt die
-Übersicht aller Stände.
-
-![Stände](bilder/ps-stand.png)
+Über ⋯ an jedem Stand: **Selbstbedienung** (freier Stand), **Zuweisung
+aufheben** (wartend), **Stand freigeben** (schießt), **Selbstbedienung
+beenden** sowie **Scheiben anzeigen**. Letzteres öffnet die Scheiben des
+Teilnehmers mit Kurzübersicht (z. B. „12 Scheiben: 1 Begonnen · 8 Gekauft ·
+3 Beendet“), Seriennummer, Status und Stand in einem Fenster über der Seite
+(schließen mit ✕, Esc oder Klick daneben).
 
 ## Auswertung
+
+Unterreiter **Ergebnisvorschau**, **Vereins-Wertung** und **Berechnen**. Die
+Wertungen selbst, die Gewinne und die Anzeige-Konfiguration werden unter
+[Verwaltung](#verwaltung) eingerichtet.
+
+### Ergebnisvorschau und Vereins-Wertung
+
+Die **Ergebnisvorschau** zeigt die berechneten Ranglisten aller Wertungen,
+die **Vereins-Wertung** vergleicht die Vereine nach Teilnehmerzahl, Anteil
+und Punkten. Beide lassen sich als CSV oder PDF exportieren.
+
+![Ergebnisvorschau](bilder/ps-auswertung-vorschau.png)
+
+![Vereins-Wertung](bilder/ps-auswertung-verein.png)
+
+### Berechnen
+
+**Berechnen** stößt die Neuberechnung aller Wertungen an (sie läuft
+zusätzlich regelmäßig automatisch, Intervall hier einstellbar).
+
+## Verwaltung
+
+| Unterreiter | Inhalt |
+|---|---|
+| **Grunddaten** | Name, Zeitraum, Typ, erlaubtes Minus-Guthaben, aktiv/aktuell, Sets am Stand buchbar, manuelle Ergebniserfassung (für Papier- und/oder elektronische Scheiben, vorgeschlagene Erfassungsart, nur gekaufte oder auch neue Scheiben), Art (Preisschießen oder Vereinsabend-Saison, nachträglich änderbar; bei Vereinsabend-Saison erscheint der Reiter **Vereinsabend**) |
+| **Scheiben** | buchbare Scheiben mit Disziplin, Preis, Zielscheibenfarbe, Höchstanzahl je Teilnehmer und Tag, Einschränkung auf Klassen und Vereine, **Meyton-Name** für den [Meyton-Import](05-vereinsabend.md#meyton-import) (regulärer Ausdruck, mehrere Namen mit `|`) |
+| **Sets** | Pakete aus mehreren Scheiben zu einem Gesamtpreis |
+| **Wertungen** | welche Scheiben wie zusammengezählt werden, siehe [Wertungen](#wertungen) |
+| **Gewinne** | Preise je Platz für jede Auswertungsliste, siehe [Gewinne](#gewinne) |
+| **Vereine** | teilnehmende Vereine |
+| **Anzeige-Konfiguration** | welche Listen die Preisanzeige zeigt, siehe [Anzeige-Konfiguration](#anzeige-konfiguration) |
+
+![Verwaltung – Grunddaten](bilder/ps-verwaltung.png)
+
+![Verwaltung – Scheiben](bilder/ps-verwaltung-scheiben.png)
 
 ### Wertungen
 
@@ -129,40 +183,16 @@ Die Punktetabellen bestehen aus Bereichen:
 
 ![Wertungen](bilder/ps-auswertung-wertungen.png)
 
-### Ergebnisvorschau und Vereins-Wertung
+### Gewinne
 
-Die **Ergebnisvorschau** zeigt die berechneten Ranglisten aller Wertungen,
-die **Vereins-Wertung** vergleicht die Vereine nach Teilnehmerzahl, Anteil
-und Punkten. Beide lassen sich als CSV oder PDF exportieren.
-
-![Ergebnisvorschau](bilder/ps-auswertung-vorschau.png)
-
-![Vereins-Wertung](bilder/ps-auswertung-verein.png)
-
-### Anzeige-Konfiguration und Berechnen
-
-Unter **Anzeige-Konfiguration** wird festgelegt, welche Listen die
-[Preisanzeige](06-ergebnisse.md#preisanzeige) auf den Bildschirmen zeigt.
-**Berechnen** stößt die Neuberechnung aller Wertungen an (sie läuft
-zusätzlich regelmäßig automatisch).
-
-![Anzeige-Konfiguration](bilder/ps-auswertung-anzeige.png)
-
-## Gewinne
-
-Für jede Auswertungsliste werden die Preise je Platz hinterlegt.
+Für jede Auswertungsliste (Teilnehmer-Wertungen und die drei
+Vereins-Auswertungen) werden die Preise je Platz hinterlegt.
 
 ![Gewinne](bilder/ps-gewinne.png)
 
-## Verwaltung
+### Anzeige-Konfiguration
 
-| Unterreiter | Inhalt |
-|---|---|
-| **Grunddaten** | Name, Zeitraum, Typ, erlaubtes Minus-Guthaben, aktiv/aktuell, Sets am Stand buchbar, manuelle Ergebniserfassung (für Papier- und/oder elektronische Scheiben, vorgeschlagene Erfassungsart, nur gekaufte oder auch neue Scheiben), Art (Preisschießen oder Vereinsabend-Saison, nachträglich änderbar; bei Vereinsabend-Saison erscheint der Reiter **Vereinsabend**) |
-| **Scheiben** | buchbare Scheiben mit Disziplin, Preis, Zielscheibenfarbe, Höchstanzahl je Teilnehmer und Tag, Einschränkung auf Klassen und Vereine, **Meyton-Name** für den [Meyton-Import](05-vereinsabend.md#meyton-import) (regulärer Ausdruck, mehrere Namen mit `|`) |
-| **Sets** | Pakete aus mehreren Scheiben zu einem Gesamtpreis |
-| **Vereine** | teilnehmende Vereine |
+Hier wird festgelegt, welche Listen die
+[Preisanzeige](06-ergebnisse.md#preisanzeige) auf den Bildschirmen zeigt.
 
-![Verwaltung – Grunddaten](bilder/ps-verwaltung.png)
-
-![Verwaltung – Scheiben](bilder/ps-verwaltung-scheiben.png)
+![Anzeige-Konfiguration](bilder/ps-auswertung-anzeige.png)

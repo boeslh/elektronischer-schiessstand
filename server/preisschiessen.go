@@ -73,9 +73,9 @@ type Preisschiessen struct {
 
 // PSManualEntry: Einstellungen der manuellen Ergebniserfassung.
 type PSManualEntry struct {
-	Papier      bool   `json:"papier"`      // Papierscheiben
-	Elektronik  bool   `json:"elektronik"`  // elektronische Scheiben
-	Granularity string `json:"granularity"` // Vorschlag: shot | series | total
+	Papier      bool   `json:"papier"`       // Papierscheiben
+	Elektronik  bool   `json:"elektronik"`   // elektronische Scheiben
+	Granularity string `json:"granularity"`  // Vorschlag: shot | series | total
 	NeueScheibe bool   `json:"neue_scheibe"` // bei der Erfassung neue Scheibe anlegen erlaubt
 }
 
@@ -151,27 +151,27 @@ type PSTeilnehmer struct {
 // Status wird aus der verknüpften Session/den Schüssen berechnet, nicht
 // gespeichert (vgl. Kommentar in migrations/024_...).
 type PSKaufScheibeEinheit struct {
-	ID            string  `json:"id"`
-	KaufID        string  `json:"kauf_id"`
-	ScheibeID     string  `json:"scheibe_id"`
-	ScheibeName   string  `json:"scheibe_name"`
-	TargetColor   string  `json:"target_color"`
-	SerialNo      int     `json:"serial_no"`
+	ID          string `json:"id"`
+	KaufID      string `json:"kauf_id"`
+	ScheibeID   string `json:"scheibe_id"`
+	ScheibeName string `json:"scheibe_name"`
+	TargetColor string `json:"target_color"`
+	SerialNo    int    `json:"serial_no"`
 	// PhysicalSerialNo: die beim Verkauf einer Papierscheibe eingetippte
 	// Seriennummer der physischen Scheibe (migrations/056) - unterscheidet
 	// sich von SerialNo (rein intern, automatisch fortlaufend). Leer bei
 	// elektronischen Scheiben.
 	PhysicalSerialNo string  `json:"physical_serial_no"`
 	SessionID        *string `json:"session_id"`
-	LaneNo        *int    `json:"lane_no"`
-	ShotCount     int     `json:"shot_count"`
-	RequiredShots int     `json:"required_shots"`
-	Status        string  `json:"status"` // gekauft | begonnen | beendet
+	LaneNo           *int    `json:"lane_no"`
+	ShotCount        int     `json:"shot_count"`
+	RequiredShots    int     `json:"required_shots"`
+	Status           string  `json:"status"` // gekauft | begonnen | beendet
 	// Effektiver Schiesstag (COALESCE(schiesstag_override, sessions.finished_at::date),
 	// siehe vereinsabend_wertungen.go) und Vor-/Nachschuss-Flag (Migration 061) -
 	// fuer die Admin-Aktionen "Datum korrigieren"/"Als Vor-/Nachschuss markieren",
 	// die fuer Preisschiessen wie Vereinsabend gleichermassen gelten.
-	Schiesstag       *string `json:"schiesstag"`
+	Schiesstag *string `json:"schiesstag"`
 	// SchiesstagTime: Uhrzeit (HH:MM) des tatsaechlichen Schusszeitpunkts
 	// (sessions.finished_at) - nur gesetzt, wenn KEINE manuelle Datums-
 	// korrektur (schiesstag_override) vorliegt, da ein von Hand gesetztes
@@ -2484,24 +2484,37 @@ type PSLaneOverviewRow struct {
 	ShotCount       int    `json:"shot_count,omitempty"`
 	RequiredShots   int    `json:"required_shots,omitempty"`
 	NeedsTeilnehmer bool   `json:"needs_teilnehmer,omitempty"`
+	// BelegtSonst: Stand ist durch etwas außerhalb dieses Preisschießens
+	// belegt (normale Session, anderes Preisschießen) - für die Stand-Leiste,
+	// damit er dort nicht als frei erscheint.
+	BelegtSonst bool `json:"belegt_sonst,omitempty"`
 }
 
 // ListPSLaneOverview liefert für alle aktiven Stände eine kompakte
 // Preisschießen-Sicht (Name/Scheibe/Schüsse) - fürs Büro, um auf einen Blick
 // zu sehen, wer wo steht, ohne jeden Teilnehmer einzeln aufzurufen.
 func (s *Store) ListPSLaneOverview(ctx context.Context, preisschiessenID string) ([]PSLaneOverviewRow, error) {
-	rows, err := s.pool.Query(ctx, `SELECT lane_no FROM lanes WHERE active ORDER BY lane_no`)
+	rows, err := s.pool.Query(ctx, `
+		SELECT l.lane_no,
+		       EXISTS (SELECT 1 FROM sessions x WHERE x.lane_id=l.id
+		               AND x.status IN ('assigned','sighting','match','paused'))
+		       OR EXISTS (SELECT 1 FROM ps_lane_pending p WHERE p.lane_id=l.id)
+		       OR EXISTS (SELECT 1 FROM ps_lane_selfservice v WHERE v.lane_id=l.id)
+		FROM lanes l WHERE l.active ORDER BY l.lane_no`)
 	if err != nil {
 		return nil, err
 	}
 	var laneNos []int
+	busy := map[int]bool{}
 	for rows.Next() {
 		var no int
-		if err := rows.Scan(&no); err != nil {
+		var b bool
+		if err := rows.Scan(&no, &b); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		laneNos = append(laneNos, no)
+		busy[no] = b
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2524,6 +2537,8 @@ func (s *Store) ListPSLaneOverview(ctx context.Context, preisschiessenID string)
 			row.ShotCount = info.CurrentShotCount
 			row.RequiredShots = info.CurrentRequiredShots
 			row.NeedsTeilnehmer = info.NeedsTeilnehmer
+		} else {
+			row.BelegtSonst = busy[no]
 		}
 		out = append(out, row)
 	}
@@ -2842,6 +2857,7 @@ func (s *Store) finishTeilnahmeUnit(ctx context.Context, kaufScheibeID, discipli
 	}
 	return nil
 }
+
 // KasseAuswertung liefert zwei getrennte Kennzahlen: Bareinnahmen
 // (Aufladung./. Auszahlung, echter Bargeldfluss) und Verkäufe nach
 // Scheiben-/Set-Typ (verkaufte Ware, ohne zurückgegebene Käufe) – jeweils

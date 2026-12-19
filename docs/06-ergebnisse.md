@@ -65,7 +65,31 @@ gibt es die Rolle **S** (Stammschütze), **E** (Ersatz, wird gewertet) oder
   Bei vier Paarungen und Punktgleichstand zählt das Mannschaftsergebnis (Summe
   der gepaarten Schützen) als weiterer Punkt. Die Paarungen (1–5) werden je
   Starter zugeordnet, **„Automatisch zuordnen“** verteilt die Stammschützen
-  der Reihe nach. Eine Übersicht zeigt, wer gegen wen schießt.
+  der Reihe nach. Eine Übersicht zeigt, wer gegen wen schießt; **▲ / ▼**
+  schiebt dort einen Schützen eine Paarung nach oben bzw. unten (der
+  Mannschaftskamerad der Nachbar-Paarung tauscht den Platz).
+
+### Stand-Leiste
+
+Sobald ein Wettkampf Starter hat, zeigt die Wettkampf-Bearbeitung rechts eine
+**Stand-Leiste** mit den Ständen im eingestellten Bereich (frei, für diesen
+Wettkampf belegt, anderweitig belegt). Sie funktioniert wie die
+[Wettkampf-Schnellbelegung](02-standbetrieb.md#wettkampf-schnellbelegung) der
+Standsteuerung:
+
+- Einen Starter am **⠿** auf einen freien Stand ziehen – oder ⠿ anklicken und
+  dann den Stand anklicken.
+- Im Paarungswettkampf eine ganze **Paarung** (⠿ vor der Paarungsnummer)
+  ziehen: Heim auf den Stand, Gast rechts daneben.
+- **Alle verteilen** verteilt alle offenen Starter (Paarungen nebeneinander)
+  nach einer Rückfrage mit der Liste.
+- **✕** auf einer Kachel hebt eine Zuweisung dieses Wettkampfs auf, solange
+  noch kein Schuss gefallen ist.
+- Neben dem Namen steht, auf welchem Stand ein Starter bereits ist („Stand 3 ·“
+  = für einen anderen Wettkampf belegt).
+
+Die Leiste lässt sich mit ✕ ausblenden und über **◀ Stände** am rechten Rand
+wieder öffnen.
 
 ### Stechschüsse
 

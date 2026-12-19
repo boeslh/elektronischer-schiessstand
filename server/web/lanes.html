@@ -149,6 +149,46 @@
   .wk-msg{font-size:.8rem;padding:6px 10px;border-radius:5px;margin-top:8px;display:none}
   .wk-msg.ok{background:#1a3a2a;color:#4ab8a0}
   .wk-msg.err{background:#3a1a1a;color:#e05c5c}
+  /* Schnellbelegung: Starter links, Stände als Kacheln rechts (Drag & Drop) */
+  .wk-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+  @media(max-width:900px){ .wk-grid{grid-template-columns:1fr} }
+  .wk-actions{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+  .wk-actions .hint{font-size:.75rem;color:var(--dim)}
+  .wk-dist-btn{font-size:.8rem;padding:6px 14px;background:var(--acc);color:#0c1410;border:none;
+               border-radius:5px;cursor:pointer;font-weight:700}
+  .wk-dist-btn:disabled{opacity:.35;cursor:default}
+  .wk-drag{cursor:grab}
+  .wk-drag:hover{background:#202830}
+  .wk-picked{outline:2px dashed var(--acc);outline-offset:-2px}
+  .wk-lanebadge{font-size:.72rem;color:var(--acc);white-space:nowrap}
+  .wk-pairs{width:100%;border-collapse:collapse;font-size:.83rem;margin:0}
+  .wk-pairs th{font-size:.7rem;color:var(--dim);text-transform:uppercase;text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+  .wk-pairs td{padding:4px 6px;border-bottom:1px solid #1e2530;text-align:left;vertical-align:middle}
+  .wk-pairs td.pn{font-weight:700;color:var(--acc);white-space:nowrap;width:52px}
+  .wk-pairs td.vs{color:var(--dim);width:22px;text-align:center}
+  .wk-cell{display:flex;align-items:center;gap:6px;min-height:28px;border-radius:4px;padding:2px 4px}
+  .wk-cell .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wk-cell .empty{color:var(--dim);font-style:italic}
+  .wk-mv{background:none;border:1px solid var(--line);border-radius:3px;color:var(--dim);cursor:pointer;
+         font-size:.65rem;padding:0 4px;line-height:1.5}
+  .wk-mv:hover:not(:disabled){color:var(--text);border-color:var(--text)}
+  .wk-mv:disabled{opacity:.25;cursor:default}
+  .wk-tiles{display:flex;flex-direction:column;gap:5px;max-height:70vh;overflow-y:auto}
+  .wk-tile{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:6px;background:#151b23;
+           padding:6px 9px;font-size:.8rem;min-height:40px}
+  .wk-tile .t1{display:flex;gap:6px;align-items:baseline}
+  .wk-tile .t1 b{min-width:58px}
+  .wk-tile .t1 span{color:var(--dim);font-size:.72rem;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wk-tile .t2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wk-tile .t2 small{color:var(--acc);margin-right:5px;font-weight:700}
+  .wk-tile.free{border-left-color:#3dcc6e}
+  .wk-tile.free .t1 span{color:#3dcc6e}
+  .wk-tile.busy{border-left-color:#64b5f6}
+  .wk-tile.other{opacity:.55}
+  body.wk-dragging .wk-tile.free, body.wk-picking .wk-tile.free{background:#16281d;border-color:#2f6b45;border-left-color:#3dcc6e}
+  body.wk-picking .wk-tile.free{cursor:pointer}
+  .wk-tile.drop-ok{outline:2px solid #3dcc6e;background:#1d3a28 !important}
+  .wk-tile.drop-no{outline:2px solid var(--err)}
   @media(max-width:700px){
     .wk-row{grid-template-columns:28px 1fr 70px 110px auto}
     .wk-row .wk-club{display:none}
@@ -389,6 +429,7 @@ async function refreshLanes() {
   }
   renderActionBar();
   refreshStechen();
+  if (wkOpen && wkStarters.length && !wkDrag && !wkBusy) renderWKView();
 }
 
 // ── Markierte Stände / gemeinsame Standaktionen ──────────────────────────
@@ -769,7 +810,6 @@ es.onmessage = ev => {
 
 let wkOpen = false;
 let wkStarters = [];   // Starter des gewählten Wettkampfs
-let wkPendingLane = {}; // shooterID → vorgewählter Stand (laneNo)
 
 function toggleWK() {
   wkOpen = !wkOpen;
@@ -780,6 +820,7 @@ function toggleWK() {
 
 async function loadWKCompetitions() {
   const comps = await api('/competitions?active=true') || [];
+  wkComps = comps;
   const sel = document.getElementById('wk-comp-sel');
   sel.innerHTML = '<option value="">– Wettkampf wählen –</option>';
   for (const c of comps) {
@@ -794,119 +835,376 @@ async function loadWKCompetitions() {
 async function loadWKStarters() {
   const cid = document.getElementById('wk-comp-sel').value;
   wkStarters = [];
-  wkPendingLane = {};
+  wkClearPick();
+  wkHeim = wkGast = null;
   if (!cid) { document.getElementById('wk-content').innerHTML = ''; return; }
-  wkStarters = await api(`/competitions/${cid}/starters`) || [];
+  const comp = wkComps.find(c => c.id === cid);
+  const [starters, parts] = await Promise.all([
+    api(`/competitions/${cid}/starters`),
+    comp && comp.type === 'runde' && comp.runde_modus === 'paarung' ? api(`/competitions/${cid}/participants`) : null,
+    wkLoadAux(),
+  ]);
+  wkStarters = starters || [];
+  if (parts && parts.length >= 2) {
+    const sorted = [...parts].sort((a, b) => a.sort_order - b.sort_order);
+    wkHeim = sorted[0]; wkGast = sorted[1];
+  }
   renderWKView();
 }
 
 async function refreshWKView() {
+  await wkLoadAux();
   await refreshLanes();
-  renderWKView();
+  await wkReloadStarters();
+}
+
+// Paarungswettkampf: Heim = erste Mannschaft (sort_order 0), Gast = zweite.
+// Je Paarung stehen Heim und Gast nebeneinander (Heim links = kleinere Standnummer).
+const WK_MAX_PAIRS = 5;
+let wkComps = [];          // aktive Wettkämpfe (loadWKCompetitions)
+let wkHeim = null, wkGast = null; // {team_id,label} bei Paarungswettkampf
+let wkPsPending = new Set();      // Stände, auf denen ein Preisschießen-Teilnehmer wartet
+let wkPick = null;         // Klick-Weg: {sid} oder {pair:n}
+let wkDrag = null;         // laufendes Ziehen: {sid} oder {pair:n}
+let wkBusy = false;        // "Alle verteilen" läuft
+
+function wkComp() {
+  const cid = document.getElementById('wk-comp-sel').value;
+  return wkComps.find(c => c.id === cid) || null;
+}
+function wkIsPaarung() {
+  const c = wkComp();
+  return !!(c && c.type === 'runde' && c.runde_modus === 'paarung' && wkHeim && wkGast);
+}
+function wkName(s) { return `${s.last_name}, ${s.first_name}`; }
+function wkLaneOf(s) { return lanes.find(l => l.shooter_id && l.shooter_id === s.shooter_id) || null; }
+function wkRangeLanes() {
+  const { laneFrom, laneTo } = getSettings();
+  return lanes.filter(l => !l.virtual && l.lane_no >= laneFrom && l.lane_no <= laneTo)
+    .sort((a, b) => a.lane_no - b.lane_no);
+}
+function wkIsFree(l) {
+  return !!l && !l.session_id && !l.ps_selfservice_name && !wkPsPending.has(l.lane_no);
+}
+function wkLaneByNo(no) { return wkRangeLanes().find(l => l.lane_no === no) || null; }
+function wkPairOf(n) {
+  const h = wkStarters.find(s => s.team_id === wkHeim.team_id && s.pair_no === n && s.role !== 'AK') || null;
+  const g = wkStarters.find(s => s.team_id === wkGast.team_id && s.pair_no === n && s.role !== 'AK') || null;
+  return {h, g};
+}
+function wkPairCount() {
+  let m = 0;
+  for (const s of wkStarters) if (s.pair_no && s.pair_no > m) m = s.pair_no;
+  return m;
+}
+
+async function wkLoadAux() {
+  try {
+    wkPsPending = new Set((await api('/preisschiessen/pending-lanes') || []).map(p => p.lane_no));
+  } catch (e) { wkPsPending = new Set(); }
 }
 
 function renderWKView() {
   const content = document.getElementById('wk-content');
+  if (!document.getElementById('wk-comp-sel').value) { content.innerHTML = ''; return; }
   if (!wkStarters.length) {
     content.innerHTML = '<p style="color:var(--dim);font-size:.82rem">Keine Starter für diesen Wettkampf.</p>';
     return;
   }
-
-  const { laneFrom, laneTo } = getSettings();
-
-  // Starte durch aktuelle Lane-Daten anreichern
-  const assignedMap = {};  // shooterID → Lane
-  for (const l of lanes) {
-    if (l.shooter_id) assignedMap[l.shooter_id] = l;
-  }
-  const freeLanes = lanes.filter(l =>
-    !l.session_id && !l.ps_selfservice_name && l.lane_no >= laneFrom && l.lane_no <= laneTo);
-
-  const pending  = wkStarters.filter(s => !assignedMap[s.shooter_id]);
-  const assigned = wkStarters.filter(s =>  assignedMap[s.shooter_id]);
-
-  let html = '';
-
-  // ── Noch nicht zugewiesen ──
-  html += `<div class="wk-section-hdr">Noch nicht zugewiesen (${pending.length})</div>`;
-  if (!pending.length) {
-    html += '<p style="color:var(--acc);font-size:.82rem;padding:4px 0">Alle Starter sind bereits auf einem Stand.</p>';
-  } else {
-    // Kopfzeile
-    html += `<div class="wk-row" style="border-bottom:2px solid var(--line);padding-bottom:4px">
-      <span style="font-size:.7rem;color:var(--dim)">Nr.</span>
-      <span style="font-size:.7rem;color:var(--dim)">Name</span>
-      <span style="font-size:.7rem;color:var(--dim)">Verein</span>
-      <span style="font-size:.7rem;color:var(--dim)">Rolle</span>
-      <span style="font-size:.7rem;color:var(--dim)">Stand wählen</span>
-      <span></span>
+  const pend = wkStarters.filter(s => !wkLaneOf(s));
+  const free = wkRangeLanes().filter(wkIsFree);
+  let left = `<div class="wk-actions">
+      <button class="wk-dist-btn" onclick="wkDistributeAll()" ${(!pend.length || !free.length || wkBusy) ? 'disabled' : ''}
+        title="Alle noch nicht zugewiesenen Starter der Reihe nach auf freie Stände verteilen${wkIsPaarung() ? ' – Paarungen nebeneinander' : ''}">⇉ Alle verteilen</button>
+      <span class="hint">${pend.length} offen · ${free.length} Stände frei · Starter auf einen freien Stand ziehen oder anklicken und dann den Stand anklicken${wkIsPaarung() ? '; eine Paarung (P1, P2 …) ziehen belegt zwei nebeneinanderliegende Stände' : ''}</span>
     </div>`;
-    for (const s of pending) {
-      const savedLane = wkPendingLane[s.shooter_id] || '';
-      const laneOpts = freeLanes.map(l =>
-        `<option value="${l.lane_no}" ${String(l.lane_no)===String(savedLane)?'selected':''}>Stand ${l.lane_no}</option>`
-      ).join('');
-      html += `<div class="wk-row" id="wk-row-${s.id}">
-        <span style="font-size:.78rem;color:var(--dim);text-align:center">${s.start_no||'–'}</span>
-        <div class="wk-name"><strong>${esc(s.last_name)}</strong>, ${esc(s.first_name)}
-          ${s.team_name ? `<small>${esc(s.team_name)}</small>` : ''}</div>
-        <span class="wk-club" style="font-size:.75rem;color:var(--dim)">${esc(s.club_name)}</span>
-        <span class="wk-role ${s.role}">${s.role}</span>
-        <select class="wk-lane-sel" id="wk-lane-${s.id}"
-          onchange="wkPendingLane['${s.shooter_id}']=this.value">
-          <option value="">– Stand –</option>
-          ${laneOpts}
-        </select>
-        <button class="wk-assign-btn" onclick="wkAssign('${s.id}','${s.shooter_id}','${s.discipline_id}')"
-          ${!freeLanes.length ? 'disabled title="Kein freier Stand"' : ''}>
-          Zuweisen
-        </button>
-      </div>`;
-    }
-    if (!freeLanes.length) {
-      html += `<p style="color:var(--warn);font-size:.8rem;margin-top:8px">
-        ⚠ Keine freien Stände im konfigurierten Bereich (${laneFrom}–${laneTo}).
-      </p>`;
-    }
-  }
-
-  // ── Bereits auf Stand ──
-  if (assigned.length) {
-    html += `<div class="wk-section-hdr" style="margin-top:14px">Bereits auf Stand (${assigned.length})</div>`;
-    for (const s of assigned) {
-      const l = assignedMap[s.shooter_id];
-      const stateDE = {assigned:'Belegt',sighting:'Probe',match:'Wertung',paused:'Pause'}[l.session_state]||l.session_state;
-      const stateColor = l.session_state === 'match' ? 'var(--acc)' : l.session_state === 'sighting' ? 'var(--warn)' : 'var(--dim)';
-      html += `<div class="wk-row assigned-row">
-        <span style="font-size:.78rem;color:var(--dim);text-align:center">${s.start_no||'–'}</span>
-        <div class="wk-name"><strong>${esc(s.last_name)}</strong>, ${esc(s.first_name)}
-          ${s.team_name ? `<small>${esc(s.team_name)}</small>` : ''}</div>
-        <span class="wk-club" style="font-size:.75rem;color:var(--dim)">${esc(s.club_name)}</span>
-        <span class="wk-role ${s.role}">${s.role}</span>
-        <span style="font-size:.8rem;color:var(--dim)">Stand ${l.lane_no}</span>
-        <span class="wk-done" style="color:${stateColor}">✓ ${stateDE}</span>
-      </div>`;
-    }
-  }
-
-  content.innerHTML = html;
+  left += wkIsPaarung() ? wkPairsHTML() : wkListHTML();
+  content.innerHTML = `<div class="wk-grid"><div>${left}</div>
+    <div><div class="wk-section-hdr">Stände</div><div class="wk-tiles" id="wk-tiles">${wkTilesHTML()}</div></div></div>`;
 }
 
-async function wkAssign(starterID, shooterID, disciplineID) {
-  const laneNo = document.getElementById(`wk-lane-${starterID}`)?.value;
-  if (!laneNo) { showWKMsg('Bitte zuerst einen Stand auswählen.', 'err'); return; }
-  const eventID = document.getElementById('wk-comp-sel')?.value || '';
+function wkListHTML() {
+  const pending = wkStarters.filter(s => !wkLaneOf(s));
+  const assigned = wkStarters.filter(s => wkLaneOf(s));
+  let html = `<div class="wk-section-hdr">Noch nicht zugewiesen (${pending.length})</div>`;
+  if (!pending.length) html += '<p style="color:var(--acc);font-size:.82rem;padding:4px 0">Alle Starter sind bereits auf einem Stand.</p>';
+  for (const s of pending) html += wkRowHTML(s);
+  if (assigned.length) {
+    html += `<div class="wk-section-hdr" style="margin-top:14px">Bereits auf Stand (${assigned.length})</div>`;
+    for (const s of assigned) html += wkRowHTML(s);
+  }
+  return html;
+}
 
+// Zeile der Starterliste; extra = Inhalt der 5. Spalte bei noch nicht zugewiesenen Startern
+function wkRowHTML(s, extra = '') {
+  const l = wkLaneOf(s);
+  const picked = wkPick && wkPick.sid === s.id ? ' wk-picked' : '';
+  const attrs = l ? '' : ` draggable="true" data-wk-sid="${s.id}" onclick="wkPickStarter('${s.id}',event)" title="Auf einen freien Stand ziehen oder anklicken und dann den Stand anklicken"`;
+  return `<div class="wk-row${l ? ' assigned-row' : ' wk-drag'}${picked}"${attrs}>
+      <span style="font-size:.78rem;color:var(--dim);text-align:center">${esc(s.start_no) || '–'}</span>
+      <div class="wk-name"><strong>${esc(s.last_name)}</strong>, ${esc(s.first_name)}
+        ${s.team_name ? `<small>${esc(s.team_name)}</small>` : ''}</div>
+      <span class="wk-club" style="font-size:.75rem;color:var(--dim)">${esc(s.club_name)}</span>
+      <span class="wk-role ${s.role}">${s.role}</span>
+      ${l ? `<span class="wk-lanebadge">Stand ${l.lane_no}</span>` : `<span>${extra}</span>`}
+      ${l ? `<span class="wk-done">✓ ${STATUS_DE[l.session_state] || l.session_state || ''}</span>` : '<span></span>'}
+    </div>`;
+}
+
+function wkCellHTML(s, n, side) {
+  if (!s) return `<div class="wk-cell"><span class="nm empty">–</span></div>`;
+  const l = wkLaneOf(s);
+  const up = n > 1, down = n < WK_MAX_PAIRS;
+  const picked = wkPick && wkPick.sid === s.id ? ' wk-picked' : '';
+  const drag = l ? '' : ` draggable="true" data-wk-sid="${s.id}" onclick="wkPickStarter('${s.id}',event)" title="Auf einen freien Stand ziehen oder anklicken und dann den Stand anklicken"`;
+  return `<div class="wk-cell${l ? '' : ' wk-drag'}${picked}"${drag}>
+      <span class="nm"><strong>${esc(s.last_name)}</strong>, ${esc(s.first_name)}${s.role === 'E' ? ' <span class="wk-role E">E</span>' : ''}</span>
+      ${l ? `<span class="wk-lanebadge">Stand ${l.lane_no}</span>` : ''}
+      <button class="wk-mv" title="Eine Paarung nach oben" ${up ? '' : 'disabled'} onclick="event.stopPropagation();wkMovePair('${s.id}',-1)">▲</button>
+      <button class="wk-mv" title="Eine Paarung nach unten" ${down ? '' : 'disabled'} onclick="event.stopPropagation();wkMovePair('${s.id}',1)">▼</button>
+    </div>`;
+}
+
+function wkPairsHTML() {
+  const n = Math.max(wkPairCount(), 1);
+  let rows = '';
+  for (let i = 1; i <= n; i++) {
+    const {h, g} = wkPairOf(i);
+    const both = h && g && !wkLaneOf(h) && !wkLaneOf(g);
+    const lh = h && wkLaneOf(h), lg = g && wkLaneOf(g);
+    const warn = (lh && lg && lg.lane_no !== lh.lane_no + 1)
+      ? ' <span title="Heim und Gast stehen nicht nebeneinander" style="color:var(--warn)">⚠</span>' : '';
+    const picked = wkPick && wkPick.pair === i ? ' wk-picked' : '';
+    const pn = both
+      ? `<td class="pn wk-drag${picked}" draggable="true" data-wk-pair="${i}" onclick="wkPickPair(${i},event)" title="Paarung auf einen freien Stand ziehen: Heim dort, Gast rechts daneben">⠿ P${i}${warn}</td>`
+      : `<td class="pn">P${i}${warn}</td>`;
+    rows += `<tr>${pn}<td>${wkCellHTML(h, i, 'heim')}</td><td class="vs">:</td><td>${wkCellHTML(g, i, 'gast')}</td></tr>`;
+  }
+  let html = `<table class="wk-pairs"><thead><tr><th>Paarung</th><th>Heim: ${esc(wkHeim.label)}</th><th></th><th>Gast: ${esc(wkGast.label)}</th></tr></thead>
+    <tbody>${rows}</tbody></table>`;
+  const rest = wkStarters.filter(s => !(s.pair_no && s.role !== 'AK' && (s.team_id === wkHeim.team_id || s.team_id === wkGast.team_id)));
+  if (rest.length) {
+    html += `<div class="wk-section-hdr" style="margin-top:14px">Ohne Paarung (${rest.length})</div>`;
+    for (const s of rest) {
+      const inTeam = s.team_id === wkHeim.team_id || s.team_id === wkGast.team_id;
+      const sel = (inTeam && s.role !== 'AK')
+        ? `<select class="wk-lane-sel" title="In eine Paarung aufnehmen" onclick="event.stopPropagation()" onchange="wkSetPair('${s.id}', this.value)">
+             <option value="">Paarung …</option>${Array.from({length: WK_MAX_PAIRS}, (_, k) => `<option value="${k + 1}">P${k + 1}</option>`).join('')}</select>`
+        : '';
+      html += wkRowHTML(s, sel);
+    }
+  }
+  html += '<p style="color:var(--dim);font-size:.75rem;margin-top:8px">▲▼ tauscht den Schützen mit dem Mannschaftskameraden der Nachbar-Paarung. Es tritt immer der Heimschütze einer Paarung gegen den Gastschützen derselben Paarung an.</p>';
+  return html;
+}
+
+function wkTilesHTML() {
+  const tiles = wkRangeLanes();
+  if (!tiles.length) return '<p style="color:var(--dim);font-size:.8rem">Keine Stände im eingestellten Bereich.</p>';
+  return tiles.map(l => {
+    let cls = 'free', st = 'frei', who = '';
+    if (l.session_id) {
+      const s = wkStarters.find(x => x.shooter_id === l.shooter_id);
+      cls = s ? 'busy' : 'other';
+      st = laneStatus(l).label || STATUS_DE[l.session_state] || 'belegt'; // wie die Standkarte (Live-Zustand)
+      let tag = '';
+      if (s && wkIsPaarung() && s.pair_no) tag = `<small>P${s.pair_no} ${s.team_id === wkHeim.team_id ? 'Heim' : 'Gast'}</small>`;
+      who = `<div class="t2">${tag}${esc(l.shooter_name || 'anonym')}</div>`;
+      if (!s && l.event_name) st += ' · ' + esc(l.event_name);
+    } else if (l.ps_selfservice_name || wkPsPending.has(l.lane_no)) {
+      cls = 'other'; st = 'Preisschießen';
+    }
+    return `<div class="wk-tile ${cls}" data-wk-lane="${l.lane_no}" onclick="wkTileClick(${l.lane_no})">
+      <div class="t1"><b>Stand ${l.lane_no}</b><span>${st}</span></div>${who}</div>`;
+  }).join('');
+}
+
+// ── Paarungen ändern ──
+async function wkPutPair(sid, n) {
+  const cid = document.getElementById('wk-comp-sel').value;
+  await api(`/competitions/${cid}/starters/${sid}/pair`, {
+    method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({pair_no: n}),
+  });
+}
+async function wkMovePair(sid, dir) {
+  const s = wkStarters.find(x => x.id === sid);
+  if (!s || !s.pair_no) return;
+  const from = s.pair_no, to = from + dir;
+  if (to < 1 || to > WK_MAX_PAIRS) return;
+  const other = wkStarters.find(x => x.id !== sid && x.team_id === s.team_id && x.pair_no === to && x.role !== 'AK');
   try {
-    await api(`/lanes/${laneNo}/assign`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ shooter_id: shooterID, discipline_id: disciplineID, event_id: eventID }),
-    });
-    delete wkPendingLane[shooterID];
-    await refreshLanes();
-    renderWKView();
-    showWKMsg(`Stand ${laneNo} belegt.`, 'ok');
-  } catch(e) { showWKMsg('Fehler: ' + e.message, 'err'); }
+    await wkPutPair(sid, to);              // Server nimmt dem bisherigen Inhaber die Paarung weg
+    if (other) await wkPutPair(other.id, from);
+  } catch (e) { showWKMsg('Fehler: ' + e.message, 'err'); }
+  await wkReloadStarters();
+}
+async function wkSetPair(sid, val) {
+  if (!val) return;
+  try { await wkPutPair(sid, parseInt(val, 10)); } catch (e) { showWKMsg('Fehler: ' + e.message, 'err'); }
+  await wkReloadStarters();
+}
+async function wkReloadStarters() {
+  const cid = document.getElementById('wk-comp-sel').value;
+  if (!cid) return;
+  wkStarters = await api(`/competitions/${cid}/starters`) || [];
+  renderWKView();
+}
+
+// ── Zuweisen ──
+async function wkAssignStarter(s, laneNo) {
+  const eventID = document.getElementById('wk-comp-sel')?.value || '';
+  await api(`/lanes/${laneNo}/assign`, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ shooter_id: s.shooter_id, discipline_id: s.discipline_id, event_id: eventID }),
+  });
+}
+
+// Ziel prüfen: einzelner Starter -> freier Stand; Paarung -> Stand + rechter Nachbar frei
+function wkTarget(item, laneNo) {
+  const l = wkLaneByNo(laneNo);
+  if (!wkIsFree(l)) return null;
+  if (item.sid) return [{s: wkStarters.find(x => x.id === item.sid), lane: laneNo}];
+  const {h, g} = wkPairOf(item.pair);
+  const r = wkLaneByNo(laneNo + 1);
+  if (!h || !g || !wkIsFree(r)) return null;
+  return [{s: h, lane: laneNo}, {s: g, lane: laneNo + 1}];
+}
+
+async function wkDrop(item, laneNo) {
+  const plan = wkTarget(item, laneNo);
+  wkClearPick();
+  if (!plan) {
+    showWKMsg(item.pair ? `Für Paarung ${item.pair} müssen Stand ${laneNo} und ${laneNo + 1} frei sein.` : `Stand ${laneNo} ist nicht frei.`, 'err');
+    return;
+  }
+  try {
+    for (const p of plan) await wkAssignStarter(p.s, p.lane);
+    showWKMsg(plan.map(p => `${wkName(p.s)} → Stand ${p.lane}`).join(' · '), 'ok');
+  } catch (e) { showWKMsg('Fehler: ' + e.message, 'err'); }
+  await wkLoadAux();
+  await refreshLanes();
+  renderWKView();
+}
+
+// ── Klick-Weg ──
+function wkPickStarter(sid, ev) {
+  ev?.stopPropagation();
+  wkPick = (wkPick && wkPick.sid === sid) ? null : {sid};
+  document.body.classList.toggle('wk-picking', !!wkPick);
+  renderWKView();
+}
+function wkPickPair(n, ev) {
+  ev?.stopPropagation();
+  wkPick = (wkPick && wkPick.pair === n) ? null : {pair: n};
+  document.body.classList.toggle('wk-picking', !!wkPick);
+  renderWKView();
+}
+function wkClearPick() {
+  wkPick = null;
+  document.body.classList.remove('wk-picking');
+}
+function wkTileClick(laneNo) {
+  if (!wkPick) return;
+  wkDrop(wkPick, laneNo);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && wkPick) { wkClearPick(); renderWKView(); } });
+
+// ── Drag & Drop (Ereignisse am Container, der bei jedem Rendern bleibt) ──
+(function wkDnD() {
+  const box = document.getElementById('wk-content');
+  box.addEventListener('dragstart', e => {
+    const src = e.target.closest('[data-wk-sid],[data-wk-pair]');
+    if (!src) return;
+    wkDrag = src.dataset.wkPair ? {pair: +src.dataset.wkPair} : {sid: src.dataset.wkSid};
+    e.dataTransfer.setData('text/plain', 'wk');
+    e.dataTransfer.effectAllowed = 'move';
+    document.body.classList.add('wk-dragging');
+  });
+  box.addEventListener('dragend', () => {
+    wkDrag = null;
+    document.body.classList.remove('wk-dragging');
+    box.querySelectorAll('.drop-ok,.drop-no').forEach(x => x.classList.remove('drop-ok', 'drop-no'));
+  });
+  box.addEventListener('dragover', e => {
+    const t = e.target.closest('.wk-tile');
+    if (!t || !wkDrag) return;
+    const ok = !!wkTarget(wkDrag, +t.dataset.wkLane);
+    box.querySelectorAll('.drop-ok,.drop-no').forEach(x => { if (x !== t) x.classList.remove('drop-ok', 'drop-no'); });
+    t.classList.toggle('drop-ok', ok);
+    t.classList.toggle('drop-no', !ok);
+    if (wkDrag.pair && ok) box.querySelector(`.wk-tile[data-wk-lane="${+t.dataset.wkLane + 1}"]`)?.classList.add('drop-ok');
+    if (ok) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
+  });
+  box.addEventListener('drop', e => {
+    const t = e.target.closest('.wk-tile');
+    if (!t || !wkDrag) return;
+    e.preventDefault();
+    const item = wkDrag;
+    wkDrag = null;
+    document.body.classList.remove('wk-dragging');
+    wkDrop(item, +t.dataset.wkLane);
+  });
+})();
+
+// ── Alle verteilen ──
+// Plant zuerst komplett (Paarungen auf zwei nebeneinanderliegende freie
+// Stände, Heim links), dann Rückfrage mit der Liste, dann Zuweisung.
+function wkPlanAll() {
+  const free = wkRangeLanes().filter(wkIsFree).map(l => l.lane_no);
+  const freeSet = new Set(free);
+  const plan = [], warn = [], done = new Set();
+  const take = no => { freeSet.delete(no); };
+  const first = () => [...freeSet].sort((a, b) => a - b)[0];
+  if (wkIsPaarung()) {
+    for (let n = 1; n <= wkPairCount(); n++) {
+      const {h, g} = wkPairOf(n);
+      const lh = h && wkLaneOf(h), lg = g && wkLaneOf(g);
+      if (h && g && !lh && !lg) {
+        const a = [...freeSet].sort((x, y) => x - y).find(x => freeSet.has(x + 1));
+        if (a !== undefined) {
+          plan.push({s: h, lane: a}, {s: g, lane: a + 1}); take(a); take(a + 1); done.add(h.id); done.add(g.id);
+        } else warn.push(`Paarung ${n}: keine zwei nebeneinanderliegenden Stände frei`);
+      } else if (h && !lh && lg && freeSet.has(lg.lane_no - 1)) {
+        plan.push({s: h, lane: lg.lane_no - 1}); take(lg.lane_no - 1); done.add(h.id);
+      } else if (g && !lg && lh && freeSet.has(lh.lane_no + 1)) {
+        plan.push({s: g, lane: lh.lane_no + 1}); take(lh.lane_no + 1); done.add(g.id);
+      } else if ((h && !lh && lg) || (g && !lg && lh)) {
+        warn.push(`Paarung ${n}: Platz neben dem Partner ist belegt`);
+      }
+    }
+  }
+  for (const s of wkStarters) {
+    if (done.has(s.id) || wkLaneOf(s)) continue;
+    const no = first();
+    if (no === undefined) { warn.push(`${wkName(s)}: kein freier Stand mehr`); continue; }
+    plan.push({s, lane: no}); take(no);
+  }
+  plan.sort((a, b) => a.lane - b.lane);
+  return {plan, warn};
+}
+
+async function wkDistributeAll() {
+  if (wkBusy) return;
+  const {plan, warn} = wkPlanAll();
+  if (!plan.length) { showWKMsg(warn[0] || 'Nichts zu verteilen.', 'err'); return; }
+  const lines = plan.map(p => {
+    const tag = (wkIsPaarung() && p.s.pair_no && p.s.role !== 'AK') ? ` (P${p.s.pair_no} ${p.s.team_id === wkHeim.team_id ? 'Heim' : 'Gast'})` : '';
+    return `Stand ${p.lane}: ${wkName(p.s)}${tag}`;
+  });
+  if (!confirm(`${plan.length} Starter verteilen?\n\n${lines.join('\n')}${warn.length ? '\n\nHinweis:\n' + warn.join('\n') : ''}`)) return;
+  wkBusy = true;
+  const errs = [];
+  for (const p of plan) {
+    try { await wkAssignStarter(p.s, p.lane); }
+    catch (e) { errs.push(`Stand ${p.lane}: ${e.message}`); }
+  }
+  wkBusy = false;
+  await wkLoadAux();
+  await refreshLanes();
+  renderWKView();
+  if (errs.length) showWKMsg(`${plan.length - errs.length} von ${plan.length} verteilt. Fehler: ${errs.join(' · ')}`, 'err');
+  else showWKMsg(`${plan.length} Starter verteilt.${warn.length ? ' ' + warn.join(' · ') : ''}`, 'ok');
 }
 
 function showWKMsg(text, type) {

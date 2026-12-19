@@ -53,6 +53,7 @@ type Lane struct {
 	ShotCount    int    `json:"shot_count"`
 	TotalRings   int    `json:"total_rings"`
 	// Veranstaltung (aus events-Tabelle via session.event_id)
+	EventID   string `json:"event_id,omitempty"`
 	EventName string `json:"event_name,omitempty"`
 	EventType string `json:"event_type,omitempty"` // einzel | runde | gruppe
 	// Preisschiessen-Selbstbedienung (ps_lane_selfservice, siehe migrations/047):
@@ -137,7 +138,8 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 		                          WHERE st.session_id = se.id LIMIT 1), ''),
 		       COALESCE(ev.type::text,''),
 		       COALESCE(ps.name,''),
-		       COALESCE(se.maintenance, false), COALESCE(se.stechen_no, 0), l.ui_locked, l.virtual
+		       COALESCE(se.maintenance, false), COALESCE(se.stechen_no, 0), l.ui_locked, l.virtual,
+		       COALESCE(se.event_id::text,'')
 		FROM lanes l
 		LEFT JOIN LATERAL (
 		    SELECT * FROM sessions
@@ -163,7 +165,8 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 		if err := rows.Scan(&l.ID, &l.LaneNo, &l.Name, &l.Active, &l.StandPCURL,
 			&l.SessionID, &l.SessionState, &l.ShooterID, &l.ShooterName, &l.Discipline,
 			&l.ShotCount, &l.TotalRings, &l.EventName, &l.EventType,
-			&l.PSSelfServiceName, &l.Maintenance, &l.StechenNo, &l.UILocked, &l.Virtual); err != nil {
+			&l.PSSelfServiceName, &l.Maintenance, &l.StechenNo, &l.UILocked, &l.Virtual,
+			&l.EventID); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
