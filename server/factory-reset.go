@@ -32,8 +32,9 @@ import (
 // den Disziplinen selbst (die werden separat gefiltert geloescht, siehe
 // factoryReset). discipline_positions haengt per ON DELETE CASCADE direkt
 // an disciplines und wird dadurch automatisch mitbereinigt.
+// audit_log bleibt bewusst erhalten (Protokoll, Loeschschutz Migration 106).
 var factoryResetWipeTables = []string{
-	"audit_log", "clubs", "competition_participants", "events", "gaue",
+	"clubs", "competition_participants", "events", "gaue",
 	"preisschiessen", "ps_anzeige_config", "ps_auswertung_status", "ps_gewinne",
 	"ps_guthaben_buchungen", "ps_kaeufe", "ps_kauf_scheiben", "ps_lane_pending",
 	"ps_lane_selfservice", "ps_scheibe_classes", "ps_scheibe_clubs", "ps_scheibe_requires_set",
@@ -111,6 +112,10 @@ func (a *APIServer) factoryReset(ctx context.Context, keepRuleNoBelow int) (Fact
 	}
 
 	if _, err := tx.Exec(ctx, `ALTER TABLE shots ENABLE TRIGGER trg_shots_no_delete`); err != nil {
+		return summary, err
+	}
+	if err := writeAudit(ctx, tx, auditEntry{Action: "factory_reset",
+		Details: map[string]any{"anzahl": summary, "disziplinen_ab_regel": keepRuleNoBelow}}); err != nil {
 		return summary, err
 	}
 	if err := tx.Commit(ctx); err != nil {

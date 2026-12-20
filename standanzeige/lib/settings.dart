@@ -162,7 +162,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final adapter = _adapter.text.trim();
       String? err;
       if (adapter.isNotEmpty && !RegExp(r'^[^\s:]+:\d{1,5}$').hasMatch(adapter)) {
-        err = 'Adapter: Adresse:Port, z.B. 192.168.2.50:8234, oder leer.';
+        err = 'Adapter: Adresse:Port, z.B. 192.168.9.71:1000, oder leer.';
       }
       if (lane == null || lane < 1 || lane > 99) err = 'Standnummer 1–99 eingeben.';
       if (port == null || port < 1025 || port > 65535) err = 'Port 1025–65535 eingeben.';
@@ -239,7 +239,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         controller: _adapter,
         decoration: const InputDecoration(
           labelText: 'Serial-to-Ethernet-Adapter (optional)',
-          hintText: 'z.B. 192.168.2.50:8234 – leer = nur WLAN',
+          hintText: 'z.B. 192.168.9.71:1000 – leer = nur WLAN',
           helperText: 'Firmware ab 4.23, Adapter als TCP-Server; WLAN bleibt zusätzlich aktiv',
           border: OutlineInputBorder(),
         ),
@@ -291,7 +291,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           controller: _url,
           keyboardType: TextInputType.url,
           decoration: const InputDecoration(
-            hintText: 'z.B. 192.168.2.174:9004',
+            hintText: 'z.B. 192.168.9.2:9001',
             border: OutlineInputBorder(),
           ),
           onSubmitted: (_) => _testConnection(),

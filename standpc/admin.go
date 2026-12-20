@@ -183,6 +183,8 @@ func (ws *WebServer) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/api/config-restore/apply", ws.requireAdmin(ws.handleAdminConfigRestoreApply))
 	mux.HandleFunc("POST /admin/api/action", ws.requireAdmin(ws.handleAdminAction))
 	mux.HandleFunc("POST /admin/api/net", ws.requireAdmin(ws.handleAdminNet))
+	mux.HandleFunc("GET /admin/api/link", ws.requireAdmin(ws.handleAdminLinkGet))
+	mux.HandleFunc("POST /admin/api/link", ws.requireAdmin(ws.handleAdminLinkSet))
 }
 
 // handleAdminPage liefert die Seite immer aus (kein serverseitiges Gating) -
@@ -354,7 +356,7 @@ func (ws *WebServer) checkTransportSetting(key, value string) string {
 			return ""
 		}
 		if !ws.cfg.usesAdapter() {
-			return "Der Stand-PC ist nicht fuer den Adapter eingerichtet (config.json: \"transport\": \"adapter\" bzw. \"tcp+adapter\" und \"adapter_addr\") - zuerst dort einrichten."
+			return "Der Stand-PC ist nicht fuer den Adapter eingerichtet - zuerst oben unter \"Anbindung an diesen Stand-PC\" den Adapter eintragen (WLAN + Adapter)."
 		}
 		if ws.deviceState == nil || !ws.deviceState.AdapterAliveRecent() {
 			return "SERIAL erst einstellen, wenn ueber den Adapter Lebenszeichen ankommen (zuerst TRANSPORTMODE=HYBRID, Neustart, Bestaetigen) - sonst ist das Geraet nach dem Neustart nicht erreichbar und springt nach 3 Minuten zurueck."

@@ -305,6 +305,7 @@ DB_HOST="127.0.0.1"
 DB_PASSWORD=""
 SERVER_URL="http://localhost:8090"
 WERTMASCHINE_PSK=""
+STANDPC_PSK=""
 
 if $INSTALL_SERVER; then
   # ---- lokale Postgres-Installation ----
@@ -371,11 +372,12 @@ if $INSTALL_SERVER; then
     "${MIGRATE_ARGS[@]+"${MIGRATE_ARGS[@]}"}"
 
   WERTMASCHINE_PSK="$(grep -oP '(?<=SCHIESSSTAND_WERTMASCHINE_PSK=).*' /etc/schiessstand/server.env || true)"
+  STANDPC_PSK="$(grep -oP '(?<=SCHIESSSTAND_STANDPC_PSK=).*' /etc/schiessstand/server.env || true)"
   SERVER_URL="http://localhost${SERVER_LISTEN}"
 
 elif $NEEDS_DB || $INSTALL_WERTMASCHINE; then
   echo "    Der Server wird NICHT auf diesem Rechner installiert."
-  SERVER_IP="$(ask_val "IP-Adresse/Hostname des Servers" "192.168.1.10")"
+  SERVER_IP="$(ask_val "IP-Adresse/Hostname des Servers" "192.168.9.2")"
   SERVER_PORT="$(ask_val "Server-Port" "8090")"
   SERVER_URL="http://${SERVER_IP}:${SERVER_PORT}"
   DB_HOST="${SERVER_IP}"
@@ -387,12 +389,37 @@ elif $NEEDS_DB || $INSTALL_WERTMASCHINE; then
   if $INSTALL_WERTMASCHINE; then
     WERTMASCHINE_PSK="$(ask_val "Wertmaschine-PSK (Hex, vom Server-Log/server.env übernehmen)" "")"
   fi
+  if $INSTALL_STANDPC; then
+    EX=""
+    [[ -f "${STANDPC_DIR}/config.json" ]] && EX="$(grep -oP '"server_psk_hex"\s*:\s*"\K[^"]*' "${STANDPC_DIR}/config.json" || true)"
+    STANDPC_PSK="$(ask_val "Stand-PC-Schlüssel (SCHIESSSTAND_STANDPC_PSK aus /etc/schiessstand/server.env des Servers)" "${EX}")"
+  fi
 fi
 
 DSN="postgres://schiessstand:${DB_PASSWORD}@${DB_HOST}/schiessstand"
 
 # ── 6. Komponenten installieren ─────────────────────────────────────────────
 section "7/7 Komponenten"
+
+# Stand-PC-Schluessel (SCHIESSSTAND_STANDPC_PSK) als "server_psk_hex" in eine
+# bestehende Stand-PC-Konfiguration eintragen; Reihenfolge der Eintraege
+# bleibt erhalten. Rueckgabe 0 = geaendert.
+set_server_psk() {
+  [[ -n "${STANDPC_PSK}" && -f "$1" ]] || return 1
+  python3 - "$1" "${STANDPC_PSK}" << 'PYEOF2'
+import json, sys, collections
+path, psk = sys.argv[1], sys.argv[2]
+with open(path) as f:
+    cfg = json.load(f, object_pairs_hook=collections.OrderedDict)
+if cfg.get("server_psk_hex") == psk:
+    sys.exit(1)
+cfg["server_psk_hex"] = psk
+with open(path, "w") as f:
+    json.dump(cfg, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+print(f"    Stand-PC-Schlüssel eingetragen: {path}")
+PYEOF2
+}
 
 if $INSTALL_STANDPC; then
   echo ""
@@ -442,6 +469,7 @@ if $INSTALL_STANDPC; then
   "baud_rate": 115200,
   "tcp_listen": ":${TCP_PORT}",
   "esp32_psk_hex": "${ESP32_PSK}",
+  "server_psk_hex": "${STANDPC_PSK}",
   "sensors": [
     { "x_mm": 0,   "y_mm": 0   },
     { "x_mm": 250, "y_mm": 0   },
@@ -484,11 +512,24 @@ EOF
       echo "    Geschrieben: ${CONFIG_PATH} (Bahn ${i}, TCP :${TCP_PORT}, HTTP :${HTTP_PORT})"
     fi
 
+    set_server_psk "${CONFIG_PATH}" || true
     bash "${STANDPC_DIR}/install-service.sh" \
       --config "${CONFIG_PATH}" \
       --user "${RUN_USER}" \
       --name "${SVC_NAME}"
   done
+  # Weitere Stände (create-lane.sh) ebenfalls mit dem Schluessel versorgen
+  for cfg in "${STANDPC_DIR}"/config-lane*.json; do
+    [[ -f "${cfg}" ]] || continue
+    if set_server_psk "${cfg}"; then
+      unit="schiessstand-standpc-$(basename "${cfg}" .json | sed 's/^config-//')"
+      systemctl restart "${unit}.service" 2>/dev/null || true
+    fi
+  done
+  if [[ -z "${STANDPC_PSK}" ]]; then
+    echo "    WARNUNG: Kein Stand-PC-Schlüssel bekannt - der Server weist die Stand-PCs"
+    echo "    ab, bis server_psk_hex in der Konfiguration eingetragen ist."
+  fi
   echo ""
   echo "    Hinweis: Sensor-Positionen/Schallgeschwindigkeit (sensors/"
   echo "    sound_speed_mps) sind Platzhalter je physischem Stand - vor dem"
@@ -563,6 +604,24 @@ if $INSTALL_SERVER && [[ -f "${SCRIPT_DIR}/update/schiessstand-update.sh" ]]; th
   systemctl daemon-reload
   systemctl enable --now schiessstand-update.path >/dev/null 2>&1 || true
   echo "    Update-Dienst eingerichtet (schiessstand-update.path aktiv)."
+fi
+
+# ── Hilfsdienst lokale Stand-PC-Dienste (Einstellungen → Stände) ───────────
+# Der Server legt Auftraege in /var/lib/schiessstand-lanectl ab,
+# schiessstand-lanectl.path startet standpc/lanectl/schiessstand-lanectl.sh
+# (root): lokalen Stand-PC-Dienst anlegen bzw. entfernen.
+if $INSTALL_SERVER && [[ -f "${SCRIPT_DIR}/standpc/lanectl/schiessstand-lanectl.sh" ]]; then
+  section "Hilfsdienst Stand-PC-Dienste"
+  install -m 755 -o root -g root "${SCRIPT_DIR}/standpc/lanectl/schiessstand-lanectl.sh" /usr/local/sbin/schiessstand-lanectl
+  install -m 644 "${SCRIPT_DIR}/standpc/lanectl/schiessstand-lanectl.service" /etc/systemd/system/schiessstand-lanectl.service
+  install -m 644 "${SCRIPT_DIR}/standpc/lanectl/schiessstand-lanectl.path" /etc/systemd/system/schiessstand-lanectl.path
+  mkdir -p /etc/schiessstand
+  echo "RUN_USER=${RUN_USER}" > /etc/schiessstand/update.env
+  echo "STANDPC_DIR=${STANDPC_DIR}" > /etc/schiessstand/lanectl.env
+  install -d -m 2775 -o root -g "${RUN_USER}" /var/lib/schiessstand-lanectl
+  systemctl daemon-reload
+  systemctl enable --now schiessstand-lanectl.path >/dev/null 2>&1 || true
+  echo "    Hilfsdienst eingerichtet (schiessstand-lanectl.path aktiv)."
 fi
 
 # ── Zusammenfassung ──────────────────────────────────────────────────────────

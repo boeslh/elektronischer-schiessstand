@@ -4,7 +4,7 @@ Dieses Kapitel beschreibt, welche Programme der Anlage miteinander
 sprechen, über welchen Weg, wer eine Aktion auslöst und welche Daten
 dabei fließen.
 
-![Kommunikationsbeziehungen – Beispiel mit 3 Ständen und 2 Anzeige-Bildschirmen](bilder/kommunikation.png)
+![Kommunikationsbeziehungen – Beispiel mit 3 Ständen (je eine Anbindung: WLAN, Serial-to-Ethernet-Adapter, USB) und 2 Anzeige-Bildschirmen](bilder/kommunikation.png)
 
 *Das Bild gibt es auch als bearbeitbare draw.io-Datei:
 [kommunikation.drawio](kommunikation.drawio). Beide werden mit
@@ -17,7 +17,8 @@ dabei fließen.
 | **PostgreSQL** | `postgresql` | Server-Rechner | TCP 5432 |
 | **Server** | `schiessstand-server` | Server-Rechner | HTTP 8090 |
 | **Stand-PC** (einer je Stand) | `schiessstand-standpc`, `schiessstand-standpc-laneNN` | Stand-PC oder Server-Rechner | HTTP `http_listen` (z. B. 9001), ESP-Verbindung `tcp_listen` (z. B. 9201) |
-| **ESP32-Messplatine** (eine je Stand) | Firmware | im Kugelfang | USB-Seriell oder TCP-Client zum Stand-PC |
+| **ESP32-Messplatine** (eine je Stand) | Firmware | im Kugelfang | TCP-Client über WLAN zum Stand-PC (Port 9200 + N), UART zum Serial-to-Ethernet-Adapter oder USB-Seriell |
+| **Serial-to-Ethernet-Adapter** (optional, einer je Stand) | – | im Stand | TCP-Server Port 1000; der Stand-PC verbindet sich dorthin, siehe [Anbindung über Serial-to-Ethernet-Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter) |
 | **Preisanzeige** | `schiessstand-preisanzeige` | Server-Rechner (oder ein anderer Rechner mit Datenbankzugang) | HTTP 8091 |
 | **Wertmaschine** | `schiessstand-wertmaschine` | Rechner an der Disag-Maschine | HTTP 8092, RS-232 zur Maschine |
 | **Browser** | – | beliebige Geräte im Netz | greifen per HTTP auf die Dienste oben zu |
@@ -29,7 +30,45 @@ dabei fließen.
 
 Die Ports der Stand-PCs stehen in deren Konfigurationsdatei
 (`config.json` bzw. `config-laneNN.json`). Mehrere Stand-PC-Instanzen
-können auf einem Rechner laufen, jede mit eigenen Ports.
+können auf einem Rechner laufen, jede mit eigenen Ports. Wie die Dienste
+nach der Installation erreichbar sind und wie man das prüft, steht in
+[Kapitel 13](13-installation.md#erreichbarkeit-der-dienste).
+
+## IP-Adressschema
+
+Geplantes Netz **192.168.9.0/24**. Alle Vorgaben der Anlage (Werkseinstellungen
+der Messplatine in der Admin-Oberfläche, Beispiele in Skripten und Apps)
+folgen diesem Schema.
+
+| Adresse | Gerät |
+|---|---|
+| 192.168.9.1 | Gateway |
+| 192.168.9.2 | Server (Datenbank, Server, Preisanzeige, Stand-PCs und weitere Dienste) |
+| 192.168.9.3 | Server Lesemaschine (optional) |
+| 192.168.9.4–7 | Rechner für Stand-PCs (optional, falls nicht auf dem Server) |
+| 192.168.9.10–12 | Drucker |
+| 192.168.9.13–20 | Anzeigen |
+| 192.168.9.21–70 | ESP32-Messrahmen |
+| 192.168.9.71–120 | Serial-to-Ethernet-Adapter (ETH2Serial) |
+| 192.168.9.121–171 | Stand-Tablets |
+| 192.168.9.201–250 | DHCP für Browser-Geräte |
+
+**Je Stand N** (Stand 1–50) ergeben sich daraus:
+
+| | Adresse | Beispiel Stand 5 |
+|---|---|---|
+| Stand-PC-Anzeige (auf dem Server) | 192.168.9.2, Port 9000 + N | `http://192.168.9.2:9005` |
+| ESP32-Messrahmen | 192.168.9.(20 + N) | 192.168.9.25 |
+| ESP32 verbindet sich zu (`SET HOST`/`SET PORT`) | 192.168.9.2, Port 9200 + N | 192.168.9.2:9205 |
+| Serial-to-Ethernet-Adapter | 192.168.9.(70 + N), Port 1000 | 192.168.9.75:1000 |
+| Stand-Tablet | 192.168.9.(120 + N) | 192.168.9.125 |
+
+Die Werkseinstellungen der Messplatine (`HOST` 192.168.9.2, `PORT` 9201,
+`IP` 192.168.9.21, `GW` 192.168.9.1) passen zu Stand 1. Für jeden weiteren
+Stand werden `IP` und `PORT` per USB-Konsole (siehe
+[Stand über WLAN](13-installation.md#stand-über-wlan)) oder in der
+Admin-Oberfläche des Stand-PCs (Netzwerk) angepasst. Die Adresse des Adapters steht in der Konfiguration des Stand-PCs,
+siehe [Anbindung über Serial-to-Ethernet-Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter).
 
 ## Wer greift direkt auf die Datenbank zu?
 
@@ -85,7 +124,7 @@ meldet seinen Zustand. Der Server muss den Stand-PC dafür nicht kennen.
 | `GET /api/lanes/{n}/preisschiessen` | alle 3 s | Preisschießen am Stand: Teilnehmer, Guthaben, Scheibenauswahl, Angebot |
 | `GET /api/lanes/{n}/spiel` | jede Sekunde während eines Spiels, sonst alle 3 s | [Spiel](12-spiele.md) am Stand: wer dran ist, Positionen, Hinweis bei nicht gewertetem Schuss; geht als SSE-Ereignis `spiel` an die Anzeige |
 | `GET /api/settings/standpc-dev-mode` | alle 3 s | Entwicklermodus (Schuss per Mausklick) |
-| `PUT /api/lanes/{n}/livestate` | alle 3 s und bei jeder Änderung | Modus, Anzahl und Summe der Wertungsschüsse, eigene Adresse (Anmeldung beim Server, siehe unten) |
+| `PUT /api/lanes/{n}/livestate` | alle 3 s und bei jeder Änderung | Modus, Anzahl und Summe der Wertungsschüsse, eigene Adresse (Anmeldung beim Server, siehe unten), Anbindung der Messplatine (`transport`, `adapter_addr`, änderbar ja/nein). Die Antwort enthält ggf. einen Auftrag zur Änderung der Anbindung aus den [Einstellungen](08-verwaltung.md#einstellungen); der Stand-PC holt ihn so selbst ab |
 | `GET /api/sessions/{id}/shots` | bei Übernahme einer Sitzung mit vorhandenen Schüssen (z. B. Standwechsel) | Schussliste zum Wiederherstellen der Anzeige |
 | `POST /api/sessions/{id}/status` | „Stand freigeben“ am Stand | Sitzung beenden |
 | `POST /api/lanes/{n}/preisschiessen/…` | Aktion des Schützen im Preisschießen-Menü | wird unverändert weitergereicht (Scheibe wählen, buchen, freigeben, Teilnehmer wählen, …) |
@@ -94,7 +133,7 @@ meldet seinen Zustand. Der Server muss den Stand-PC dafür nicht kennen.
 | `GET /api/lanes/{n}/calibration-transfer`, `…/simulator-configs`, `POST …/calibration-transfer/from-config`, `POST …/calibration-transfer/applied` | Admin-Oberfläche am Stand | im Simulator freigegebene Kalibrierung holen, prüfen, aufspielen und das Ergebnis zurückmelden |
 
 **Anmeldung beim Server:** Mit dem Live-Status schickt jeder Stand-PC seine
-eigene Adresse (z. B. `http://192.168.2.174:9004`). Der Server speichert
+eigene Adresse (z. B. `http://192.168.9.2:9004`). Der Server speichert
 sie als Stand-PC-Adresse des Stands (`lanes.standpc_url`, sichtbar in den
 [Einstellungen](08-verwaltung.md#einstellungen)) und nutzt sie für die
 wenigen Aufrufe in Gegenrichtung.
@@ -102,7 +141,7 @@ wenigen Aufrufe in Gegenrichtung.
 ### Server → Stand-PC
 
 Nur wenige Funktionen gehen vom Server zum Stand-PC (an die gemeldete
-Adresse):
+Adresse). Alle sind signiert, siehe [Stand-PC-Schlüssel](#stand-pc-schlüssel):
 
 | Aufruf am Stand-PC | Ausgelöst durch | Daten |
 |---|---|---|
@@ -199,8 +238,8 @@ sofort an den Server.
 
 | Verbindung | Absicherung |
 |---|---|
-| Browser → Server | Rolle per Cookie (`ss_role`), optional mit Passwort; Seiten sind je Rolle freigegeben, einzelne Aktionen verlangen Admin- bzw. Sonderrechte. Rollen mit Passwort enden nach 1 Stunde ohne Nutzung. |
-| Stand-PC → Server | keine Anmeldung (vertrauenswürdiges Netz der Anlage) |
+| Browser → Server | Rolle per Cookie (`ss_role`), optional mit Passwort; Seiten sind je Rolle freigegeben, Admin-Aktionen werden serverseitig geprüft (siehe [Rechteprüfung im Server](#rechteprüfung-im-server)). Rollen mit Passwort enden nach 1 Stunde ohne Nutzung. |
+| Stand-PC ↔ Server | HMAC-Signatur je Anfrage in beide Richtungen (Kopfzeile `X-Schiessstand-Sig`, statischer Stand-PC-Schlüssel), siehe [Stand-PC-Schlüssel](#stand-pc-schlüssel) |
 | Wertmaschine → Server | HMAC-Signatur je Anfrage (Kopfzeile `X-Wertmaschine-Auth`, gemeinsamer Schlüssel) |
 | ESP32 ↔ Stand-PC (TCP) | HMAC-Signatur je Zeile, sobald ein Schlüssel eingerichtet ist |
 | Browser → Stand-PC-Admin | Passwort (Hash wird vom Server verteilt) |
@@ -208,6 +247,75 @@ sofort an den Server.
 | Browser → Preisanzeige | keine (nur lesende, öffentliche Anzeigen) |
 | Server → Meyton-Datenbank | Benutzer und Passwort der Meyton-Datenbank (Einstellung im Meyton-Import, nur Admin); nur lesende Abfragen |
 | Server → Online-Anzeige | HTTPS mit Zertifikatsprüfung, API-Schlüssel des Vereins (`Authorization: Bearer ssk_…`) |
+
+### Rechteprüfung im Server
+
+Der Server prüft bei jeder Anfrage die Rolle aus dem Cookie. Grundsatz:
+
+- **Admin-Themen sind abgesichert.** Alle Aktionen der Kacheln, die die Rolle
+  Anwender standardmäßig nicht hat, verlangen die jeweilige Kachel:
+  - **Einstellungen:** Stand-PC-URL, Schriftgrößen (speichern und senden),
+    Wettkampf-Vorgaben, Entwicklermodus, Ergebnis-Ausgabe, Papierscheiben
+  - **Disziplinen:** anlegen, ändern, löschen, RMIII/RMIV-Vorschau
+  - **Anzeigen:** Anzeige-Konfigurationen anlegen, ändern, löschen
+  - **Simulator / Gerätekonfiguration:** Simulation, Kalibrierung,
+    Foto-Kalibrierung, Simulator-Konfigurationen, Kalibrier-Übernahme,
+    Verlauf der Platinen-Konfiguration
+- **Nur Admin:** Benutzerverwaltung, Stand-PC-Admin-Passwort (setzen und
+  verteilen), Anbindung der Messplatinen, Online-Anzeige, Import/Export und
+  Backups, Update, Firmware, Wartungsbelegung, Meyton-Zugangsdaten, Art eines
+  Preisschießens, alte Protokolleinträge löschen.
+- **Kachel Protokoll:** Protokoll ansehen und als CSV exportieren
+  (siehe [Protokoll](08-verwaltung.md#protokoll)).
+- **Sonderrechte:** Ergebnisse korrigieren (Annullieren, Trefferwert
+  korrigieren, Simulation übernehmen) und Preisschießen verwalten.
+- **Bewusst offen:** Funktionen des Anwenders (Stände belegen, Wettkampf,
+  Preisschießen-Anmeldung und Kasse, Stammdaten, Ergebnisse, Auswertung,
+  Archiv, Spiele, Standaktion) sowie alle Lesezugriffe, die Anzeigen,
+  Tablets und Stand-PCs ohne Anmeldung brauchen. Wer diese Funktionen
+  einschränken will, setzt ein Passwort für die Rolle Anwender.
+
+Endpunkte, die Browser und Stand-PC gemeinsam nutzen (Kalibrier-Übernahme,
+Verlauf der Platinen-Konfiguration), erlauben die Kachel **oder** eine
+gültige Stand-PC-Signatur. Ist kein Stand-PC-Schlüssel eingerichtet bzw.
+`SCHIESSSTAND_STANDPC_AUTH=optional` gesetzt, dürfen Geräte ohne
+Rollen-Cookie dort weiterhin lesen, damit Stand-PCs ohne Schlüssel nicht
+ausgesperrt werden.
+
+### Stand-PC-Schlüssel
+
+Server und Stand-PCs signieren ihre Aufrufe gegenseitig mit einem
+anlagenweiten Schlüssel (HMAC-SHA256 über Methode, Pfad, Zeitstempel,
+Zufallswert und Inhalt). Eine Signatur gilt 5 Minuten und wird nur einmal
+angenommen; die Uhren der Rechner müssen daher stimmen (NTP).
+
+| Wo | Eintrag |
+|---|---|
+| Server | `SCHIESSSTAND_STANDPC_PSK=<64 Hex-Zeichen>` in `/etc/schiessstand/server.env` |
+| Stand-PC | `"server_psk_hex": "<derselbe Wert>"` in `config.json` bzw. `config-laneNN.json` |
+
+- **Einrichtung:** `install.sh` erzeugt den Schlüssel bei der Installation des
+  Servers einmalig und trägt ihn in alle Stand-PC-Konfigurationen auf dem
+  Server-Rechner ein (auch bei einem Update, falls er dort noch fehlt).
+  `create-lane.sh` übernimmt ihn aus `config.json`. Für einen Stand-PC auf
+  einem anderen Rechner fragt `install.sh` danach; der Wert steht in der
+  `server.env` des Servers und am Ende der Server-Installation.
+- **Statisch:** Der Schlüssel lässt sich nicht über die Oberfläche ändern.
+  So kann sich der Server nicht von den Stand-PCs aussperren. Zum Wechseln
+  den Wert in `server.env` und allen Stand-PC-Konfigurationen ersetzen und
+  die Dienste neu starten.
+- **Server:** Die Aufrufe, die nur Stand-PCs machen (Live-Status mit
+  Anmeldung der Adresse, Sicherung von Platinen-Konfiguration und
+  Kalibrierung, Kalibrier-Übernahme, Firmware-Aufträge), nimmt er nur
+  signiert an. Mit `SCHIESSSTAND_STANDPC_AUTH=optional` in `server.env`
+  lässt er unsignierte Stand-PCs übergangsweise noch zu.
+- **Stand-PC:** Mit Schlüssel nimmt er die Aufrufe des Servers (siehe
+  [Server → Stand-PC](#server--stand-pc)) nur signiert an. Ohne Schlüssel
+  bleibt er offen wie bisher – z. B. der eingebaute Stand-PC der Android-App.
+- **Kontrolle:** [Einstellungen](08-verwaltung.md#einstellungen) → Anbindung
+  der Messplatinen zeigt je Stand „🔒 signiert“, „⚠ unsigniert“ oder den
+  Grund abgelehnter Anfragen. Die Admin-Oberfläche des Stand-PCs zeigt im
+  Reiter Netzwerk, ob der Server-Schlüssel eingerichtet ist.
 
 ### Server → Online-Anzeige (Internet)
 

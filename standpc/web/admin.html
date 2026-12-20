@@ -232,6 +232,30 @@
 <div class="tab-panel" id="tab-network">
 
   <div class="section">
+    <h2>Anbindung an diesen Stand-PC</h2>
+    <p style="font-size:12px;color:var(--dim);margin-bottom:10px">
+      Wie der Stand-PC die Messplatine erreicht. Die Einstellung steht in der
+      Konfigurationsdatei des Stands; nach dem Speichern startet der Stand-PC
+      neu (etwa 10&nbsp;s, danach neu anmelden). Adapter nach IP-Schema:
+      Stand N = 192.168.9.(70+N), Port 1000.
+    </p>
+    <div class="row">
+      <select id="link-transport" onchange="linkFormChanged()" style="background:#0d1117;border:1px solid var(--line);border-radius:6px;color:var(--text);font-size:14px;padding:8px 12px">
+        <option value="tcp">WLAN (Gerät verbindet sich hierher)</option>
+        <option value="tcp+adapter">WLAN + Serial-to-Ethernet-Adapter (HYBRID)</option>
+        <option value="adapter">nur Serial-to-Ethernet-Adapter (SERIAL)</option>
+        <option value="serial">USB-Kabel an diesem PC</option>
+        <option value="both">USB-Kabel + WLAN</option>
+      </select>
+      <input type="text" id="link-addr" placeholder="192.168.9.71:1000" style="width:200px" oninput="linkFormChanged()">
+      <button class="secondary" id="link-suggest" onclick="linkSuggest()" title="Adresse nach IP-Schema eintragen">Vorschlag</button>
+      <button id="link-save" onclick="linkSave()">Speichern und neu starten</button>
+    </div>
+    <div id="link-info" class="kv" style="font-size:12px;color:var(--dim)"></div>
+    <div id="msg-link" class="msg"></div>
+  </div>
+
+  <div class="section">
     <h2>Netzwerk</h2>
     <div class="warn-box">
       Aenderungen an einem der unten markierten Felder loesen einen Neustart
@@ -305,6 +329,72 @@ async function showApp() {
   await loadKeys();
   await refreshStatus();
   loadTransferConfigs();
+  loadLink();
+}
+
+// ── Anbindung (transport / adapter_addr, linkconfig.go) ─────────────────
+let linkCur = null, linkLane = 0;
+async function loadLink() {
+  try {
+    const r = await fetch('/admin/api/link');
+    if (!r.ok) return;
+    const d = await r.json();
+    linkCur = d.link; linkLane = d.lane || 0;
+    document.getElementById('link-transport').value = linkCur.transport;
+    document.getElementById('link-addr').value = linkCur.adapter_addr || '';
+    linkFormChanged();
+  } catch (e) { /* Stand-PC startet evtl. gerade neu */ }
+}
+function linkFormChanged() {
+  if (!linkCur) return;
+  const t = document.getElementById('link-transport').value;
+  const a = document.getElementById('link-addr').value.trim();
+  const needs = t === 'adapter' || t === 'tcp+adapter';
+  document.getElementById('link-addr').disabled = !linkCur.editable;
+  document.getElementById('link-transport').disabled = !linkCur.editable;
+  document.getElementById('link-suggest').disabled = !linkCur.editable || !linkLane || linkLane > 50;
+  document.getElementById('link-save').disabled = !linkCur.editable ||
+    (t === linkCur.transport && a === (linkCur.adapter_addr || '')) || (needs && !a);
+  let info = `Aktuell: <b style="color:var(--text)">${esc(linkCur.transport)}</b>` +
+    (linkCur.adapter_addr ? ` · Adapter ${esc(linkCur.adapter_addr)}` : '') +
+    (linkCur.config_file ? ` · Datei ${esc(linkCur.config_file)}` : '');
+  info += linkCur.server_key ? '<br>Server-Schlüssel: eingerichtet (Aufrufe signiert)'
+    : '<br><span style="color:var(--warn)">Server-Schlüssel (server_psk_hex) fehlt – Aufrufe vom und zum Server unsigniert</span>';
+  if (linkCur.reason) info += `<br><span style="color:var(--warn)">${esc(linkCur.reason)}</span>`;
+  if (needs) info += '<br>Am Gerät passend TRANSPORTMODE einstellen (Konfiguration → Adapter): ' + (t === 'adapter' ? 'SERIAL' : 'HYBRID') + '.';
+  document.getElementById('link-info').innerHTML = info;
+}
+function linkSuggest() {
+  if (!linkLane) return;
+  document.getElementById('link-addr').value = `192.168.9.${70 + linkLane}:1000`;
+  const sel = document.getElementById('link-transport');
+  if (sel.value !== 'adapter' && sel.value !== 'tcp+adapter') sel.value = 'tcp+adapter';
+  linkFormChanged();
+}
+async function linkSave() {
+  const transport = document.getElementById('link-transport').value;
+  const adapter_addr = document.getElementById('link-addr').value.trim();
+  if (!confirm(`Anbindung auf „${transport}“${adapter_addr ? ' mit Adapter ' + adapter_addr : ''} umstellen?` +
+               (linkCur.restart ? '\n\nDer Stand-PC startet dafür neu.' : ''))) return;
+  try {
+    const d = await api('/admin/api/link', {transport, adapter_addr});
+    if (d.restart) {
+      showMsg('msg-link', 'Gespeichert – der Stand-PC startet neu …', 'ok');
+      setTimeout(waitForRestart, 4000);
+    } else {
+      showMsg('msg-link', 'Gespeichert. Wirksam nach einem Neustart des Stand-PCs.', 'ok');
+      loadLink();
+    }
+  } catch (e) { showMsg('msg-link', 'Fehler: ' + e.message, 'err'); }
+}
+async function waitForRestart(n = 0) {
+  try {
+    const r = await fetch('/admin/api/link');
+    if (r.status === 401) { location.reload(); return; } // neue Anmeldung noetig
+    if (r.ok) { loadLink(); refreshStatus(); showMsg('msg-link', 'Stand-PC läuft wieder mit der neuen Anbindung.', 'ok'); return; }
+  } catch (e) { /* noch nicht wieder da */ }
+  if (n < 30) setTimeout(() => waitForRestart(n + 1), 2000);
+  else showMsg('msg-link', 'Stand-PC antwortet nicht – Dienst prüfen (systemctl status …).', 'err');
 }
 
 // ── Reiter ──────────────────────────────────────────────────────────────

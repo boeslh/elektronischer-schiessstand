@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -143,14 +144,42 @@ func (a *APIServer) restoreFromFile(ctx context.Context, path string) ([]string,
 	if _, err := a.createBackup(ctx); err != nil {
 		return nil, fmt.Errorf("Sicherheits-Backup vor Restore fehlgeschlagen, Restore abgebrochen: %w", err)
 	}
+	// Protokoll sichern: pg_restore --clean ersetzt audit_log durch den Stand
+	// des Backups - neuere Eintraege werden danach wieder eingespielt.
+	var auditRows []byte
+	if err := a.store.pool.QueryRow(ctx,
+		`SELECT COALESCE(jsonb_agg(to_jsonb(a) - 'id'), '[]'::jsonb) FROM audit_log a`,
+	).Scan(&auditRows); err != nil {
+		return nil, fmt.Errorf("Protokoll vor Restore sichern fehlgeschlagen, Restore abgebrochen: %w", err)
+	}
 	cmd := exec.CommandContext(ctx, pgRestore, "--clean", "--if-exists", "-d", a.dsn, path)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("pg_restore fehlgeschlagen: %s: %w", out, err)
 	}
+	// pg_restore --clean legt Tabellen/Typen neu an - zwischengespeicherte
+	// Statements der bestehenden Verbindungen verweisen auf die alten Objekte.
+	a.store.pool.Reset()
 	applied, err := ApplyPendingMigrations(ctx, a.store.pool, a.migrationsDir)
 	if err != nil {
 		return nil, fmt.Errorf("Datenbank wiederhergestellt, aber Migrationen danach fehlgeschlagen "+
 			"(Backup war vermutlich aelter als der aktuelle Stand): %w", err)
+	}
+	tag, err := a.store.pool.Exec(ctx, `
+		INSERT INTO audit_log (occurred_at, action, session_id, shot_id, lane_id, actor, details, ip)
+		SELECT x.occurred_at, x.action::action_type, x.session_id, x.shot_id, x.lane_id,
+		       x.actor, x.details, x.ip
+		FROM jsonb_to_recordset($1::jsonb) AS x(occurred_at timestamptz, action text,
+		       session_id uuid, shot_id uuid, lane_id uuid, actor text, details jsonb, ip text)
+		WHERE NOT EXISTS (SELECT 1 FROM audit_log a
+		                  WHERE a.occurred_at = x.occurred_at AND a.action::text = x.action
+		                    AND a.actor = x.actor)
+		ORDER BY x.occurred_at`, auditRows)
+	if err != nil {
+		return applied, fmt.Errorf("Datenbank wiederhergestellt, aber Protokoll konnte nicht ergaenzt werden: %w", err)
+	}
+	if err := writeAudit(ctx, a.store.pool, auditEntry{Action: "backup_restored", Details: map[string]any{
+		"datei": filepath.Base(path), "protokoll_ergaenzt": tag.RowsAffected(), "migrationen": applied}}); err != nil {
+		log.Printf("Protokoll backup_restored: %v", err)
 	}
 	return applied, nil
 }

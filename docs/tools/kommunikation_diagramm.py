@@ -37,28 +37,45 @@ def edge(src, dst, points, text="", color=C_HTTP, dashed=False, both=True, label
     EDGES.append((f"e{len(EDGES)}", src, dst, points, text, color, dashed, both, label_xy))
 
 
-# ---- drei Staende ----------------------------------------------------------
+# ---- drei Staende: je eine Anbindungsart der Messplatine -------------------
+#   Stand 1: WLAN (ESP32 verbindet sich als TCP-Client zum Stand-PC)
+#   Stand 2: Serial-to-Ethernet-Adapter (Stand-PC verbindet sich zum Adapter)
+#   Stand 3: USB-Kabel am Stand-PC
 for i in range(3):
     n = i + 1
     y0 = 40 + i * 340
-    GROUPS.append((30, y0, 530, 310, f"Stand {n}"))
+    art = {1: "WLAN", 2: "Serial-to-Ethernet-Adapter", 3: "USB"}[n]
+    GROUPS.append((30, y0, 530, 310, f"Stand {n} – Anbindung {art}"))
+    esp_ip = {1: "WLAN-IP 192.168.9.21", 2: "WLAN aus (SERIAL)", 3: "ohne Netzwerk"}[n]
     node(f"esp{n}", 50, y0 + 60, 150, 80,
-         "ESP32-Messplatine\nMikrofone + Piezo\nberechnet Trefferlage", "#eaf5ee", C_DEV)
+         f"ESP32-Messplatine\n{esp_ip}\nberechnet Trefferlage", "#eaf5ee", C_DEV)
+    unit = "schiessstand-standpc" if n == 1 else f"schiessstand-standpc-lane0{n}"
     node(f"spc{n}", 340, y0 + 50, 200, 100,
-         f"Stand-PC (Stand {n})\nschiessstand-standpc\nHTTP :900{n} · ESP :920{n}\nRing/Zehntel, Probe/Wertung",
+         f"Stand-PC (Stand {n})\n{unit}\nAnzeige :900{n} · ESP :920{n}\nAdmin-Oberfläche /admin",
          "#e8f0fa", C_HTTP)
-    node(f"tab{n}", 340, y0 + 205, 200, 70, "Schützenanzeige\nBrowser oder\nStandanzeige-App", "#f4f6f8")
-    via = "USB-Seriell\n115200 Bd" if n == 1 else "TCP (WLAN/LAN)\nHMAC-signiert"
-    edge(f"esp{n}", f"spc{n}", [(200, y0 + 100), (340, y0 + 100)], via, C_DEV, label_xy=(270, y0 + 78))
-    edge(f"spc{n}", f"tab{n}", [(440, y0 + 150), (440, y0 + 205)], "HTTP + SSE", C_HTTP,
-         label_xy=(486, y0 + 178))
+    node(f"tab{n}", 340, y0 + 205, 200, 70,
+         f"Schützenanzeige\nBrowser oder Standanzeige-App\nTablet 192.168.9.12{n}", "#f4f6f8")
+    if n == 1:
+        edge("esp1", "spc1", [(200, y0 + 100), (340, y0 + 100)],
+             "TCP über WLAN\n→ 192.168.9.2:9201\nHMAC-signiert", C_DEV, label_xy=(270, y0 + 70))
+    elif n == 2:
+        node("adp2", 50, y0 + 180, 150, 60, "Serial-to-Ethernet\n192.168.9.72:1000", "#eaf5ee", C_DEV)
+        edge("esp2", "adp2", [(125, y0 + 140), (125, y0 + 180)], "UART 115200", C_DEV,
+             label_xy=(125, y0 + 160))
+        edge("spc2", "adp2", [(340, y0 + 125), (290, y0 + 125), (290, y0 + 210), (200, y0 + 210)],
+             "TCP :1000\nStand-PC → Adapter", C_DEV, label_xy=(262, y0 + 172))
+    else:
+        edge("esp3", "spc3", [(200, y0 + 100), (340, y0 + 100)], "USB-Seriell\n115200 Bd", C_DEV,
+             label_xy=(270, y0 + 78))
+    edge(f"spc{n}", f"tab{n}", [(440, y0 + 150), (440, y0 + 205)], f"HTTP :900{n} + SSE", C_HTTP,
+         label_xy=(495, y0 + 178))
 node("app", 50, 245, 150, 70, "App\n„My Shootings“\n(Smartphone)", "#f4f6f8")
 edge("tab1", "app", [(340, 280), (200, 280)], "QR-Code", C_EXT, dashed=True, both=False, label_xy=(270, 266))
 
 # ---- zentrale Dienste --------------------------------------------------------
 node("wm", 760, 60, 280, 110, "Wertmaschine  :8092\nschiessstand-wertmaschine\nPapierscheiben-Ergebnisse", "#e8f0fa", C_HTTP)
 node("srv", 760, 330, 280, 130,
-     "Server  :8090\nschiessstand-server\nVerwaltung, REST-API, SSE /events\nPDF, E-Mail, Druck", "#e8f0fa", C_HTTP)
+     "Server  192.168.9.2:8090\nschiessstand-server\nVerwaltung, REST-API, SSE /events\nPDF, E-Mail, Druck", "#e8f0fa", C_HTTP)
 node("db", 760, 640, 280, 110, "PostgreSQL  :5432\nDatenbank „schiessstand“", "#fdf1e4", C_SQL, "cyl")
 node("pa", 760, 900, 280, 110,
      "Preisanzeige  :8091\nschiessstand-preisanzeige\nAnzeigen /anzeige/{id}\nErgebnislisten /ps/…", "#e8f0fa", C_HTTP)
@@ -93,6 +110,9 @@ edge("srv", "smtp", [(1040, 410), (1160, 432)], "SMTP", C_EXT, both=False, label
 edge("srv", "lp", [(1040, 440), (1160, 492)], "lp", C_EXT, both=False, label_xy=(1105, 474))
 node("onl", 1160, 530, 230, 55, "Online-Anzeige (Internet)\noptional, HTTPS :443", "#f7f7f7", C_EXT)
 edge("srv", "onl", [(1040, 455), (1160, 557)], "HTTPS", C_EXT, both=False, label_xy=(1092, 500))
+node("mey", 1160, 605, 230, 55, "Meyton-Datenbank\noptional, MariaDB :3306", "#f7f7f7", C_EXT)
+edge("srv", "mey", [(1020, 460), (1020, 632), (1160, 632)], "SQL nur lesen", C_EXT, both=False,
+     label_xy=(1090, 618))
 
 node("b1", 1160, 880, 230, 60, "Anzeige-Bildschirm 1\nBrowser, z. B. RWK-Dynamisch", "#f4f6f8")
 node("b2", 1160, 965, 230, 60, "Anzeige-Bildschirm 2\nBrowser, z. B. Preisschießen", "#f4f6f8")
@@ -101,7 +121,7 @@ edge("b2", "pa", [(1160, 995), (1040, 975)], "HTTP :8091", C_HTTP, both=False, l
 
 LEGEND = [(C_HTTP, False, "HTTP / SSE"), (C_SQL, False, "PostgreSQL"),
           (C_DEV, False, "Gerät (seriell / TCP)"), (C_EXT, True, "extern / optisch")]
-LEGEND_POS = (1160, 610)
+LEGEND_POS = (1160, 700)
 
 
 # ---------------------------------------------------------------------------

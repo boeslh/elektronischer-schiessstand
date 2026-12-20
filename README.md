@@ -118,21 +118,24 @@ arduino-cli upload  --fqbn esp32:esp32:esp32 -p /dev/ttyUSB0 .
 
 ### Erstkonfiguration (einmalig, danach im NVS persistent)
 
-Seriellen Monitor öffnen (`arduino-cli monitor -p /dev/ttyUSB0 -c baudrate=115200`
-oder Arduino-IDE-Monitor, 115200 Baud) und eingeben:
+Seriellen Monitor öffnen (115200 Baud, z. B. `picocom -b 115200 /dev/ttyUSB0`)
+und für Stand N eingeben (Beispiel Stand 1 = Werkseinstellungen bis auf WLAN):
 
 ```
-SET LANE=1
 SET SSID=Vereins-WLAN        ← leer lassen = nur USB-Serial
 SET PASS=CHANGEME
-SET HOST=192.168.1.10        ← IP des Stand-PCs (TCP-Modus)
-SET PORT=9000
-SET HYBRID=0                 ← 1 = Luft-Mikrofone aktiv (Rev 3.4)
-SHOW                         ← Kontrolle
-REBOOT                       ← übernimmt SSID/HOST
+SET LANE=1
+SET IP=192.168.9.21          ← 192.168.9.(20 + N)
+SET PORT=9201                ← 9200 + Standnummer
+SHOWNET                      ← Kontrolle
+REBOOT                       ← übernimmt die Netzwerkwerte
+NET CONFIRM                  ← innerhalb von 3 Minuten nach dem Neustart,
+                               sonst kehrt die Platine zur alten Einstellung zurück
 ```
 
-Alle Werte überleben Reboot und sogar Firmware-Updates (NVS-Partition).
+Ausführlich (auch Serial-to-Ethernet-Adapter und das erste Aufspielen mit
+PlatformIO): [docs/13-installation.md](docs/13-installation.md).
+Alle Werte überleben Reboot und Firmware-Updates (NVS-Partition).
 
 ---
 

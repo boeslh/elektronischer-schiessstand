@@ -16,7 +16,7 @@ class ApiException implements Exception {
 }
 
 class StandPcApi {
-  final String baseUrl; // z.B. http://192.168.2.174:9004
+  final String baseUrl; // z.B. http://192.168.9.2:9001
   final http.Client _client = http.Client();
 
   StandPcApi(String url) : baseUrl = url.trim().replaceAll(RegExp(r'/+$'), '');

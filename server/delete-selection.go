@@ -29,6 +29,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func (a *APIServer) deleteSelection(ctx context.Context, sel CategorySelection) (TransferSummary, error) {
@@ -51,8 +53,12 @@ func (a *APIServer) deleteSelection(ctx context.Context, sel CategorySelection) 
 	}
 	defer tx.Rollback(ctx)
 
+	var psIDs []string
 	if sel.Ergebnisse {
 		if _, err := tx.Exec(ctx, `ALTER TABLE shots DISABLE TRIGGER trg_shots_no_delete`); err != nil {
+			return summary, err
+		}
+		if psIDs, err = detachResults(ctx, tx, sel, &summary); err != nil {
 			return summary, err
 		}
 	}
@@ -70,18 +76,13 @@ func (a *APIServer) deleteSelection(ctx context.Context, sel CategorySelection) 
 		// aber trotzdem immer mitgeloescht, sobald Ergebnisse ausgewaehlt
 		// ist: sonst blieben sie dauerhaft uebrig (mit keinem Zeitraum
 		// erreichbar) und wuerden spaeter das Loeschen von Stammdaten/
-		// Wettkaempfen an genau dieser Session blockieren.
-		{"audit_log", sel.Ergebnisse, `DELETE FROM audit_log WHERE
-			(session_id IS NOT NULL AND session_id IN (SELECT id FROM sessions
-				WHERE started_at IS NULL OR (started_at >= $1 AND started_at < $2)))
-			OR (shot_id IS NOT NULL AND shot_id IN (SELECT id FROM shots WHERE session_id IN (
-				SELECT id FROM sessions WHERE started_at IS NULL OR (started_at >= $1 AND started_at < $2))))`,
-			[]any{sel.DateFrom, sel.DateTo}, nil},
-		{"shots", sel.Ergebnisse, `DELETE FROM shots WHERE session_id IN (
-			SELECT id FROM sessions WHERE started_at IS NULL OR (started_at >= $1 AND started_at < $2))`,
-			[]any{sel.DateFrom, sel.DateTo}, func(n int) { summary.Shots = &n }},
-		{"sessions", sel.Ergebnisse, `DELETE FROM sessions WHERE started_at IS NULL OR (started_at >= $1 AND started_at < $2)`,
-			[]any{sel.DateFrom, sel.DateTo}, func(n int) { summary.Sessions = &n }},
+		// Wettkaempfen an genau dieser Session blockieren. Ausnahme: eine
+		// gerade an einem Stand wartende Session bleibt. Auswahl: del_sessions
+		// (detachResults).
+		{"shots", sel.Ergebnisse, `DELETE FROM shots WHERE session_id IN (SELECT id FROM del_sessions)`,
+			nil, func(n int) { summary.Shots = &n }},
+		{"sessions", sel.Ergebnisse, `DELETE FROM sessions WHERE id IN (SELECT id FROM del_sessions)`,
+			nil, func(n int) { summary.Sessions = &n }},
 		{"starters", sel.Wettkaempfe, `DELETE FROM starters`, nil, nil},
 		{"teams", sel.Stammdaten, `DELETE FROM teams`, nil, func(n int) { summary.Teams = &n }},
 		{"events", sel.Wettkaempfe, `DELETE FROM events`, nil, func(n int) { summary.Events = &n }},
@@ -110,10 +111,148 @@ func (a *APIServer) deleteSelection(ctx context.Context, sel CategorySelection) 
 		}
 	}
 
+	// Protokoll (bleibt selbst erhalten, Migration 106)
+	details := map[string]any{"stammdaten": sel.Stammdaten, "disziplinen": sel.Disziplinen,
+		"wettkaempfe": sel.Wettkaempfe, "ergebnisse": sel.Ergebnisse, "anzahl": summary}
+	if sel.Ergebnisse {
+		details["von"] = sel.DateFrom.Format("2006-01-02")
+		details["bis"] = sel.DateTo.AddDate(0, 0, -1).Format("2006-01-02")
+	}
+	if err := writeAudit(ctx, tx, auditEntry{Action: "selection_deleted", Details: details}); err != nil {
+		return summary, err
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return summary, deleteLiveError("commit", err)
 	}
+	// Auswertungen der betroffenen Preisschiessen neu berechnen
+	for _, id := range psIDs {
+		if ok, err := a.store.claimAuswertungJobNow(ctx, id); err == nil && ok {
+			go runAuswertungJob(context.Background(), a.store, a.store.pool, id)
+		}
+	}
 	return summary, nil
+}
+
+// detachResults loest vor dem Loeschen der Ergebnisse (Sessions im Zeitraum
+// bzw. ohne started_at) alle Verweise anderer Daten darauf, damit nichts
+// verwaist zurueckbleibt - Stammdaten und Disziplinen bleiben unangetastet:
+//
+//   - laufende Durchgaenge/Spiele im Zeitraum: Abbruch mit Meldung
+//   - Spiele, zu denen eine der Sessions gehoert, werden komplett geloescht
+//     (Spieler, Staende, Zuege per CASCADE)
+//   - Preisschiessen-/Vereinsabend-Scheiben bleiben gekauft, gelten aber
+//     wieder als nicht geschossen (Ergebnis, Meyton-Kennung, Schiesstag-
+//     Korrektur und Vor-/Nachschuss-Markierung werden entfernt); Kauf und
+//     Kassenbuchung bleiben unveraendert. Liefert die betroffenen
+//     Preisschiessen (Auswertung neu berechnen).
+//   - Verweise von Sessions/Schuessen ausserhalb des Zeitraums (Fortsetzung,
+//     Stechen, "gewertet fuer") werden geleert
+//   - Fotos/Bandfotos: ON DELETE CASCADE; Protokoll bleibt (Migration 106)
+func detachResults(ctx context.Context, tx pgx.Tx, sel CategorySelection, summary *TransferSummary) ([]string, error) {
+	if _, err := tx.Exec(ctx, `
+		CREATE TEMP TABLE del_sessions ON COMMIT DROP AS
+		SELECT id FROM sessions
+		WHERE (started_at >= $1 AND started_at < $2)
+		   -- ohne Startzeit (nie beschossen): immer mit weg, ausser sie wartet
+		   -- gerade an einem Stand
+		   OR (started_at IS NULL AND status NOT IN ('assigned','sighting','match','paused'))`,
+		sel.DateFrom, sel.DateTo); err != nil {
+		return nil, deleteLiveError("Auswahl", err)
+	}
+	if _, err := tx.Exec(ctx, `CREATE UNIQUE INDEX ON del_sessions (id)`); err != nil {
+		return nil, err
+	}
+
+	var laufend []string
+	rows, err := tx.Query(ctx, `
+		SELECT DISTINCT 'Stand ' || l.lane_no
+		FROM sessions s JOIN del_sessions d ON d.id = s.id
+		JOIN lanes l ON l.id = s.lane_id
+		WHERE s.status IN ('assigned','sighting','match','paused')
+		UNION
+		SELECT DISTINCT 'Spiel „' || sp.name || '“'
+		FROM spiel_staende st JOIN del_sessions d ON d.id = st.session_id
+		JOIN spiele sp ON sp.id = st.spiel_id
+		WHERE sp.status IN ('laeuft','unterbrochen')`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		laufend = append(laufend, s)
+	}
+	rows.Close()
+	if len(laufend) > 0 {
+		return nil, errBadRequest("Löschen abgebrochen: Im Zeitraum läuft noch etwas (" +
+			strings.Join(laufend, ", ") + "). Erst beenden bzw. Stand freigeben, dann erneut löschen. Es wurde NICHTS gelöscht.")
+	}
+
+	tag, err := tx.Exec(ctx, `
+		DELETE FROM spiele WHERE id IN (
+			SELECT st.spiel_id FROM spiel_staende st JOIN del_sessions d ON d.id = st.session_id)`)
+	if err != nil {
+		return nil, deleteLiveError("Spiele", err)
+	}
+	n := int(tag.RowsAffected())
+	summary.Spiele = &n
+	// Reste anderer Spiele, die auf diese Sessions/Schuesse zeigen (sollte es nicht geben)
+	if _, err := tx.Exec(ctx, `DELETE FROM spiel_zuege WHERE shot_id IN (
+		SELECT sh.id FROM shots sh JOIN del_sessions d ON d.id = sh.session_id)`); err != nil {
+		return nil, deleteLiveError("Spielzüge", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM spiel_staende WHERE session_id IN (SELECT id FROM del_sessions)`); err != nil {
+		return nil, deleteLiveError("Spielstände", err)
+	}
+
+	var psIDs []string
+	rows, err = tx.Query(ctx, `
+		UPDATE ps_kauf_scheiben ks
+		SET session_id = NULL, meyton_scheiben_id = NULL,
+		    schiesstag_override = NULL, ist_vor_nachschuss = false
+		FROM del_sessions d WHERE ks.session_id = d.id
+		RETURNING ks.preisschiessen_id::text`)
+	if err != nil {
+		return nil, deleteLiveError("Preisschießen-Scheiben", err)
+	}
+	seen := map[string]bool{}
+	reset := 0
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		reset++
+		if !seen[id] {
+			seen[id] = true
+			psIDs = append(psIDs, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, deleteLiveError("Preisschießen-Scheiben", err)
+	}
+	summary.PSScheiben = &reset
+
+	for _, q := range []struct{ label, sql string }{
+		{"Fortsetzung", `UPDATE sessions SET continued_from = NULL
+			WHERE continued_from IN (SELECT id FROM del_sessions) AND id NOT IN (SELECT id FROM del_sessions)`},
+		{"Stechen", `UPDATE sessions SET stechen_of = NULL
+			WHERE stechen_of IN (SELECT id FROM del_sessions) AND id NOT IN (SELECT id FROM del_sessions)`},
+		{"gewertet für", `UPDATE shots SET scored_for_session = NULL
+			WHERE scored_for_session IN (SELECT id FROM del_sessions)
+			  AND session_id NOT IN (SELECT id FROM del_sessions)`},
+	} {
+		if _, err := tx.Exec(ctx, q.sql); err != nil {
+			return nil, deleteLiveError(q.label, err)
+		}
+	}
+	return psIDs, nil
 }
 
 // deleteLiveError liefert bei einer Fremdschlüssel-Verletzung (abhängige

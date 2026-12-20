@@ -12,13 +12,14 @@
 // --single-transaction: alles oder nichts).
 //
 // Kategorien -> Tabellen:
-//   stammdaten      shooters, clubs, gaue, teams, team_members
-//   disziplinen     disciplines, targets, target_rings,
-//                   discipline_positions, shooter_classes
-//   wettkaempfe     events, competition_participants, saved_auswertungen,
-//                   starters
-//   ergebnisse      sessions, shots (gefiltert auf started_at im Zeitraum)
-//   konfigurationen lanes, devices, calibrations, simulator_configs
+//
+//	stammdaten      shooters, clubs, gaue, teams, team_members
+//	disziplinen     disciplines, targets, target_rings,
+//	                discipline_positions, shooter_classes
+//	wettkaempfe     events, competition_participants, saved_auswertungen,
+//	                starters
+//	ergebnisse      sessions, shots (gefiltert auf started_at im Zeitraum)
+//	konfigurationen lanes, devices, calibrations, simulator_configs
 //
 // Konsistenz: shooters/teams/events/starters werden auch OHNE eigene
 // Kategorie automatisch als referenzierte Teilmenge mitgenommen, wenn
@@ -65,12 +66,12 @@ func (sel CategorySelection) empty() bool {
 // zentral an einer Stelle, damit Tabellenliste und Zuschneiden konsistent
 // dieselbe Logik verwenden.
 type transferPlan struct {
-	shooters, teams, teamMembers   bool
-	events, compParticipants       bool
-	savedAuswertungen, starters    bool
-	sessionsShots                  bool
-	pruneStarters, pruneEvents     bool // referenzierte Teilmenge statt alles
-	pruneTeams, pruneShooters      bool
+	shooters, teams, teamMembers bool
+	events, compParticipants     bool
+	savedAuswertungen, starters  bool
+	sessionsShots                bool
+	pruneStarters, pruneEvents   bool // referenzierte Teilmenge statt alles
+	pruneTeams, pruneShooters    bool
 }
 
 func planFor(sel CategorySelection) transferPlan {
@@ -161,6 +162,9 @@ type TransferSummary struct {
 	Sessions    *int `json:"sessions,omitempty"`
 	Shots       *int `json:"shots,omitempty"`
 	Lanes       *int `json:"lanes,omitempty"`
+	// nur beim Loeschen von Ergebnissen (delete-selection.go detachResults)
+	Spiele     *int `json:"spiele,omitempty"`
+	PSScheiben *int `json:"ps_scheiben_zurueckgesetzt,omitempty"`
 }
 
 func countStaging(ctx context.Context, stage *pgx.Conn, sel CategorySelection) (TransferSummary, error) {
@@ -433,6 +437,16 @@ func pruneStagingDB(ctx context.Context, conn *pgx.Conn, sel CategorySelection) 
 	if _, err := tx.Exec(ctx, `ALTER TABLE shots DISABLE TRIGGER trg_shots_no_delete`); err != nil {
 		return err
 	}
+	// Wegwerf-DB: Loeschschutz des Protokolls (Migration 106) hier aufheben -
+	// audit_log wird nie uebertragen, blockiert aber in aelteren Backups per
+	// Fremdschluessel das Loeschen von sessions/shots.
+	if _, err := tx.Exec(ctx, `ALTER TABLE audit_log DISABLE TRIGGER USER`); err != nil {
+		return err
+	}
+
+	if err := detachStagingDB(ctx, tx, p, sel); err != nil {
+		return err
+	}
 
 	type step struct {
 		label string
@@ -486,6 +500,52 @@ func pruneStagingDB(ctx context.Context, conn *pgx.Conn, sel CategorySelection) 
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// detachStagingDB loest in der Wegwerf-DB alle Verweise, die das Zuschneiden
+// sonst per Fremdschluessel blockieren wuerden:
+//
+//   - Preisschiessen (preisschiessen, ps_*) und Spiele (spiel*) werden nie
+//     uebertragen, verweisen aber auf sessions/shots/shooters (z. B.
+//     ps_kauf_scheiben.session_id, ps_teilnehmer.shooter_id) - sie werden hier
+//     komplett geleert. Keine uebertragene Tabelle verweist auf sie, das
+//     CASCADE bleibt also innerhalb dieser Gruppe.
+//   - Selbstverweise auf Sessions ausserhalb des Zeitraums (Fortsetzung,
+//     Stechen, "gewertet fuer") werden auf NULL gesetzt - die Sessions im
+//     Zeitraum bleiben vollstaendig, nur der Bezug auf eine nicht
+//     mitexportierte Session entfaellt.
+func detachStagingDB(ctx context.Context, tx pgx.Tx, p transferPlan, sel CategorySelection) error {
+	var list *string
+	if err := tx.QueryRow(ctx, `
+		SELECT string_agg(format('%I', tablename), ', ')
+		FROM pg_tables
+		WHERE schemaname = 'public'
+		  AND (tablename = 'preisschiessen' OR tablename LIKE 'ps\_%' OR tablename LIKE 'spiel%')`,
+	).Scan(&list); err != nil {
+		return fmt.Errorf("Zuschneiden (Preisschiessen/Spiele ermitteln): %w", err)
+	}
+	if list != nil && *list != "" {
+		if _, err := tx.Exec(ctx, "TRUNCATE TABLE "+*list+" CASCADE"); err != nil {
+			return fmt.Errorf("Zuschneiden (Preisschiessen/Spiele leeren): %w", err)
+		}
+	}
+	if !p.sessionsShots {
+		return nil
+	}
+	const imZeitraum = `(SELECT id FROM sessions WHERE started_at >= $1 AND started_at < $2)`
+	for _, q := range []struct{ label, sql string }{
+		{"sessions.continued_from", `UPDATE sessions SET continued_from = NULL
+			WHERE continued_from IS NOT NULL AND continued_from NOT IN ` + imZeitraum},
+		{"sessions.stechen_of", `UPDATE sessions SET stechen_of = NULL
+			WHERE stechen_of IS NOT NULL AND stechen_of NOT IN ` + imZeitraum},
+		{"shots.scored_for_session", `UPDATE shots SET scored_for_session = NULL
+			WHERE scored_for_session IS NOT NULL AND scored_for_session NOT IN ` + imZeitraum},
+	} {
+		if _, err := tx.Exec(ctx, q.sql, sel.DateFrom, sel.DateTo); err != nil {
+			return fmt.Errorf("Zuschneiden (%s): %w", q.label, err)
+		}
+	}
+	return nil
 }
 
 // ----------------------------------------------------------------------------

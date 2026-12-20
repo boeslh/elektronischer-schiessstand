@@ -1,6 +1,6 @@
 // Einstellungen – in localStorage gespeichert, von allen Seiten lesbar.
 const SETTINGS_KEY = 'schiessstand_settings';
-const SETTINGS_DEFAULTS = { pageSize: 50, laneFrom: 1, laneTo: 10 };
+const SETTINGS_DEFAULTS = { pageSize: 50, laneFrom: 1, laneTo: 99 };
 
 function getSettings() {
   try {

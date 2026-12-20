@@ -53,6 +53,20 @@
   .ea-sub{font-size:12px;font-weight:600;color:var(--text);margin:6px 0 12px}
 
   .range-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .la-table{width:100%;border-collapse:collapse;font-size:13px}
+  .la-table th{text-align:left;font-size:11px;font-weight:600;color:var(--dim);padding:5px 8px;border-bottom:1px solid var(--line)}
+  .la-table td{padding:6px 8px;border-bottom:1px solid #1f2a35}
+  .la-table code{font-size:11px;color:var(--dim);white-space:nowrap}
+  .la-table td.nw{white-space:nowrap}
+  .la-table .unit{display:block;font-size:10px}
+  .la-add{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:8px}
+  .la-row{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px}
+  .la-row label{display:block;font-size:11px;color:var(--dim);margin-bottom:4px}
+  .la-add input[type=text],.la-add select{background:#12161b;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font-size:13px}
+  .la-add input[type=number]{width:90px}
+  .la-check{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text);margin:6px 0 8px}
+  .la-del{background:none;border:1px solid #5a2a2a;border-radius:6px;color:var(--err,#e05c5c);font-size:12px;padding:4px 10px;cursor:pointer}
+  .la-del:disabled{opacity:.4;cursor:default}
   .range-row span{color:var(--dim);font-size:13px}
 
   .actions{display:flex;gap:10px;margin-top:4px;align-items:center}
@@ -97,20 +111,55 @@
       <div class="range-row">
         <input type="number" id="s-lane-from" min="1" max="99" value="1">
         <span>bis</span>
-        <input type="number" id="s-lane-to"   min="1" max="99" value="10">
+        <input type="number" id="s-lane-to"   min="1" max="99" value="99">
       </div>
       <div class="desc">
-        Nur Stände in diesem Bereich werden in der Standsteuerung angezeigt.
-        Beim ersten Laden werden die Stände bis zum Maximalwert automatisch angelegt.
-        Standardwert: 1 – 10.
+        Nur Stände in diesem Bereich werden in der Standsteuerung angezeigt
+        (gilt für diesen Browser). Standardwert: alle (1 – 99).
+        Stände werden unten hinzugefügt bzw. gelöscht; ein Stand-PC mit
+        <code>server_url</code> meldet seinen Stand auch selbst an.
       </div>
+    </div>
+
+    <div id="lane-admin" style="display:none">
+      <label style="display:block;font-size:13px;color:var(--dim);margin:18px 0 8px">Stände</label>
+      <table class="la-table">
+        <thead><tr><th>Stand</th><th>Stand-PC</th><th>Lokaler Dienst</th><th title="Anzahl Durchgänge">Durchg.</th><th></th></tr></thead>
+        <tbody id="la-body"><tr><td colspan="5" style="color:var(--dim)">Lade …</td></tr></tbody>
+      </table>
+
+      <div class="la-add">
+        <div class="la-row">
+          <div><label for="la-no">Stand-Nr.</label><input type="number" id="la-no" min="1" max="99"></div>
+          <div><label for="la-name">Name (optional)</label><input type="text" id="la-name" maxlength="40"></div>
+        </div>
+        <label class="la-check"><input type="checkbox" id="la-dienst" onchange="laDienstChanged()">
+          Lokalen Stand-PC auf diesem Rechner einrichten (127.0.0.1, Dienst wird angelegt und gestartet)</label>
+        <div class="la-row" id="la-dienst-opts" style="display:none">
+          <div><label for="la-transport">Anbindung der Messplatine</label>
+            <select id="la-transport" onchange="laDienstChanged()">
+              <option value="tcp">WLAN</option>
+              <option value="adapter">Serial-to-Ethernet-Adapter</option>
+              <option value="tcp+adapter">WLAN + Adapter</option>
+              <option value="serial">USB</option>
+            </select></div>
+          <div id="la-adapter-wrap" style="display:none"><label for="la-adapter">Adapter (HOST:PORT)</label>
+            <input type="text" id="la-adapter" placeholder="192.168.9.71:1000"></div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
+          <button class="btn-save" onclick="laAdd()">Stand hinzufügen</button>
+          <span id="la-hint" style="font-size:12px;color:var(--dim)"></span>
+        </div>
+      </div>
+      <div id="la-job" style="font-size:12px;margin-top:8px"></div>
+      <div id="msg-la" class="msg"></div>
     </div>
   </div>
 
   <div class="section">
     <h2>StandPC-Verbindungen</h2>
     <p style="font-size:12px;color:var(--dim);margin-bottom:4px">
-      HTTP-Basis-URL jedes StandPC (z.B. <code style="font-family:monospace;color:var(--text)">http://192.168.1.10:8080</code>).
+      HTTP-Basis-URL jedes StandPC (z.B. <code style="font-family:monospace;color:var(--text)">http://192.168.9.2:9001</code>).
       Wird für Standaktionen verwendet: Schüsse aus lokalem Log abrufen, Disziplinen übertragen.
     </p>
     <p style="font-size:12px;color:var(--dim);margin-bottom:16px">
@@ -126,6 +175,30 @@
       <div id="msg-urls" class="msg"></div>
     </div>
   </div>
+
+  <div class="section" id="sec-links">
+    <h2>Anbindung der Messplatinen</h2>
+    <p style="font-size:12px;color:var(--dim);margin-bottom:12px">
+      Wie jeder Stand-PC seine Messplatine erreicht: per WLAN oder über einen
+      Serial-to-Ethernet-Adapter (IP-Schema: Stand N = 192.168.9.(70+N), Port 1000).
+      Der Stand-PC holt die Änderung beim nächsten Abgleich (alle 3&nbsp;s) ab,
+      schreibt seine Konfiguration und startet neu (etwa 10&nbsp;s). Am Gerät muss
+      TRANSPORTMODE passen (HYBRID für WLAN + Adapter, SERIAL für nur Adapter).
+    </p>
+    <p id="sig-info" style="font-size:12px;margin-bottom:10px"></p>
+    <table class="link-table" style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr style="color:var(--dim);font-size:11px;text-align:left">
+        <th style="padding:4px"></th><th style="padding:4px">Stand</th><th style="padding:4px">Aktuell / Status</th>
+        <th style="padding:4px">Neu</th><th style="padding:4px">Adapter (IP:Port)</th><th></th></tr></thead>
+      <tbody id="link-list"><tr id="link-loading"><td colspan="6" style="color:var(--dim);padding:6px">Lade …</td></tr></tbody>
+    </table>
+    <div id="msg-links" class="msg"></div>
+  </div>
+  <style>
+    .link-table select,.link-table input{background:#0e1218;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:5px 7px;font-size:12px}
+    .link-table select:disabled,.link-table input:disabled,.link-table button:disabled{opacity:.4;cursor:default}
+    .link-table .l-st:empty{display:none}
+  </style>
 
   <div class="section">
     <h2>Wettkampf-Vorgaben (Schießzeit)</h2>
@@ -898,6 +971,119 @@ async function loadLaneURLs() {
 // Stände alle 5 Sekunden neu laden um Verbindungsstatus aktuell zu halten
 setInterval(loadLaneURLs, 5000);
 
+// ── Anbindung der Messplatinen (server/lanelink.go) ─────────────────────
+const LINK_LABEL = { tcp: 'WLAN', 'tcp+adapter': 'WLAN + Adapter', adapter: 'nur Adapter', serial: 'USB', both: 'USB + WLAN' };
+const linkDirty = new Set();   // Zeilen mit ungespeicherter Eingabe nicht überschreiben
+let linkRows = [];
+let sigCfg = null;
+async function loadSigInfo() {
+  try {
+    const r = await fetch('/api/standpc-auth');
+    if (!r.ok) return;
+    sigCfg = await r.json();
+    document.getElementById('sig-info').innerHTML = !sigCfg.configured
+      ? '<span style="color:var(--warn)">⚠ Kein Stand-PC-Schlüssel eingerichtet (SCHIESSSTAND_STANDPC_PSK in /etc/schiessstand/server.env) – die Kommunikation mit den Stand-PCs ist nicht signiert.</span>'
+      : `<span style="color:var(--acc)">🔒 Kommunikation mit den Stand-PCs signiert</span> <span style="color:var(--dim)">(${sigCfg.optional
+          ? 'unsignierte Stand-PCs noch zugelassen, SCHIESSSTAND_STANDPC_AUTH=optional'
+          : 'unsignierte Stand-PCs werden abgewiesen'}; Schlüssel: server_psk_hex in der Stand-PC-Konfiguration)</span>`;
+  } catch (e) { /* ohne Anzeige */ }
+}
+loadSigInfo();
+async function loadLinks() {
+  const body = document.getElementById('link-list');
+  let rows;
+  try {
+    const r = await fetch('/api/lane-links');
+    if (r.status === 403) { document.getElementById('sec-links').style.display = 'none'; return; }
+    rows = await r.json();
+    if (!r.ok) throw new Error(rows.error || r.status);
+  } catch (e) {
+    body.innerHTML = `<tr><td colspan="6" style="color:var(--err);padding:6px">Fehler: ${esc(e.message)}</td></tr>`;
+    return;
+  }
+  linkRows = rows;
+  document.getElementById('link-loading')?.remove();
+  for (const row of rows) {
+    let tr = document.getElementById('link-row-' + row.lane_no);
+    if (!tr) {
+      tr = document.createElement('tr');
+      tr.id = 'link-row-' + row.lane_no;
+      tr.style.borderTop = '1px solid var(--line)';
+      tr.innerHTML = `<td style="padding:6px 4px" class="l-dot"></td>
+        <td style="padding:6px 4px;white-space:nowrap">Stand ${row.lane_no}</td>
+        <td style="padding:6px 4px;font-size:12px"><div class="l-cur"></div><div class="l-st"></div></td>
+        <td style="padding:6px 4px"><select class="l-t" style="width:118px" onchange="linkEdit(${row.lane_no})">
+          ${Object.entries(LINK_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></td>
+        <td style="padding:6px 4px"><input type="text" class="l-a" placeholder="192.168.9.${70 + row.lane_no}:1000" style="width:132px" oninput="linkEdit(${row.lane_no})"></td>
+        <td style="padding:6px 4px;white-space:nowrap">
+          <button class="btn-save l-sug" style="padding:5px 8px;background:none;border:1px solid var(--line);color:var(--text)" onclick="linkSuggest(${row.lane_no})" title="Adresse nach IP-Schema eintragen: 192.168.9.(70+N):1000">Schema</button>
+          <button class="btn-save l-go" style="padding:5px 8px" onclick="linkApply(${row.lane_no})" title="Auftrag an den Stand-PC: Konfiguration schreiben und neu starten">Setzen</button></td>`;
+      body.appendChild(tr);
+    }
+    const rep = row.report;
+    tr.querySelector('.l-dot').innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${row.online ? 'var(--acc)' : (row.last_seen ? '#e05c5c' : '#3a4a5a')}"></span>`;
+    tr.querySelector('.l-cur').innerHTML = rep
+      ? `${esc(LINK_LABEL[rep.transport] || rep.transport)}${rep.adapter_addr ? `<br><span style="color:var(--dim);font-size:11px">${esc(rep.adapter_addr)}</span>` : ''}`
+      : '';
+    const editable = !!(rep && rep.editable && row.online);
+    if (!linkDirty.has(row.lane_no)) {
+      tr.querySelector('.l-t').value = rep ? rep.transport : 'tcp';
+      tr.querySelector('.l-a').value = rep ? (rep.adapter_addr || '') : '';
+    }
+    tr.querySelector('.l-t').disabled = tr.querySelector('.l-a').disabled = tr.querySelector('.l-sug').disabled = !editable || !!row.request;
+    let st = '';
+    if (row.request) st = `<span style="color:var(--warn)">wird übernommen … (${esc(LINK_LABEL[row.request.transport] || row.request.transport)}${row.request.adapter_addr ? ' ' + esc(row.request.adapter_addr) : ''})</span>
+      <a href="#" onclick="linkCancel(${row.lane_no});return false" style="color:var(--dim);margin-left:4px">verwerfen</a>`;
+    else if (row.result) st = row.result.ok ? '<span style="color:var(--acc)">✓ übernommen</span>' : `<span style="color:var(--err)">✗ ${esc(row.result.msg)}</span>`;
+    else if (!rep) st = '<span style="color:var(--dim)" title="Stand-PC nicht verbunden oder ältere Stand-PC-Version">keine Meldung</span>';
+    else if (!row.online) st = '<span style="color:var(--dim)">Stand-PC nicht verbunden</span>';
+    else if (!rep.editable || rep.reason) st = `<span style="color:var(--warn)">${esc(rep.reason || 'nicht änderbar')}</span>`;
+    const au = row.auth;
+    if (au && au.rejected) st += `<div style="color:var(--err)" title="${esc(au.rejected)}">✗ Anfragen abgelehnt: ${esc(au.rejected)}</div>`;
+    else if (au && au.signed) tr.querySelector('.l-cur').insertAdjacentHTML('beforeend', ' <span title="Kommunikation signiert" style="font-size:11px">🔒</span>');
+    else if (au && sigCfg && sigCfg.configured) st += '<div style="color:var(--warn)">⚠ unsigniert (server_psk_hex fehlt)</div>';
+    tr.querySelector('.l-st').innerHTML = st;
+    linkUpdateBtn(row.lane_no);
+  }
+}
+function linkEdit(no) { linkDirty.add(no); linkUpdateBtn(no); }
+function linkUpdateBtn(no) {
+  const row = linkRows.find(r => r.lane_no === no), tr = document.getElementById('link-row-' + no);
+  if (!row || !tr) return;
+  const t = tr.querySelector('.l-t').value, a = tr.querySelector('.l-a').value.trim();
+  const rep = row.report;
+  const changed = !rep || t !== rep.transport || a !== (rep.adapter_addr || '');
+  const needs = t === 'adapter' || t === 'tcp+adapter';
+  tr.querySelector('.l-go').disabled = !(rep && rep.editable && row.online) || !!row.request || !changed || (needs && !a);
+}
+function linkSuggest(no) {
+  const tr = document.getElementById('link-row-' + no);
+  if (no > 50) return;
+  tr.querySelector('.l-a').value = `192.168.9.${70 + no}:1000`;
+  if (!['adapter', 'tcp+adapter'].includes(tr.querySelector('.l-t').value)) tr.querySelector('.l-t').value = 'tcp+adapter';
+  linkEdit(no);
+}
+async function linkApply(no) {
+  const tr = document.getElementById('link-row-' + no);
+  const transport = tr.querySelector('.l-t').value, adapter_addr = tr.querySelector('.l-a').value.trim();
+  if (!confirm(`Stand ${no} auf „${LINK_LABEL[transport]}“${adapter_addr ? ' (' + adapter_addr + ')' : ''} umstellen?\n\nDer Stand-PC startet dafür neu.`)) return;
+  try {
+    const r = await fetch(`/api/lane-links/${no}`, { method: 'PUT', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({transport, adapter_addr}) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || r.status);
+    linkDirty.delete(no);
+    showMsgEl('msg-links', `Stand ${no}: Auftrag angelegt, der Stand-PC übernimmt ihn in wenigen Sekunden.`, 'ok');
+  } catch (e) { showMsgEl('msg-links', `Stand ${no}: ${e.message}`, 'err'); }
+  loadLinks();
+}
+async function linkCancel(no) {
+  await fetch(`/api/lane-links/${no}`, { method: 'DELETE' });
+  loadLinks();
+}
+loadLinks();
+setInterval(loadLinks, 3000);
+
 async function saveSingleURL(laneNo) {
   const url = document.getElementById(`url-lane-${laneNo}`).value.trim();
   try {
@@ -939,6 +1125,112 @@ function showMsgEl(id, text, type) {
   el.textContent = text; el.className = 'msg ' + type; el.style.display = 'block';
   setTimeout(() => el.style.display = 'none', 3500);
 }
+
+// ── Stände hinzufügen/löschen (server/lanes_admin.go, nur Admin) ─────────
+let laData = null;
+async function laLoad() {
+  try {
+    const r = await fetch('/api/lane-admin');
+    if (r.status === 403) return;              // nicht Admin: Bereich bleibt ausgeblendet
+    if (!r.ok) throw new Error(await r.text());
+    laData = await r.json();
+  } catch (e) { return; }
+  document.getElementById('lane-admin').style.display = 'block';
+  const rows = laData.staende || [];
+  document.getElementById('la-body').innerHTML = rows.length ? rows.map(z => {
+    const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;
+                 background:${z.online ? 'var(--acc)' : '#3a4a5a'}"></span>`;
+    const dienst = z.dienst
+      ? `<span style="color:${z.dienst === 'active' ? 'var(--acc)' : 'var(--warn,#ffb347)'}">${esc(z.dienst === 'active' ? 'läuft' : z.dienst)}</span><code class="unit">${esc(z.dienst_name)}</code>`
+      : (z.lokal ? '<span style="color:var(--dim)">kein Dienst</span>' : '<span style="color:var(--dim)">–</span>');
+    return `<tr>
+      <td class="nw">${dot}${z.lane_no}${z.name ? ' – ' + esc(z.name) : ''}</td>
+      <td><code>${esc(z.standpc_url || '–')}</code></td>
+      <td>${dienst}</td>
+      <td style="color:var(--dim)">${z.sessions}</td>
+      <td style="text-align:right"><button class="la-del" ${z.belegt || laData.auftrag_laeuft ? 'disabled' : ''}
+          title="${z.belegt ? 'Auf dem Stand läuft ein Durchgang' : ''}" onclick="laDelete(${z.lane_no})">Löschen</button></td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="5" style="color:var(--dim)">Keine Stände.</td></tr>';
+  const noEl = document.getElementById('la-no');
+  if (!noEl.value) {
+    const belegt = new Set(rows.map(z => z.lane_no));
+    let n = 1; while (belegt.has(n) && n < 99) n++;
+    noEl.value = n; laDienstChanged();
+  }
+  const cb = document.getElementById('la-dienst');
+  cb.disabled = !laData.hilfsdienst;
+  document.getElementById('la-hint').textContent = laData.hilfsdienst ? ''
+    : 'Lokale Dienste: Hilfsdienst nicht eingerichtet (install.sh ausführen).';
+  const j = laData.letzter_auftrag;
+  const jobEl = document.getElementById('la-job');
+  if (laData.auftrag_laeuft) {
+    jobEl.innerHTML = '<span style="color:var(--dim)">Auftrag für lokalen Dienst wird ausgeführt …</span>';
+  } else if (j && j.at && (Date.now() - new Date(j.at).getTime()) < 10 * 60000) {
+    const col = j.state === 'ok' ? 'var(--acc)' : (j.state === 'error' ? 'var(--err,#e05c5c)' : 'var(--dim)');
+    jobEl.innerHTML = `<span style="color:${col}">Lokaler Dienst Stand ${esc(j.lane)}: ${esc(j.message)}</span>`;
+  } else {
+    jobEl.innerHTML = '';
+  }
+}
+function laDienstChanged() {
+  const on = document.getElementById('la-dienst').checked;
+  document.getElementById('la-dienst-opts').style.display = on ? 'flex' : 'none';
+  const t = document.getElementById('la-transport').value;
+  const needAd = t === 'adapter' || t === 'tcp+adapter';
+  document.getElementById('la-adapter-wrap').style.display = on && needAd ? 'block' : 'none';
+  const n = +document.getElementById('la-no').value;
+  const ad = document.getElementById('la-adapter');
+  if (needAd && (!ad.value || ad.dataset.auto === '1') && n >= 1 && n <= 50) {
+    ad.value = `192.168.9.${70 + n}:1000`; ad.dataset.auto = '1';   // IP-Schema
+  }
+}
+document.getElementById('la-no').addEventListener('input', () => {
+  document.getElementById('la-adapter').dataset.auto = '1'; laDienstChanged();
+});
+document.getElementById('la-adapter').addEventListener('input', e => { e.target.dataset.auto = '0'; });
+async function laAdd() {
+  const no = +document.getElementById('la-no').value;
+  const dienst = document.getElementById('la-dienst').checked;
+  const t = document.getElementById('la-transport').value;
+  const body = { lane_no: no, name: document.getElementById('la-name').value.trim(), dienst };
+  if (dienst) {
+    body.transport = t;
+    if (t === 'adapter' || t === 'tcp+adapter') body.adapter = document.getElementById('la-adapter').value.trim();
+  }
+  try {
+    const r = await fetch('/api/lane-admin', { method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    // Anzeigebereich dieses Browsers ggf. erweitern
+    const st = getSettings();
+    if (no > st.laneTo) saveSettings({ laneTo: no });
+    if (no < st.laneFrom) saveSettings({ laneFrom: no });
+    showMsgEl('msg-la', `Stand ${no} ${j.reaktiviert ? 'wieder aufgenommen' : 'hinzugefügt'}.` +
+      (dienst ? ' Lokaler Dienst wird eingerichtet …' : ''), 'ok');
+    document.getElementById('la-no').value = ''; document.getElementById('la-name').value = '';
+    document.getElementById('la-dienst').checked = false;
+    laDienstChanged(); laLoad(); loadLaneURLs();
+  } catch (e) { showMsgEl('msg-la', 'Fehler: ' + e.message, 'err'); }
+}
+async function laDelete(no) {
+  const z = (laData.staende || []).find(x => x.lane_no === no) || {};
+  let frage = `Stand ${no} löschen?\n\nDie Ergebnisse des Stands bleiben erhalten, der Stand verschwindet aber aus allen Listen.`;
+  if (z.dienst) frage += `\nDer lokale Dienst ${z.dienst_name} wird gestoppt und entfernt` +
+    (no === 1 ? '.' : ', seine Konfiguration nach standpc/geloeschte-staende/ verschoben.');
+  else if (z.standpc_url && !z.lokal) frage += '\nDer Stand-PC unter ' + z.standpc_url + ' läuft weiter und muss dort abgeschaltet werden.';
+  if (!confirm(frage)) return;
+  try {
+    const r = await fetch(`/api/lane-admin/${no}`, { method: 'DELETE' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    showMsgEl('msg-la', `Stand ${no} gelöscht.` + (j.auftrag ? ' Lokaler Dienst wird entfernt …' : ''), 'ok');
+    laLoad(); loadLaneURLs();
+  } catch (e) { showMsgEl('msg-la', 'Fehler: ' + e.message, 'err'); }
+}
+laLoad();
+setInterval(laLoad, 3000);
 
 function esc(s) {
   return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');

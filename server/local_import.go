@@ -272,7 +272,7 @@ func (a *APIServer) laneStandpcURL(ctx context.Context, noStr string) (string, e
 }
 
 func fetchStandpcJSON(u string, out any) error {
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := standpcHTTPClient(10 * time.Second)
 	resp, err := client.Get(u)
 	if err != nil {
 		return fmt.Errorf("StandPC nicht erreichbar: %w", err)

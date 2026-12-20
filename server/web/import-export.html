@@ -329,6 +329,7 @@ function summaryRows(s) {
     ['Mitglieder', s.shooters], ['Vereine', s.clubs], ['Mannschaften', s.teams],
     ['Disziplinen', s.disciplines], ['Wettkämpfe', s.events],
     ['Sessions', s.sessions], ['Schüsse', s.shots], ['Stände', s.lanes],
+    ['Spiele gelöscht', s.spiele], ['Preisschießen-Scheiben auf „nicht geschossen“', s.ps_scheiben_zurueckgesetzt],
   ].filter(([, val]) => val !== undefined && val !== null)
    .map(([label, val]) =>
     `<tr><td style="color:var(--dim)">${label}</td><td style="text-align:right;font-weight:600">${val}</td></tr>`

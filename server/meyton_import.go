@@ -664,10 +664,12 @@ func (s *Store) meytonZeileImportieren(ctx context.Context, db *sql.DB, psID str
 		return fail(err)
 	}
 	if _, err := tx2.Exec(ctx, `
-		INSERT INTO audit_log (action, session_id, actor, details)
+		INSERT INTO audit_log (action, session_id, actor, details, ip)
 		VALUES ('manual_score_entry', $1::uuid, $2::text,
-		        jsonb_build_object('source','meyton','meyton_scheiben_id',$3::text,'starterliste',$4::text,'count',$5::int))`,
-		sessionID, actor, z.MeytonID, z.Starterliste, len(treffer)); err != nil {
+		        jsonb_build_object('source','meyton','meyton_scheiben_id',$3::text,'starterliste',$4::text,'count',$5::int,
+		                           'summe_neu',$7::jsonb), $6)`,
+		sessionID, actor, z.MeytonID, z.Starterliste, len(treffer), auditIP(ctx),
+		sessionErgebnis(ctx, tx2, sessionID)); err != nil {
 		return fail(err)
 	}
 	if err := tx2.Commit(ctx); err != nil {
@@ -912,7 +914,7 @@ func (a *APIServer) postMeytonImport(w http.ResponseWriter, r *http.Request) (an
 	if err != nil {
 		return nil, errBadRequest("ungültiger Body")
 	}
-	ctx := r.Context()
+	ctx := withAuditQuelle(r.Context(), "meyton")
 	actor := psManualActor(a, w, r)
 	db, err := a.meytonVerbinden(ctx)
 	if err != nil {

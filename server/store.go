@@ -43,7 +43,7 @@ type Lane struct {
 	LaneNo     int    `json:"lane_no"`
 	Name       string `json:"name,omitempty"`
 	Active     bool   `json:"active"`
-	StandPCURL string `json:"standpc_url,omitempty"` // HTTP-Basis-URL des StandPC, z.B. http://192.168.1.10:8080
+	StandPCURL string `json:"standpc_url,omitempty"` // HTTP-Basis-URL des StandPC, z.B. http://192.168.9.2:9001
 	// Belegung (NULL-Felder leer, wenn frei)
 	SessionID    string `json:"session_id,omitempty"`
 	SessionState string `json:"session_state,omitempty"`
@@ -82,6 +82,7 @@ type LaneLiveState struct {
 	WertungCount int       `json:"wertung_count"`
 	TotalRings   int       `json:"total_rings"`
 	TotalDecimal float64   `json:"total_decimal"`
+	Link         *LaneLinkReport `json:"link,omitempty"` // Anbindung der Messplatine (lanelink.go)
 	LastSeenAt   time.Time `json:"-"` // serverseitig gesetzt, nicht vom StandPC
 	StandPCURL   string    `json:"-"` // zuletzt gemeldete URL (für Change-Detection)
 }
@@ -153,6 +154,7 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 		LEFT JOIN v_session_results r ON r.session_id = se.id
 		LEFT JOIN ps_lane_selfservice lsv ON lsv.lane_id = l.id
 		LEFT JOIN preisschiessen ps        ON ps.id = lsv.preisschiessen_id
+		WHERE l.active -- geloeschte Staende (Einstellungen) bleiben fuer die Historie, aber unsichtbar
 		ORDER BY l.lane_no`, MaintenanceShooterName)
 	if err != nil {
 		return nil, err
@@ -177,6 +179,19 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 func (s *Store) SetLaneStandpcURL(ctx context.Context, laneNo int, url string) error {
 	_, err := s.pool.Exec(ctx,
 		`UPDATE lanes SET standpc_url=$1 WHERE lane_no=$2`, url, laneNo)
+	return err
+}
+
+// RegisterLaneStandpc: Selbstanmeldung eines Stand-PCs (Heartbeat mit URL).
+// Ein noch unbekannter Stand 1-99 wird dabei angelegt; ein in den
+// Einstellungen geloeschter Stand (active=false) bleibt geloescht.
+func (s *Store) RegisterLaneStandpc(ctx context.Context, laneNo int, url string) error {
+	if laneNo < 1 || laneNo > 99 {
+		return s.SetLaneStandpcURL(ctx, laneNo, url)
+	}
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO lanes (lane_no, standpc_url) VALUES ($1, $2)
+		ON CONFLICT (lane_no) DO UPDATE SET standpc_url = EXCLUDED.standpc_url`, laneNo, url)
 	return err
 }
 
@@ -258,7 +273,21 @@ func (s *Store) ImportShots(ctx context.Context, sessionID string, shots []Impor
 	return tx.Commit(ctx)
 }
 
+// EnsureLanes legt nur beim allerersten Start (noch kein echter Stand
+// vorhanden) die Staende 1..count an (hoechstens 10). Danach werden Staende
+// in den Einstellungen hinzugefuegt/geloescht bzw. melden sich selbst an -
+// sonst kaemen geloeschte Staende ueber den Anzeigebereich zurueck.
 func (s *Store) EnsureLanes(ctx context.Context, count int) error {
+	var vorhanden bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM lanes WHERE NOT virtual)`).Scan(&vorhanden); err != nil {
+		return err
+	}
+	if vorhanden {
+		return nil
+	}
+	if count > 10 {
+		count = 10
+	}
 	for n := 1; n <= count; n++ {
 		_, err := s.pool.Exec(ctx, `
 			INSERT INTO lanes (lane_no) VALUES ($1)
@@ -692,11 +721,11 @@ func (s *Store) assignLane(ctx context.Context, laneNo int,
 		return "", err
 	}
 
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (action, session_id, lane_id, actor, details)
-		VALUES ('session_started', $1::uuid, $2::uuid, 'server',
-		        jsonb_build_object('shooter',$3::text,'discipline',$4::text,'maintenance',$5::bool))`,
-		sessionID, laneID, shooterID, disciplineID, maintenance); err != nil {
+	if err := writeAudit(ctx, tx, auditEntry{
+		Action: "session_started", SessionID: &sessionID, LaneID: &laneID,
+		Details: map[string]any{"shooter": shooterID, "discipline": disciplineID,
+			"maintenance": maintenance, "lane_no": laneNo},
+	}); err != nil {
 		return "", err
 	}
 	return sessionID, tx.Commit(ctx)
@@ -722,9 +751,8 @@ func (s *Store) SetSessionStatus(ctx context.Context, sessionID, status string) 
 		return fmt.Errorf("Session %s nicht gefunden", sessionID)
 	}
 	if status == "finished" || status == "aborted" {
-		_, _ = s.pool.Exec(ctx, `
-			INSERT INTO audit_log (action, session_id, actor)
-			VALUES ('session_finished', $1, 'server')`, sessionID)
+		_ = writeAudit(ctx, s.pool, auditEntry{Action: "session_finished", SessionID: &sessionID,
+			Details: map[string]any{"status": status}})
 	}
 	return nil
 }
@@ -1175,6 +1203,8 @@ func (s *Store) AnnulShot(ctx context.Context, sessionID string, shotNo int,
 	}
 	defer tx.Rollback(ctx)
 
+	alt := schussWert(ctx, tx, sessionID, shotNo)
+	summeAlt := sessionErgebnis(ctx, tx, sessionID)
 	var shotID string
 	if err := tx.QueryRow(ctx, `
 		UPDATE shots SET status='annulled'
@@ -1182,10 +1212,9 @@ func (s *Store) AnnulShot(ctx context.Context, sessionID string, shotNo int,
 		sessionID, shotNo).Scan(&shotID); err != nil {
 		return fmt.Errorf("Schuss %d: %w", shotNo, err)
 	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (action, session_id, shot_id, actor, details)
-		VALUES ('shot_annulled', $1::uuid, $2::uuid, $3, jsonb_build_object('reason',$4::text))`,
-		sessionID, shotID, actor, reason); err != nil {
+	if err := writeAudit(ctx, tx, auditEntry{Action: "shot_annulled", SessionID: &sessionID, ShotID: &shotID,
+		Actor: actor, Details: map[string]any{"reason": reason, "shot_no": shotNo, "alt": alt,
+			"summe_alt": summeAlt, "summe_neu": sessionErgebnis(ctx, tx, sessionID)}}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

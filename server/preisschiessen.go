@@ -446,9 +446,9 @@ func (s *Store) SetPreisschiessenKind(ctx context.Context, id, kind, actor strin
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (action, actor, details)
-		VALUES ('ps_kind_changed', $1, jsonb_build_object('preisschiessen_id', $2::text, 'von', $3::text, 'nach', $4::text))`,
-		actor, id, alt, kind); err != nil {
+		INSERT INTO audit_log (action, actor, details, ip)
+		VALUES ('ps_kind_changed', $1, jsonb_build_object('preisschiessen_id', $2::text, 'von', $3::text, 'nach', $4::text), $5)`,
+		actor, id, alt, kind, auditIP(ctx)); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -1049,19 +1049,44 @@ type pgExecer interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 }
 
+// kaufScheibeVorher: bisheriger effektiver Schiesstag (Korrektur oder Datum
+// des Ergebnisses) und Vor-/Nachschuss-Markierung einer Kauf-Scheibe.
+func kaufScheibeVorher(ctx context.Context, tx pgx.Tx, kaufScheibeID string) map[string]any {
+	var override, sessionTag *string
+	var vn bool
+	if err := tx.QueryRow(ctx, `
+		SELECT ks.schiesstag_override::text, ks.ist_vor_nachschuss,
+		       (SELECT COALESCE(se.finished_at, se.started_at)::date::text FROM sessions se WHERE se.id = ks.session_id)
+		FROM ps_kauf_scheiben ks WHERE ks.id = $1 FOR UPDATE`, kaufScheibeID,
+	).Scan(&override, &vn, &sessionTag); err != nil {
+		return map[string]any{}
+	}
+	m := map[string]any{"alt_vor_nachschuss": vn}
+	switch {
+	case override != nil:
+		m["alter_schiesstag"] = *override
+	case sessionTag != nil:
+		m["alter_schiesstag"] = *sessionTag
+	}
+	return m
+}
+
 // auditKaufScheibeChange schreibt einen Audit-Log-Eintrag fuer eine der
 // Admin-/Revisor-Aktionen an ps_kauf_scheiben (Migration 064) - session_id
 // wird dabei mitgeschrieben, wenn die Kauf-Scheibe bereits eine Session hat
 // (kann bei einer frisch gekauften, noch nicht geschossenen Scheibe fehlen).
 func auditKaufScheibeChange(ctx context.Context, ex pgExecer, action, kaufScheibeID, actor string, sessionID *string, extra map[string]any) error {
 	details := map[string]any{"kauf_scheibe_id": kaufScheibeID}
+	if q := auditQuelle(ctx); q != "" {
+		details["quelle"] = q
+	}
 	for k, v := range extra {
 		details[k] = v
 	}
 	_, err := ex.Exec(ctx, `
-		INSERT INTO audit_log (action, session_id, actor, details)
-		VALUES ($1::action_type, $2::uuid, $3, $4::jsonb)`,
-		action, sessionID, actor, details)
+		INSERT INTO audit_log (action, session_id, actor, details, ip)
+		VALUES ($1::action_type, $2::uuid, $3, $4::jsonb, $5)`,
+		action, sessionID, actor, details, auditIP(ctx))
 	return err
 }
 
@@ -1080,6 +1105,7 @@ func (s *Store) MarkVorNachschuss(ctx context.Context, kaufScheibeID, neuerSchie
 	}
 	defer tx.Rollback(ctx)
 
+	vorher := kaufScheibeVorher(ctx, tx, kaufScheibeID)
 	var sessionID *string
 	if err := tx.QueryRow(ctx, `
 		UPDATE ps_kauf_scheiben SET schiesstag_override=$2::date, ist_vor_nachschuss=true
@@ -1087,8 +1113,9 @@ func (s *Store) MarkVorNachschuss(ctx context.Context, kaufScheibeID, neuerSchie
 	).Scan(&sessionID); err != nil {
 		return err
 	}
+	vorher["neuer_schiesstag"] = neuerSchiesstag
 	if err := auditKaufScheibeChange(ctx, tx, "ps_kauf_scheibe_vor_nachschuss_marked", kaufScheibeID, actor,
-		sessionID, map[string]any{"neuer_schiesstag": neuerSchiesstag}); err != nil {
+		sessionID, vorher); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -1106,6 +1133,7 @@ func (s *Store) SetSchiesstagOverride(ctx context.Context, kaufScheibeID string,
 	}
 	defer tx.Rollback(ctx)
 
+	vorher := kaufScheibeVorher(ctx, tx, kaufScheibeID)
 	var sessionID *string
 	if err := tx.QueryRow(ctx, `
 		UPDATE ps_kauf_scheiben SET schiesstag_override=$2::date
@@ -1117,8 +1145,9 @@ func (s *Store) SetSchiesstagOverride(ctx context.Context, kaufScheibeID string,
 	if neuerSchiesstag != nil {
 		tag = *neuerSchiesstag
 	}
+	vorher["neuer_schiesstag"] = tag
 	if err := auditKaufScheibeChange(ctx, tx, "ps_kauf_scheibe_schiesstag_corrected", kaufScheibeID, actor,
-		sessionID, map[string]any{"neuer_schiesstag": tag}); err != nil {
+		sessionID, vorher); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -1155,8 +1184,13 @@ func (s *Store) ReassignKaufScheibeType(ctx context.Context, kaufScheibeID, newS
 	if ct.RowsAffected() == 0 {
 		return errBadRequest("Ziel-Scheibe gehoert nicht zu diesem Preisschiessen")
 	}
+	var altName, neuName string
+	_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT name FROM ps_scheiben WHERE id=$1),''),
+	                             COALESCE((SELECT name FROM ps_scheiben WHERE id=$2),'')`,
+		oldScheibeID, newScheibeID).Scan(&altName, &neuName)
 	if err := auditKaufScheibeChange(ctx, tx, "ps_kauf_scheibe_reassigned", kaufScheibeID, actor,
-		sessionID, map[string]any{"alte_scheibe_id": oldScheibeID, "neue_scheibe_id": newScheibeID}); err != nil {
+		sessionID, map[string]any{"alte_scheibe_id": oldScheibeID, "neue_scheibe_id": newScheibeID,
+			"alte_scheibe": altName, "neue_scheibe": neuName}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -1539,10 +1573,20 @@ func (s *Store) BuchAufladung(ctx context.Context, teilnehmerID string, betrag f
 	if betrag <= 0 {
 		return &httpError{code: 400, msg: "Betrag muss positiv sein"}
 	}
-	_, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO ps_guthaben_buchungen (teilnehmer_id, typ, betrag, notiz)
-		VALUES ($1,'aufladung',$2,NULLIF($3,''))`, teilnehmerID, betrag, notiz)
-	return err
+		VALUES ($1,'aufladung',$2,NULLIF($3,''))`, teilnehmerID, betrag, notiz); err != nil {
+		return err
+	}
+	if err := auditKasse(ctx, tx, "aufladung", teilnehmerID, betrag, nil, notiz); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // purchaseItem prüft Verfügbarkeit (aktiv, Klasse, standalone/Gating,
@@ -1728,6 +1772,9 @@ func (s *Store) purchaseItems(ctx context.Context, tx pgx.Tx, teilnehmerID, prei
 			VALUES ($1,'kauf',$2,$3)`, teilnehmerID, -preis, kaufID); err != nil {
 			return nil, 0, err
 		}
+		if err := auditKasse(ctx, tx, "kauf", teilnehmerID, -preis, &kaufID, ""); err != nil {
+			return nil, 0, err
+		}
 		kaufIDs = append(kaufIDs, kaufID)
 		total += preis
 	}
@@ -1781,6 +1828,9 @@ func (s *Store) Ruckgabe(ctx context.Context, kaufID string) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO ps_guthaben_buchungen (teilnehmer_id, typ, betrag, kauf_id)
 		VALUES ($1,'rueckgabe',$2,$3)`, teilnehmerID, preis, kaufID); err != nil {
+		return err
+	}
+	if err := auditKasse(ctx, tx, "rueckgabe", teilnehmerID, preis, &kaufID, ""); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -2690,6 +2740,9 @@ func (s *Store) Auszahlung(ctx context.Context, teilnehmerID string, betrag floa
 		VALUES ($1,'auszahlung',$2)`, teilnehmerID, -betrag); err != nil {
 		return err
 	}
+	if err := auditKasse(ctx, tx, "auszahlung", teilnehmerID, -betrag, nil, ""); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -2730,6 +2783,9 @@ func (s *Store) Bezahlen(ctx context.Context, teilnehmerID string, items []CartI
 			VALUES ($1,'aufladung',$2,'Bezahlung an der Kasse')`, teilnehmerID, erhalten); err != nil {
 			return nil, 0, err
 		}
+		if err := auditKasse(ctx, tx, "aufladung", teilnehmerID, erhalten, nil, "Bezahlung an der Kasse"); err != nil {
+			return nil, 0, err
+		}
 	}
 
 	kaufIDs, _, err := s.purchaseItems(ctx, tx, teilnehmerID, preisschiessenID, items)
@@ -2753,6 +2809,9 @@ func (s *Store) Bezahlen(ctx context.Context, teilnehmerID string, items []CartI
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO ps_guthaben_buchungen (teilnehmer_id, typ, betrag, notiz)
 			VALUES ($1,'auszahlung',$2,'Rückgeld')`, teilnehmerID, -guthaben); err != nil {
+			return nil, 0, err
+		}
+		if err := auditKasse(ctx, tx, "auszahlung", teilnehmerID, -guthaben, nil, "Rückgeld"); err != nil {
 			return nil, 0, err
 		}
 		rueckgeld = guthaben
@@ -2984,9 +3043,11 @@ func (a *APIServer) deletePreisschiessen(w http.ResponseWriter, r *http.Request)
 	if _, err := a.requireManagePreisschiessen(w, r); err != nil {
 		return nil, err
 	}
+	snap := a.auditSnapshot(r.Context(), sqlSnapshotPreisschiessen, r.PathValue("id"))
 	if err := a.store.DeletePreisschiessen(r.Context(), r.PathValue("id")); err != nil {
 		return nil, err
 	}
+	a.auditAfterDelete(r.Context(), "preisschiessen_deleted", snap)
 	return map[string]any{"ok": true}, nil
 }
 

@@ -650,9 +650,9 @@ func (s *Store) RemoveVereinsabendAnwesenheit(ctx context.Context, preisschiesse
 		}
 		for _, shotID := range shotIDs {
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO audit_log (action, session_id, shot_id, actor, details)
-				VALUES ('shot_annulled', $1::uuid, $2::uuid, $3, jsonb_build_object('reason','Anwesenheit ausgetragen'))`,
-				*sessionID, shotID, actor); err != nil {
+				INSERT INTO audit_log (action, session_id, shot_id, actor, details, ip)
+				VALUES ('shot_annulled', $1::uuid, $2::uuid, $3, jsonb_build_object('reason','Anwesenheit ausgetragen'), $4)`,
+				*sessionID, shotID, actor, auditIP(ctx)); err != nil {
 				return err
 			}
 		}
@@ -670,6 +670,9 @@ func (s *Store) RemoveVereinsabendAnwesenheit(ctx context.Context, preisschiesse
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO ps_guthaben_buchungen (teilnehmer_id, typ, betrag, kauf_id)
 		VALUES ($1,'rueckgabe',$2,$3)`, teilnehmerID, preis, kaufID); err != nil {
+		return err
+	}
+	if err := auditKasse(ctx, tx, "rueckgabe", teilnehmerID, preis, &kaufID, "Anwesenheit ausgetragen"); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

@@ -1,0 +1,320 @@
+package main
+
+// linkconfig.go: Anbindung der Messplatine (transport / adapter_addr) zur
+// Laufzeit aendern - ueber die Admin-Oberflaeche des Stand-PCs oder als
+// Auftrag der Server-Oberflaeche (Einstellungen -> Anbindung der
+// Messplatinen).
+//
+// Ablauf: Die Aenderung wird in die Konfigurationsdatei des Stands
+// geschrieben (config.json bzw. config-laneNN.json, uebrige Eintraege und
+// ihre Reihenfolge bleiben erhalten, die vorherige Fassung als .bak).
+// Danach beendet sich der Stand-PC geordnet mit Exit-Code 3 - systemd
+// startet den Dienst wegen Restart=on-failure neu (RestartSec, Standard
+// 10 s). So braucht es keinen root-Helfer zum Neustarten.
+//
+// Auftraege des Servers kommen als Antwort auf den Live-Status
+// (PUT /api/lanes/{n}/livestate, alle 3 s): Der Stand-PC meldet seine
+// aktuelle Anbindung mit, der Server antwortet mit einem offenen Auftrag.
+// Der Stand-PC holt ihn also selbst ab - der Server braucht keinen
+// (ungeschuetzten) Zugriff auf den Stand-PC.
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+)
+
+// restartRequested: main() beendet sich danach mit Exit-Code 3 (Neustart
+// durch systemd).
+var restartRequested atomic.Bool
+
+const restartExitCode = 3
+
+var linkTransports = map[string]bool{"serial": true, "tcp": true, "both": true, "adapter": true, "tcp+adapter": true}
+
+// LinkReport geht mit dem Live-Status an den Server.
+type LinkReport struct {
+	Transport   string `json:"transport"`
+	AdapterAddr string `json:"adapter_addr,omitempty"`
+	Editable    bool   `json:"editable"`
+	Restart     bool   `json:"restart"` // Neustart durch systemd moeglich
+	Reason      string `json:"reason,omitempty"`
+	ConfigFile  string `json:"config_file,omitempty"`
+	ServerKey   bool   `json:"server_key"`         // server_psk_hex eingerichtet
+	ErrorID     int64  `json:"error_id,omitempty"` // Auftrag, der nicht ausgefuehrt werden konnte
+	Error       string `json:"error,omitempty"`
+}
+
+// LinkRequest kommt als Antwort auf den Live-Status vom Server.
+type LinkRequest struct {
+	ID          int64  `json:"id"`
+	Transport   string `json:"transport"`
+	AdapterAddr string `json:"adapter_addr"`
+}
+
+type linkCfgState struct {
+	mu       sync.Mutex
+	cfgPath  string
+	busyID   int64 // Auftrag wird gerade ausgefuehrt (Neustart laeuft)
+	errID    int64
+	errMsg   string
+	applying bool
+}
+
+// underSystemd: systemd setzt INVOCATION_ID fuer jeden Dienststart.
+func underSystemd() bool { return os.Getenv("INVOCATION_ID") != "" }
+
+// validateLink prueft eine gewuenschte Anbindung (gleiche Regeln wie loadConfig).
+func validateLink(transport, addr string) error {
+	if !linkTransports[transport] {
+		return fmt.Errorf("Transport muss serial, tcp, both, adapter oder tcp+adapter sein, nicht %q", transport)
+	}
+	if transport == "adapter" || transport == "tcp+adapter" || addr != "" {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil || host == "" {
+			return fmt.Errorf("Adapter-Adresse muss IP:Port sein (z.B. 192.168.9.71:1000), nicht %q", addr)
+		}
+		if p, err := strconv.Atoi(port); err != nil || p < 1 || p > 65535 {
+			return fmt.Errorf("ungueltiger Port %q", port)
+		}
+	}
+	return nil
+}
+
+func (ws *WebServer) linkReport() LinkReport {
+	rep := LinkReport{Transport: ws.cfg.Transport, AdapterAddr: ws.cfg.AdapterAddr, ServerKey: len(ws.serverPSK) > 0}
+	ws.link.mu.Lock()
+	rep.ConfigFile = ws.link.cfgPath
+	rep.ErrorID, rep.Error = ws.link.errID, ws.link.errMsg
+	ws.link.mu.Unlock()
+	rep.Editable, rep.Restart, rep.Reason = ws.linkEditable()
+	return rep
+}
+
+// linkEditable: Darf die Anbindung hier geaendert werden?
+func (ws *WebServer) linkEditable() (editable, restart bool, reason string) {
+	path := ws.link.cfgPath
+	if path == "" {
+		return false, false, "Konfigurationsdatei unbekannt"
+	}
+	sd := underSystemd()
+	if !sd && ws.cfg.Standalone {
+		// eingebauter Stand-PC der Android-App: die App schreibt die
+		// Konfiguration bei jedem Start neu
+		return false, false, "Stand-PC der App – Adapter in den Einstellungen der App eintragen"
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return false, false, "Konfigurationsdatei nicht beschreibbar: " + err.Error()
+	}
+	f.Close()
+	if !sd {
+		return true, false, "Stand-PC läuft nicht als systemd-Dienst – Änderung wirkt erst nach einem Neustart von Hand"
+	}
+	return true, true, ""
+}
+
+// applyLink schreibt die neue Anbindung in die Konfigurationsdatei und
+// loest (unter systemd) den Neustart aus. restart=false: nur gespeichert.
+func (ws *WebServer) applyLink(transport, addr, who string) (restart bool, err error) {
+	transport = strings.TrimSpace(transport)
+	addr = strings.TrimSpace(addr)
+	if err := validateLink(transport, addr); err != nil {
+		return false, err
+	}
+	editable, canRestart, reason := ws.linkEditable()
+	if !editable {
+		return false, errors.New(reason)
+	}
+	ws.link.mu.Lock()
+	defer ws.link.mu.Unlock()
+	if ws.link.applying {
+		return false, errors.New("Änderung wird bereits übernommen, Stand-PC startet neu")
+	}
+	if err := rewriteConfigLink(ws.link.cfgPath, transport, addr); err != nil {
+		return false, err
+	}
+	log.Printf("Anbindung geaendert (%s): transport=%s adapter_addr=%q -> %s", who, transport, addr, ws.link.cfgPath)
+	if !canRestart {
+		return false, nil
+	}
+	ws.link.applying = true
+	restartRequested.Store(true)
+	go func() {
+		time.Sleep(800 * time.Millisecond) // Antwort an den Browser/Server noch zustellen
+		log.Printf("Neustart des Stand-PCs fuer die neue Anbindung (Exit-Code %d, systemd startet neu)", restartExitCode)
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM) // geordnet beenden wie bei systemctl stop
+		time.Sleep(15 * time.Second)
+		os.Exit(restartExitCode) // falls das geordnete Beenden haengt
+	}()
+	return true, nil
+}
+
+// handleServerLinkRequest: Auftrag aus der Antwort auf den Live-Status.
+func (ws *WebServer) handleServerLinkRequest(req *LinkRequest) {
+	if req == nil || req.ID == 0 {
+		return
+	}
+	ws.link.mu.Lock()
+	skip := ws.link.applying || ws.link.busyID == req.ID || ws.link.errID == req.ID
+	ws.link.mu.Unlock()
+	if skip || (req.Transport == ws.cfg.Transport && req.AdapterAddr == ws.cfg.AdapterAddr) {
+		return
+	}
+	ws.link.mu.Lock()
+	ws.link.busyID = req.ID
+	ws.link.mu.Unlock()
+	if _, err := ws.applyLink(req.Transport, req.AdapterAddr, "Server"); err != nil {
+		log.Printf("Anbindung vom Server nicht uebernommen: %v", err)
+		ws.link.mu.Lock()
+		ws.link.errID, ws.link.errMsg = req.ID, err.Error()
+		ws.link.mu.Unlock()
+	}
+}
+
+// rewriteConfigLink setzt transport/adapter_addr in der JSON-Datei; die
+// uebrigen Eintraege bleiben in ihrer Reihenfolge erhalten.
+func rewriteConfigLink(path, transport, addr string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	keys, vals, err := orderedTopLevel(data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	set := func(k string, v any) {
+		raw, _ := json.Marshal(v)
+		for i := range keys {
+			if keys[i] == k {
+				vals[i] = raw
+				return
+			}
+		}
+		keys = append(keys, k)
+		vals = append(vals, raw)
+	}
+	set("transport", transport)
+	if addr != "" {
+		set("adapter_addr", addr)
+	} else { // leer = Eintrag entfernen
+		for i := range keys {
+			if keys[i] == "adapter_addr" {
+				keys = append(keys[:i], keys[i+1:]...)
+				vals = append(vals[:i], vals[i+1:]...)
+				break
+			}
+		}
+	}
+
+	var buf bytes.Buffer
+	buf.WriteString("{")
+	for i, k := range keys {
+		if i > 0 {
+			buf.WriteString(",")
+		}
+		kb, _ := json.Marshal(k)
+		buf.Write(kb)
+		buf.WriteString(":")
+		buf.Write(vals[i])
+	}
+	buf.WriteString("}")
+	var out bytes.Buffer
+	if err := json.Indent(&out, buf.Bytes(), "", "  "); err != nil {
+		return err
+	}
+	out.WriteString("\n")
+	// Probe: laedt die neue Datei fehlerfrei?
+	var probe Config
+	if err := json.Unmarshal(out.Bytes(), &probe); err != nil {
+		return err
+	}
+
+	st, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	_ = os.WriteFile(path+".bak", data, st.Mode().Perm())
+	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".tmp")
+	if err := os.WriteFile(tmp, out.Bytes(), st.Mode().Perm()); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// orderedTopLevel liest die Schluessel eines JSON-Objekts in Dateireihenfolge.
+func orderedTopLevel(data []byte) ([]string, []json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, nil, err
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return nil, nil, errors.New("kein JSON-Objekt")
+	}
+	var keys []string
+	var vals []json.RawMessage
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, nil, err
+		}
+		k, ok := t.(string)
+		if !ok {
+			return nil, nil, errors.New("ungueltiger Schluessel")
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, nil, err
+		}
+		keys = append(keys, k)
+		vals = append(vals, v)
+	}
+	return keys, vals, nil
+}
+
+// ── Admin-Oberflaeche ────────────────────────────────────────────────────────
+
+func (ws *WebServer) handleAdminLinkGet(w http.ResponseWriter, r *http.Request) {
+	rep := ws.linkReport()
+	out := map[string]any{"link": rep}
+	if ws.deviceState != nil {
+		out["lane"] = ws.cfg.LaneNo
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out)
+}
+
+func (ws *WebServer) handleAdminLinkSet(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Transport   string `json:"transport"`
+		AdapterAddr string `json:"adapter_addr"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "ungueltiger Body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(body.Transport) == ws.cfg.Transport && strings.TrimSpace(body.AdapterAddr) == ws.cfg.AdapterAddr {
+		http.Error(w, "keine Änderung", http.StatusBadRequest)
+		return
+	}
+	restart, err := ws.applyLink(body.Transport, body.AdapterAddr, "Admin-Oberflaeche")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"ok": true, "restart": restart})
+}

@@ -56,6 +56,8 @@ type WebServer struct {
 	devShotCh     chan<- RawShot            // gesetzt in main(), fuer POST /dev/shot (Entwicklermodus)
 	devSeq        int32                     // fortlaufende Seq-Nummer fuer Klick-Schuesse (atomic)
 	fontSizesFile string                    // Zieldatei fuer Persistenz eines Pushs (offline-robust)
+	serverPSK     []byte                    // server_psk_hex: Aufrufe des Servers pruefen (standpc_sig.go)
+	link          linkCfgState              // Anbindung der Messplatine aendern (linkconfig.go)
 
 	cmds              *CommandManager // Befehlsversand an den ESP32 (siehe devicelink.go)
 	targetChange      targetChanger   // automatischer Leervorschub (targetchange.go)
@@ -163,12 +165,12 @@ func (ws *WebServer) Run(ctx context.Context) {
 	mux.HandleFunc("POST /ergebnis/mail", ws.lockable(ws.handleErgebnisAusgabe))
 	mux.HandleFunc("POST /ergebnis/print", ws.lockable(ws.handleErgebnisAusgabe))
 	mux.HandleFunc("GET /ergebnis/qr.svg", ws.lockable(ws.handleErgebnisAusgabe))
-	mux.HandleFunc("GET /api/local-sessions", ws.handleLocalSessions)
-	mux.HandleFunc("GET /api/local-sessions/{id}/shots", ws.handleLocalSessionShots)
-	mux.HandleFunc("PUT /api/disciplines/config", ws.handlePutDisciplinesConfig)
+	mux.HandleFunc("GET /api/local-sessions", ws.fromServer(ws.handleLocalSessions))
+	mux.HandleFunc("GET /api/local-sessions/{id}/shots", ws.fromServer(ws.handleLocalSessionShots))
+	mux.HandleFunc("PUT /api/disciplines/config", ws.fromServer(ws.handlePutDisciplinesConfig))
 	mux.HandleFunc("GET /font-sizes", ws.handleFontSizes)
-	mux.HandleFunc("PUT /api/font-sizes", ws.handlePutFontSizes)
-	mux.HandleFunc("PUT /api/admin-password-hash", ws.handlePutAdminPasswordHash)
+	mux.HandleFunc("PUT /api/font-sizes", ws.fromServer(ws.handlePutFontSizes))
+	mux.HandleFunc("PUT /api/admin-password-hash", ws.fromServer(ws.handlePutAdminPasswordHash))
 	ws.registerAdminRoutes(mux)
 
 	srv := &http.Server{Addr: ws.cfg.HTTPListen, Handler: mux}
@@ -317,16 +319,21 @@ func (ws *WebServer) pushLiveState(mode string) {
 		}
 	}
 	type payload struct {
-		Mode         string  `json:"mode"`
-		WertungCount int     `json:"wertung_count"`
-		TotalRings   int     `json:"total_rings"`
-		TotalDecimal float64 `json:"total_decimal"`
-		StandPCURL   string  `json:"standpc_url,omitempty"`
+		Mode         string      `json:"mode"`
+		WertungCount int         `json:"wertung_count"`
+		TotalRings   int         `json:"total_rings"`
+		TotalDecimal float64     `json:"total_decimal"`
+		StandPCURL   string      `json:"standpc_url,omitempty"`
+		Link         *LinkReport `json:"link,omitempty"`
 	}
-	data, _ := json.Marshal(payload{mode, wertungCount, rings, decimal, ws.announceURL})
+	p := payload{mode, wertungCount, rings, decimal, ws.announceURL, nil}
 	url := fmt.Sprintf("%s/api/lanes/%d/livestate",
 		ws.cfg.ServerURL, ws.cfg.LaneNo)
 	go func() {
+		// Anbindung (linkconfig.go) ausserhalb von ws.mu ermitteln
+		rep := ws.linkReport()
+		p.Link = &rep
+		data, _ := json.Marshal(p)
 		client := &http.Client{Timeout: 2 * time.Second}
 		req, err := http.NewRequest(http.MethodPut, url, bytes.NewReader(data))
 		if err != nil {
@@ -334,8 +341,15 @@ func (ws *WebServer) pushLiveState(mode string) {
 		}
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
-		if err == nil {
-			resp.Body.Close()
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		var out struct {
+			LinkRequest *LinkRequest `json:"link_request"`
+		}
+		if resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&out) == nil && out.LinkRequest != nil {
+			ws.handleServerLinkRequest(out.LinkRequest)
 		}
 	}()
 }

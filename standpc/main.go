@@ -18,16 +18,20 @@
 package main
 
 import (
-	"net"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -55,7 +59,7 @@ type Config struct {
 	BaudRate   int    `json:"baud_rate"`   // 115200
 	TCPListen  string `json:"tcp_listen"`  // z.B. ":9000"
 	// AdapterAddr: Serial-to-Ethernet-Adapter im TCP-Server-Modus, z.B.
-	// "192.168.2.50:8234" (Transport adapter bzw. tcp+adapter)
+	// "192.168.9.71:1000" (Transport adapter bzw. tcp+adapter)
 	AdapterAddr string `json:"adapter_addr"`
 	// AdapterAuth: Signatur auf dem Adapter-Weg (Firmware SET LINKAUTH,
 	// Default an). false nur zusammen mit LINKAUTH=0 am Geraet.
@@ -66,6 +70,13 @@ type Config struct {
 	// AUTH_PSK_DEFAULT_HEX/SET PSK= in der Firmware) - leer lassen, um das
 	// Feature auszuschalten (Rueckwaertskompatibel, siehe standpc/devicelink.go).
 	ESP32PSKHex string `json:"esp32_psk_hex"`
+
+	// Anlagenweiter Schluessel (64 Hex-Zeichen) fuer die Kommunikation mit
+	// dem Server = SCHIESSSTAND_STANDPC_PSK in /etc/schiessstand/server.env.
+	// Damit signiert der Stand-PC seine Aufrufe an den Server und nimmt
+	// Aufrufe des Servers (Admin-Passwort, Schriftgroessen, Disziplinen,
+	// Import) nur signiert an (standpc_sig.go). Leer = unsigniert.
+	ServerPSKHex string `json:"server_psk_hex"`
 
 	// Kalibrierung: Positionen der Sensoren auf dem Blech (Blech-Koordinaten,
 	// mm). Reihenfolge = Sensorindex im ESP32-Telegramm!
@@ -109,7 +120,7 @@ type Config struct {
 	// Webserver fuer die Schuetzenanzeige
 	HTTPListen string `json:"http_listen"` // z.B. ":8080"
 	// Eigene URL fuer Server-Discovery (leer = automatisch aus ServerURL und HTTPListen ableiten)
-	AnnounceURL string `json:"announce_url"` // z.B. "http://192.168.1.10:8080"
+	AnnounceURL string `json:"announce_url"` // z.B. "http://192.168.9.2:9001"
 
 	// Disziplinen-Konfiguration (leer = disciplines.json im Arbeitsverzeichnis)
 	DisciplinesFile string `json:"disciplines_file"`
@@ -446,8 +457,8 @@ type Shot struct {
 	Overcount  bool   `json:"overcount,omitempty"` // Schuss nach Disziplinabschluss
 	// PaperFeedsBefore: Leervorschuebe (ACTION TARGETCHANGE bei neuer Scheibe
 	// bzw. Probe->Wertung) seit dem vorigen Schuss, siehe targetchange.go.
-	PaperFeedsBefore int `json:"paper_feeds_before,omitempty"`
-	SeriesNo   *int   `json:"series_no,omitempty"` // nil bei nicht zaehlenden Schuessen (Reject/pos_invalid)
+	PaperFeedsBefore int  `json:"paper_feeds_before,omitempty"`
+	SeriesNo         *int `json:"series_no,omitempty"` // nil bei nicht zaehlenden Schuessen (Reject/pos_invalid)
 }
 
 // ----------------------------------------------------------------------------
@@ -546,6 +557,21 @@ func main() {
 			log.Fatalf("FATAL: esp32_psk_hex ungueltig (muss Hex sein): %v", err)
 		}
 	}
+	// Schluessel fuer die Kommunikation mit dem Server (standpc_sig.go):
+	// alle Aufrufe an server_url werden signiert.
+	var serverPSK []byte
+	if cfg.ServerPSKHex != "" {
+		serverPSK, err = hex.DecodeString(strings.TrimSpace(cfg.ServerPSKHex))
+		if err != nil || len(serverPSK) < 16 {
+			log.Fatalf("FATAL: server_psk_hex ungueltig (mind. 32 Hex-Zeichen)")
+		}
+		if u, perr := url.Parse(cfg.ServerURL); perr == nil && u.Host != "" {
+			http.DefaultTransport = &sigTransport{psk: serverPSK, host: u.Host, base: http.DefaultTransport}
+		}
+	} else if cfg.ServerURL != "" && !cfg.Standalone {
+		log.Printf("WARNUNG: server_psk_hex nicht konfiguriert - Kommunikation mit dem Server unsigniert")
+	}
+
 	link := NewDeviceLink(esp32PSK)
 	cmds := NewCommandManager(link)
 	deviceState := NewDeviceState()
@@ -606,6 +632,10 @@ func main() {
 
 	web := NewWebServer(cfg, dc.Disciplines, targets, *fontSizes, fontFile,
 		cmds, deviceState, adminPasswordHash, adminPasswordFile)
+	web.serverPSK = serverPSK
+	if p, err := filepath.Abs(*cfgPath); err == nil {
+		web.link.cfgPath = p // Anbindung aenderbar (linkconfig.go)
+	}
 	deviceState.SetCalDoneHandler(func(c CalTelegram) {
 		web.uploadCalibrationBackup(c)
 		web.requestConfigSnapshot() // neue Offsets auch im Konfigurationsverlauf festhalten
@@ -735,6 +765,12 @@ func main() {
 	}
 
 	close(rawCh)
+	if restartRequested.Load() {
+		// neue Anbindung (linkconfig.go): Exit-Code != 0, systemd startet
+		// den Dienst wegen Restart=on-failure neu
+		log.Printf("Beendet fuer Neustart (Exit-Code %d).", restartExitCode)
+		os.Exit(restartExitCode)
+	}
 	log.Printf("Beendet.")
 }
 

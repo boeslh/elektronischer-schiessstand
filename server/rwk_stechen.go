@@ -223,11 +223,11 @@ func (s *Store) StartStechen(ctx context.Context, laneNos []int) (int, error) {
 			round, l.ParentID).Scan(&id); err != nil {
 			return 0, err
 		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO audit_log (action, session_id, lane_id, actor, details)
-			VALUES ('session_started', $1::uuid, $2::uuid, 'server',
-			        jsonb_build_object('stechen_no', $3::int, 'pair_no', $4::int))`,
-			id, l.LaneID, round, pair.No); err != nil {
+		laneID := l.LaneID
+		if err := writeAudit(ctx, tx, auditEntry{
+			Action: "session_started", SessionID: &id, LaneID: &laneID,
+			Details: map[string]any{"stechen_no": round, "pair_no": pair.No},
+		}); err != nil {
 			return 0, err
 		}
 	}

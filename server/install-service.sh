@@ -59,6 +59,21 @@ if [[ -z "${WERTMASCHINE_PSK_HEX}" ]]; then
   echo "==> Neuen Wertmaschine-PSK erzeugt (in ${ENV_FILE} gespeichert)."
 fi
 
+# ── Stand-PC-Schluessel (statisch, siehe server/standpc_auth.go): bestehenden
+# Wert wiederverwenden, sonst einmalig erzeugen - muss mit "server_psk_hex"
+# in jeder Stand-PC-Konfiguration dieser Anlage uebereinstimmen. Bewusst
+# nicht ueber die Oberflaeche aenderbar (kein Aussperren moeglich).
+STANDPC_PSK_HEX=""
+STANDPC_AUTH=""
+if [[ -f "${ENV_FILE}" ]]; then
+  STANDPC_PSK_HEX="$(grep -oP '(?<=SCHIESSSTAND_STANDPC_PSK=).*' "${ENV_FILE}" || true)"
+  STANDPC_AUTH="$(grep -oP '(?<=SCHIESSSTAND_STANDPC_AUTH=).*' "${ENV_FILE}" || true)"
+fi
+if [[ -z "${STANDPC_PSK_HEX}" ]]; then
+  STANDPC_PSK_HEX="$(openssl rand -hex 32)"
+  echo "==> Neuen Stand-PC-Schluessel erzeugt (in ${ENV_FILE} gespeichert)."
+fi
+
 # ── Root prüfen ─────────────────────────────────────────────────────────────
 if [[ $EUID -ne 0 ]]; then
   echo "Bitte mit sudo ausführen: sudo $0" >&2
@@ -113,7 +128,9 @@ cat > "${ENV_FILE}" << EOF
 SCHIESSSTAND_DSN=${DSN}
 SCHIESSSTAND_LISTEN=${LISTEN}
 SCHIESSSTAND_WERTMASCHINE_PSK=${WERTMASCHINE_PSK_HEX}
+SCHIESSSTAND_STANDPC_PSK=${STANDPC_PSK_HEX}
 EOF
+[[ -n "${STANDPC_AUTH}" ]] && echo "SCHIESSSTAND_STANDPC_AUTH=${STANDPC_AUTH}" >> "${ENV_FILE}"
 chmod 640 "${ENV_FILE}"
 chown "root:${RUN_USER}" "${ENV_FILE}"
 echo "    OK (Berechtigungen: root:${RUN_USER} 640)"
@@ -170,6 +187,8 @@ echo "==> Installation abgeschlossen."
 echo ""
 echo "    Wertmaschine-PSK (fuer wertmaschine/install-service.sh --psk-hex auf"
 echo "    einem anderen Rechner): ${WERTMASCHINE_PSK_HEX}"
+echo "    Stand-PC-Schluessel (server_psk_hex fuer Stand-PCs auf anderen"
+echo "    Rechnern): ${STANDPC_PSK_HEX}"
 echo ""
 echo "    Nützliche Befehle:"
 echo "    sudo systemctl status  ${SERVICE_NAME}"

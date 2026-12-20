@@ -248,7 +248,7 @@ func (a *APIServer) updateDevices(ctx context.Context, fw *releaseFirmware) []up
 	rows.Close()
 
 	var wg sync.WaitGroup
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := standpcHTTPClient(3 * time.Second)
 	for i := range out {
 		if urls[i] == "" {
 			out[i].Level, out[i].Note = "unbekannt", "Stand-PC hat sich noch nicht gemeldet"

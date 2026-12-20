@@ -270,22 +270,57 @@ Adapters, GPIO32 ← TX, GND; 3,3-V-Pegel, 115200 8N1 ohne Flusskontrolle).
 Stand-PC verbindet sich dorthin), Registrier-/Heartbeat-Pakete und
 Modbus-Funktionen des Adapters aus, Web-Oberfläche mit Passwort.
 
-**Stand-PC einstellen** (`config.json` des Stands):
+**Stand-PC einstellen:** Mit welchem Adapter sich ein Stand-PC verbindet,
+steht in seiner Konfigurationsdatei. Läuft der Stand-PC auf dem
+Server-Rechner, ist das `standpc/config-laneNN.json` (z. B.
+`config-lane05.json` für Stand 5), sonst `standpc/config.json`. Ändern lässt
+sie sich auf drei Wegen:
+
+- **Server-Oberfläche:** [Einstellungen](08-verwaltung.md#einstellungen) →
+  **Anbindung der Messplatinen** (nur Admin). Je Stand stehen die aktuelle
+  Anbindung, die neue Einstellung und die Adapteradresse; **Schema** trägt
+  die Adresse nach dem IP-Schema ein, **Setzen** legt einen Auftrag an. Der
+  Stand-PC holt ihn beim nächsten Abgleich (alle 3 s) ab; unter der aktuellen
+  Anbindung steht „wird übernommen …“ und danach „✓ übernommen“ oder den Fehler.
+- **Admin-Oberfläche des Stand-PCs:** Reiter **Netzwerk** → **Anbindung an
+  diesen Stand-PC**, mit **Vorschlag** für die Adresse nach dem IP-Schema und
+  **Speichern und neu starten**. Danach neu anmelden.
+- **von Hand** in der Datei, dann `sudo systemctl restart
+  schiessstand-standpc-lane05`.
+
+In den ersten beiden Fällen schreibt der Stand-PC die Datei selbst (die
+übrigen Einträge bleiben unverändert, die vorherige Fassung liegt daneben als
+`.bak`) und beendet sich. systemd startet den Dienst nach etwa 10 Sekunden
+neu (`Restart=on-failure`); dafür sind keine Root-Rechte nötig. Läuft der
+Stand-PC nicht als systemd-Dienst, wird nur gespeichert und muss von Hand neu
+gestartet werden. Beim eingebauten Stand-PC der Android-App wird der Adapter
+in den Einstellungen der App eingetragen.
 
 | Eintrag | Bedeutung |
 |---|---|
 | `"transport": "adapter"` | nur Adapter (Gerät auf `TRANSPORTMODE=SERIAL`) |
 | `"transport": "tcp+adapter"` | WLAN und Adapter parallel (`HYBRID`) – doppelte Telegramme werden aussortiert |
-| `"adapter_addr": "192.168.2.50:8234"` | Adresse und Port des Adapters |
+| `"adapter_addr": "192.168.9.75:1000"` | IP-Adresse und Port des Adapters (hier Stand 5) |
 | `"adapter_auth": false` | nur zusammen mit `SET LINKAUTH=0` am Gerät (sonst weglassen, Telegramme bleiben signiert) |
 
-Neuer Stand: `./create-lane.sh --lane 5 --adapter 192.168.2.55:8234`. In der
-Android-App (eingebauter Stand-PC) gibt es dafür das Feld
-„Serial-to-Ethernet-Adapter“; WLAN bleibt dort zusätzlich aktiv.
+Nach dem [IP-Adressschema](10-kommunikation.md#ip-adressschema) bekommt der
+Adapter von Stand N die Adresse **192.168.9.(70 + N)**, also Stand 1 =
+192.168.9.71, Stand 5 = 192.168.9.75. Am Adapter selbst werden diese feste
+IP, Gateway 192.168.9.1 und der TCP-Server-Port 1000 eingestellt.
+
+Ob die Verbindung steht, zeigt die Admin-Seite des Stand-PCs (Übersicht:
+„Adapter …: verbunden“).
+
+Neuer Stand: `./create-lane.sh --lane 5 --adapter auto` trägt die Adresse
+nach dem Schema ein (192.168.9.75:1000); eine abweichende Adresse geht mit
+`--adapter <IP>:<Port>`. In der Android-App (eingebauter Stand-PC) gibt es
+dafür das Feld „Serial-to-Ethernet-Adapter“; WLAN bleibt dort zusätzlich
+aktiv.
 
 **Umstellen eines Geräts** (Admin-Seite → Netzwerk):
 
-1. Stand-PC auf `tcp+adapter` einstellen und neu starten.
+1. Stand-PC auf „WLAN + Serial-to-Ethernet-Adapter“ (`tcp+adapter`) umstellen
+   (siehe oben, er startet dabei neu).
 2. `TRANSPORTMODE=HYBRID`, Neustart des Geräts, **Bestätigen**. Die
    Statuszeile „Verbindung Stand-PC“ muss jetzt Lebenszeichen über den
    Adapter zeigen.

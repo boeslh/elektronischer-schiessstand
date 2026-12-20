@@ -122,7 +122,7 @@ func (a *APIServer) pushFontSizes(w http.ResponseWriter, r *http.Request) (any, 
 		return nil, err
 	}
 	data, _ := json.Marshal(fs)
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := standpcHTTPClient(5 * time.Second)
 
 	var results []fontSizesPushResult
 	for _, l := range lanes {
@@ -219,7 +219,7 @@ func (a *APIServer) pushStandpcAdminPasswordHash(w http.ResponseWriter, r *http.
 		return nil, err
 	}
 	data, _ := json.Marshal(map[string]string{"hash": hash})
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := standpcHTTPClient(5 * time.Second)
 
 	var results []fontSizesPushResult
 	for _, l := range lanes {

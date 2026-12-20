@@ -30,6 +30,8 @@
 /standpc/simulator/simulator
 /standpc/config.json
 /standpc/config-lane*.json
+/standpc/config*.json.bak
+/standpc/.config*.json.tmp
 /standpc/font_sizes.json
 /standpc/admin_password_hash.json
 /standpc/shotlog/
@@ -67,3 +69,4 @@
 
 # ---- standanzeige: eingebauter Stand-PC (build-standpc.sh) ----
 /standanzeige/android/app/src/main/jniLibs/
+/standpc/geloeschte-staende/

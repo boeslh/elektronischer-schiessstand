@@ -176,13 +176,33 @@ func (s *Store) RecordExternalResult(ctx context.Context, sessionID, granularity
 		shotNo++
 	}
 
-	action := "manual_score_entry"
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (action, session_id, actor, details)
-		VALUES ($1::action_type, $2::uuid, $3::text,
-		        jsonb_build_object('source',$4::text,'granularity',$5::text,'count',$6::int))`,
-		action, sessionID, actor, source, granularity, len(shots),
-	); err != nil {
+	werte := make([]map[string]any, 0, len(shots))
+	for _, in := range shots {
+		w := map[string]any{}
+		if in.Ring != nil {
+			w["ring"] = *in.Ring
+		}
+		if in.Decimal != nil {
+			w["zehntel"] = *in.Decimal
+		}
+		if in.Teiler != nil {
+			w["teiler"] = *in.Teiler
+		}
+		if in.Count > 1 {
+			w["anzahl"] = in.Count
+		}
+		if in.SeriesNo != nil {
+			w["serie"] = *in.SeriesNo
+		}
+		werte = append(werte, w)
+	}
+	details := map[string]any{"source": source, "granularity": granularity, "count": len(shots),
+		"werte": werte, "summe_neu": sessionErgebnis(ctx, tx, sessionID)}
+	if h := auditVorherOf(ctx); h != nil && h.ergebnis != nil {
+		details["summe_alt"] = h.ergebnis
+	}
+	if err := writeAudit(ctx, tx, auditEntry{Action: "manual_score_entry", SessionID: &sessionID,
+		Actor: actor, Details: details}); err != nil {
 		return err
 	}
 
@@ -268,6 +288,11 @@ func (s *Store) checkOverwrite(ctx context.Context, existingSessionID string, co
 	if !confirmOverwrite {
 		return ErrResultExists
 	}
+	// abgeloestes Ergebnis fuers Protokoll merken (RecordExternalResult)
+	if h := auditVorherOf(ctx); h != nil {
+		h.ergebnis = sessionErgebnis(ctx, s.pool, existingSessionID)
+		h.ergebnis["session_id"] = existingSessionID
+	}
 	return s.SetSessionStatus(ctx, existingSessionID, "aborted")
 }
 
@@ -292,6 +317,7 @@ func (s *Store) abortOnFailure(ctx context.Context, sessionID string) {
 func (s *Store) RecordRundenwettkampfResult(ctx context.Context, starterID, granularity string,
 	shots []ManualShotInput, source, actor string, confirmOverwrite bool) (string, error) {
 
+	ctx, _ = withAuditVorher(ctx)
 	sessionID, err := s.newStarterSession(ctx, starterID, confirmOverwrite)
 	if err != nil {
 		return "", err
@@ -337,6 +363,7 @@ func (s *Store) newStarterSession(ctx context.Context, starterID string, confirm
 func (s *Store) RecordPreisschiessenResult(ctx context.Context, kaufScheibeID, granularity string,
 	shots []ManualShotInput, source, actor string, confirmOverwrite bool) (string, error) {
 
+	ctx, _ = withAuditVorher(ctx)
 	sessionID, err := s.newKaufScheibeSession(ctx, kaufScheibeID, confirmOverwrite)
 	if err != nil {
 		return "", err

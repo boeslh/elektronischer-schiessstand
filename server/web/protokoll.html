@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Protokoll – Schießstand</title>
+<style>
+  :root {
+    --bg:#12161b; --panel:#1b222b; --line:#2b3542; --text:#dce4ec;
+    --dim:#75879a; --acc:#4ab8a0; --warn:#ffb347; --err:#e05c5c;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+  header{border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:12px}
+  header a.back{color:var(--dim);text-decoration:none;font-size:1.2rem}
+  header a.back:hover{color:var(--text)}
+  h1{font-size:18px;margin:0}
+  main{flex:1;padding:24px;width:100%;max-width:1500px}
+  h2{font-size:11px;font-weight:600;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim);margin-bottom:14px}
+  .section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 22px;margin-bottom:22px}
+
+  .filters{display:flex;flex-wrap:wrap;gap:14px 18px;align-items:flex-end}
+  .filters label{display:block;font-size:11px;color:var(--dim);margin-bottom:4px}
+  input[type=date],input[type=search],input[type=number]{background:#12161b;color:var(--text);border:1px solid var(--line);
+    border-radius:6px;padding:7px 10px;font-size:13px}
+  input[type=search]{width:240px}
+  input:focus{outline:none;border-color:var(--acc)}
+  .kats{display:flex;flex-wrap:wrap;gap:6px}
+  .kat{border:1px solid var(--line);border-radius:14px;padding:5px 11px;font-size:12px;color:var(--dim);cursor:pointer;user-select:none}
+  .kat.on{border-color:var(--acc);color:var(--text);background:#1d3530}
+  .kat .n{opacity:.6}
+
+  .btn{background:var(--acc);border:none;border-radius:6px;color:#0d1a16;font-size:13px;font-weight:600;padding:8px 16px;cursor:pointer}
+  .btn:disabled{opacity:.4;cursor:default}
+  .btn-sec{background:none;border:1px solid var(--line);border-radius:6px;color:var(--dim);font-size:13px;padding:7px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+  .btn-sec:hover{border-color:var(--text);color:var(--text)}
+  .btn-danger{background:#7a1a1a;border:1px solid var(--err);border-radius:6px;color:var(--err);font-size:13px;font-weight:600;padding:8px 16px;cursor:pointer}
+  .btn-danger:disabled{opacity:.4;cursor:default}
+
+  .info{font-size:12px;color:var(--dim);margin:12px 0 0}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;padding:7px 8px;font-size:11px;font-weight:600;letter-spacing:.6px;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:7px 8px;border-bottom:1px solid #1f2a35;vertical-align:top}
+  td.zeit{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--dim)}
+  td.stand{text-align:center}
+  td.ip{font-family:ui-monospace,monospace;font-size:12px;color:var(--dim);white-space:nowrap}
+  tr.row{cursor:pointer}
+  tr.row:hover td{background:#1f2a35}
+  tr.det td{background:#151b21;font-family:ui-monospace,monospace;font-size:12px;white-space:pre-wrap;color:var(--dim);word-break:break-all}
+  .tag{display:inline-block;border-radius:4px;padding:1px 7px;font-size:11px;font-weight:600;white-space:nowrap}
+  .k-schuesse{background:#3a2a10;color:var(--warn)}
+  .k-ergebnisse{background:#2a2440;color:#b9a6ff}
+  .k-import{background:#22283a;color:#9fb4e8}
+  .k-wertmaschine{background:#2e2238;color:#e0a6f0}
+  .k-anwesenheit{background:#1e2e22;color:#8fd19e}
+  .k-kasse{background:#10302a;color:var(--acc)}
+  .k-loeschen{background:#3a1515;color:var(--err)}
+  .k-durchgaenge{background:#1f2a35;color:var(--dim)}
+  .k-verwaltung{background:#1a2a3a;color:#7fb8ff}
+  .k-sonstiges{background:#1f2a35;color:var(--dim)}
+  .pager{display:flex;gap:10px;align-items:center;margin-top:14px;font-size:13px;color:var(--dim)}
+  .msg{font-size:13px;padding:9px 13px;border-radius:6px;margin-top:10px}
+  .msg.ok{background:#0d2418;color:#3dcc6e;border:1px solid #1a3a20}
+  .msg.err{background:#2a1010;color:var(--err);border:1px solid #4a1a1a}
+  .msg.warn{background:#2a2010;color:var(--warn);border:1px solid #4a3a1a}
+  #sec-purge{display:none}
+  .purge-row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+  .purge-row input{width:110px}
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="/" title="Zur Startseite">&#8592;</a>
+  <h1>Protokoll</h1>
+</header>
+
+<main>
+  <div class="section">
+    <div class="filters">
+      <div><label for="f-von">Von</label><input type="date" id="f-von"></div>
+      <div><label for="f-bis">Bis</label><input type="date" id="f-bis"></div>
+      <div><label for="f-q">Suche</label>
+        <input type="search" id="f-q" placeholder="Schütze, Preisschießen, Wettkampf, Rolle, IP …"></div>
+      <div><label>Bereiche</label><div class="kats" id="kats"></div></div>
+      <div style="display:flex;gap:8px">
+        <button class="btn" onclick="laden(0)">Anzeigen</button>
+        <a class="btn-sec" id="csv" href="#">CSV-Export</a>
+      </div>
+    </div>
+    <p class="info">Ein Klick auf eine Zeile zeigt alle gespeicherten Details. Einträge lassen sich nicht ändern und erst nach 365 Tagen löschen.</p>
+  </div>
+
+  <div class="section">
+    <table>
+      <thead><tr>
+        <th>Zeit</th><th>Bereich</th><th>Aktion</th><th>Beschreibung</th><th>Schütze</th>
+        <th>Stand</th><th>Wettkampf / Preisschießen</th><th>Rolle</th><th>Gerät (IP)</th>
+      </tr></thead>
+      <tbody id="tbody"><tr><td colspan="9" style="color:var(--dim)">Lade …</td></tr></tbody>
+    </table>
+    <div class="pager">
+      <button class="btn-sec" id="prev" onclick="laden(offset - LIMIT)">‹ Neuere</button>
+      <span id="pinfo"></span>
+      <button class="btn-sec" id="next" onclick="laden(offset + LIMIT)">Ältere ›</button>
+    </div>
+  </div>
+
+  <div class="section" id="sec-purge">
+    <h2>Alte Einträge löschen</h2>
+    <div class="purge-row">
+      <div><label for="p-tage" style="display:block;font-size:11px;color:var(--dim);margin-bottom:4px">Älter als (Tage, mindestens 365)</label>
+        <input type="number" id="p-tage" min="365" step="1" value="400"></div>
+      <button class="btn-sec" onclick="purgeVorschau()">Vorschau</button>
+      <button class="btn-danger" id="p-go" disabled onclick="purge()">Löschen</button>
+    </div>
+    <p class="info">Vor dem Löschen wird automatisch ein Datenbank-Backup angelegt. Die Bereinigung selbst wird protokolliert. Einträge der letzten 365 Tage sind gegen Löschen geschützt.</p>
+    <div id="p-msg"></div>
+  </div>
+</main>
+
+<script>
+const LIMIT = 200;
+let offset = 0;
+let vorschau = null;
+const KATS = [
+  ['schuesse', 'Schüsse'], ['ergebnisse', 'Ergebnisse'], ['import', 'Import'],
+  ['wertmaschine', 'Wertmaschine'], ['anwesenheit', 'Anwesenheit'], ['kasse', 'Kasse'],
+  ['loeschen', 'Löschen'], ['verwaltung', 'Anmeldung & Verwaltung'], ['durchgaenge', 'Durchgänge'],
+];
+const KAT_LABEL = Object.fromEntries(KATS);
+// Durchgänge (Start/Ende jeder Scheibe) sind sehr zahlreich - standardmäßig aus.
+const aktiv = new Set(['schuesse', 'ergebnisse', 'import', 'wertmaschine', 'anwesenheit', 'kasse', 'loeschen', 'verwaltung']);
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderKats() {
+  document.getElementById('kats').innerHTML = KATS.map(([k, l]) =>
+    `<span class="kat ${aktiv.has(k) ? 'on' : ''}" data-k="${k}">${l}</span>`).join('');
+  document.querySelectorAll('.kat').forEach(el => el.onclick = () => {
+    const k = el.dataset.k;
+    aktiv.has(k) ? aktiv.delete(k) : aktiv.add(k);
+    renderKats();
+    laden(0);
+  });
+}
+
+function params() {
+  const p = new URLSearchParams();
+  const von = document.getElementById('f-von').value, bis = document.getElementById('f-bis').value;
+  const q = document.getElementById('f-q').value.trim();
+  if (von) p.set('von', von);
+  if (bis) p.set('bis', bis);
+  if (q) p.set('q', q);
+  // keine Auswahl = nichts anzeigen statt alles
+  p.set('kategorien', aktiv.size ? [...aktiv].join(',') : 'verwaltung');
+  return p;
+}
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || String(r.status));
+  return j;
+}
+
+let zeilen = [];
+async function laden(off) {
+  offset = Math.max(0, off || 0);
+  const p = params();
+  document.getElementById('csv').href = '/api/protokoll.csv?' + p.toString();
+  if (!aktiv.size) {
+    document.getElementById('tbody').innerHTML = '<tr><td colspan="9" style="color:var(--dim)">Kein Bereich ausgewählt.</td></tr>';
+    document.getElementById('pinfo').textContent = '';
+    return;
+  }
+  p.set('limit', LIMIT); p.set('offset', offset);
+  const tb = document.getElementById('tbody');
+  try {
+    const res = await api('/api/protokoll?' + p.toString());
+    zeilen = res.zeilen || [];
+    if (!zeilen.length) {
+      tb.innerHTML = '<tr><td colspan="9" style="color:var(--dim)">Keine Einträge.</td></tr>';
+    } else {
+      tb.innerHTML = zeilen.map((z, i) => `
+        <tr class="row" data-i="${i}">
+          <td class="zeit">${esc(new Date(z.zeit).toLocaleString('de-DE'))}</td>
+          <td><span class="tag k-${esc(z.kategorie)}">${esc(KAT_LABEL[z.kategorie] || z.kategorie)}</span></td>
+          <td>${esc(z.bezeichnung)}</td>
+          <td>${esc(z.text)}</td>
+          <td>${esc(z.schuetze)}</td>
+          <td class="stand">${z.stand ?? ''}</td>
+          <td>${esc(z.bezug)}</td>
+          <td>${esc(z.rolle)}</td>
+          <td class="ip">${esc(z.ip)}</td>
+        </tr>`).join('');
+      tb.querySelectorAll('tr.row').forEach(tr => tr.onclick = () => toggleDetail(tr));
+    }
+    const bis = Math.min(offset + LIMIT, res.gesamt);
+    document.getElementById('pinfo').textContent =
+      res.gesamt ? `${offset + 1}–${bis} von ${res.gesamt}` : '';
+    document.getElementById('prev').disabled = offset === 0;
+    document.getElementById('next').disabled = offset + LIMIT >= res.gesamt;
+  } catch (e) {
+    tb.innerHTML = `<tr><td colspan="9" style="color:var(--err)">Fehler: ${esc(e.message)}</td></tr>`;
+  }
+}
+
+function toggleDetail(tr) {
+  const next = tr.nextElementSibling;
+  if (next && next.classList.contains('det')) { next.remove(); return; }
+  const z = zeilen[+tr.dataset.i];
+  const d = document.createElement('tr');
+  d.className = 'det';
+  d.innerHTML = `<td colspan="9">${esc(JSON.stringify({aktion: z.aktion, id: z.id, ...z.details}, null, 2))}</td>`;
+  tr.after(d);
+}
+
+async function purgeVorschau() {
+  const msg = document.getElementById('p-msg');
+  const go = document.getElementById('p-go');
+  go.disabled = true; vorschau = null;
+  try {
+    const tage = +document.getElementById('p-tage').value;
+    const v = await api('/api/protokoll/bereinigen?tage=' + tage);
+    vorschau = v;
+    if (!v.anzahl) {
+      msg.innerHTML = `<div class="msg ok">Keine Einträge vor dem ${esc(new Date(v.grenze).toLocaleDateString('de-DE'))}.</div>`;
+      return;
+    }
+    msg.innerHTML = `<div class="msg warn">${v.anzahl} Einträge vor dem ${esc(new Date(v.grenze).toLocaleDateString('de-DE'))}
+      (ältester vom ${esc(new Date(v.aeltester).toLocaleDateString('de-DE'))}) würden gelöscht.</div>`;
+    go.disabled = false;
+  } catch (e) {
+    msg.innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
+  }
+}
+
+async function purge() {
+  if (!vorschau) return;
+  if (!confirm(`${vorschau.anzahl} Protokolleinträge älter als ${vorschau.tage} Tage endgültig löschen?\nVorher wird ein Backup angelegt.`)) return;
+  const msg = document.getElementById('p-msg');
+  document.getElementById('p-go').disabled = true;
+  try {
+    const r = await api('/api/protokoll/bereinigen', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({tage: vorschau.tage})});
+    msg.innerHTML = `<div class="msg ok">${r.geloescht} Einträge gelöscht. Backup: ${esc(r.backup)}</div>`;
+    vorschau = null;
+    laden(0);
+  } catch (e) {
+    msg.innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
+  }
+}
+
+document.getElementById('p-tage').addEventListener('input', () => {
+  document.getElementById('p-go').disabled = true; vorschau = null;
+  document.getElementById('p-msg').innerHTML = '';
+});
+document.getElementById('f-q').addEventListener('keydown', e => { if (e.key === 'Enter') laden(0); });
+['f-von', 'f-bis'].forEach(id => document.getElementById(id).addEventListener('change', () => laden(0)));
+
+(async function init() {
+  const heute = new Date();
+  const vor30 = new Date(heute.getTime() - 30 * 86400000);
+  const iso = d => d.toLocaleDateString('sv-SE');
+  document.getElementById('f-von').value = iso(vor30);
+  document.getElementById('f-bis').value = iso(heute);
+  renderKats();
+  laden(0);
+  try {
+    const role = await api('/api/role');
+    if (role.role_key === 'admin') document.getElementById('sec-purge').style.display = 'block';
+  } catch (e) {}
+})();
+</script>
+<script src="/role.js"></script>
+</body>
+</html>

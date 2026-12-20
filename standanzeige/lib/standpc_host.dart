@@ -60,7 +60,7 @@ class StandPcHost {
     return Map<String, dynamic>.from(r as Map);
   }
 
-  /// IPv4-Adressen dieses Geraets, z.B. "192.168.2.50 (wlan0)".
+  /// IPv4-Adressen dieses Geraets, z.B. "192.168.9.121 (wlan0)".
   static Future<List<String>> addresses() async {
     final r = await _ch.invokeMethod('addresses');
     return List<String>.from(r as List);

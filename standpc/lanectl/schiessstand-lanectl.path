@@ -1,0 +1,9 @@
+[Unit]
+Description=Schiessstand: Auftrag zum Anlegen/Löschen lokaler Stand-PC-Dienste abarbeiten
+
+[Path]
+PathExists=/var/lib/schiessstand-lanectl/request
+Unit=schiessstand-lanectl.service
+
+[Install]
+WantedBy=multi-user.target

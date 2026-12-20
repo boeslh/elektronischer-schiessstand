@@ -20,7 +20,8 @@
 #   --lane N           Stand-Nummer (Pflicht, 1–99)
 #   --transport MODE   serial | tcp | both | adapter | tcp+adapter  (Standard: tcp)
 #   --serial-port DEV  Serieller Port, z.B. /dev/ttyUSB1  (nur bei serial/both)
-#   --adapter H:P      Serial-to-Ethernet-Adapter (TCP-Server), z.B. 192.168.2.50:8234
+#   --adapter H:P      Serial-to-Ethernet-Adapter (TCP-Server), z.B. 192.168.9.75:1000
+#                      "auto" = Adresse nach IP-Schema: 192.168.9.(70+N):1000
 #                      (setzt --transport adapter, falls nicht anders angegeben)
 #   --http-port PORT   Überschreibt auto-berechneten HTTP-Port
 #   --tcp-port  PORT   Überschreibt auto-berechneten ESP32-TCP-Port
@@ -31,7 +32,7 @@
 #   ./create-lane.sh --lane 2
 #   ./create-lane.sh --lane 3 --transport serial --serial-port /dev/ttyUSB2
 #   ./create-lane.sh --lane 4 --install
-#   ./create-lane.sh --lane 5 --adapter 192.168.2.55:8234
+#   ./create-lane.sh --lane 5 --adapter auto            (→ 192.168.9.75:1000)
 # ============================================================================
 set -euo pipefail
 
@@ -106,6 +107,15 @@ fi
 if ! [[ "$LANE_NO" =~ ^[0-9]+$ ]] || [[ $LANE_NO -lt 1 ]] || [[ $LANE_NO -gt 99 ]]; then
   echo "FEHLER: Lane-Nummer muss zwischen 1 und 99 liegen." >&2
   exit 1
+fi
+
+# ── Adapter-Adresse nach IP-Schema (docs/10-kommunikation.md) ─────────────────
+# ETH2Serial-Adapter: 192.168.9.71–120, Stand N = 192.168.9.(70+N), Port 1000
+if [[ "$ADAPTER" == "auto" ]]; then
+  if [[ $LANE_NO -gt 50 ]]; then
+    echo "FEHLER: --adapter auto gilt nur für Stand 1–50 (192.168.9.71–120)." >&2; exit 1
+  fi
+  ADAPTER="192.168.9.$((70 + LANE_NO)):1000"
 fi
 
 # ── Ports automatisch berechnen ───────────────────────────────────────────────

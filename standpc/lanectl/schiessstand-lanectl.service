@@ -1,0 +1,7 @@
+[Unit]
+Description=Schiessstand: lokalen Stand-PC-Dienst anlegen bzw. löschen (Einstellungen → Stände)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/schiessstand-lanectl
+TimeoutStartSec=5min

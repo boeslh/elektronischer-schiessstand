@@ -18,6 +18,7 @@ und die Apps.
 | [10. Kommunikation der Komponenten](10-kommunikation.md) | Ports, Datenbankzugriffe, Kommunikation eines Stands (ESP32, Stand-PC, Server), Auslösen von Aktionen, Datenflüsse, Absicherung; Diagramm auch als draw.io-Datei |
 | [11. Online-Anzeige im Internet](11-online.md) | Preisschießen und Rundenwettkämpfe mehrerer Vereine im Internet: Einrichtung, übertragene Daten, Verwaltung, Sicherheit |
 | [12. Spiele](12-spiele.md) | Spiele für bis zu 8 Schützen, der Schuss ersetzt den Würfel: Schlammrennen, Pferderennen, Fuchsjagd, Ringkampf, Tauziehen, Turmbau, Spielscheibe; Anzeige am Stand und auf dem Bildschirm |
+| [13. Installation](13-installation.md) | Voraussetzungen und Pakete, install.sh, Dienste und Ports nach der Installation, Firmware aufspielen, Messplatine per USB einrichten, Stände über WLAN, Serial-to-Ethernet-Adapter oder USB |
 
 ## Hinweise
 

@@ -46,20 +46,27 @@ import (
 var webFS embed.FS
 
 type APIServer struct {
-	store           *Store
-	live            *LiveHub
-	listen          string
-	dsn             string // fuer pg_dump/pg_restore (Import/Export-Kachel, siehe backup.go)
-	backupDir       string
-	migrationsDir   string       // fuer ApplyPendingMigrations nach einem Full Restore, siehe backup.go/migrations.go
-	liveStates      sync.Map     // key=laneNo(int) → LaneLiveState
-	wertmaschinePSK []byte       // siehe wertmaschine_auth.go
-	spiele          *SpielEngine // Kachel Spiele, siehe spiele.go
+	store               *Store
+	live                *LiveHub
+	listen              string
+	dsn                 string // fuer pg_dump/pg_restore (Import/Export-Kachel, siehe backup.go)
+	backupDir           string
+	migrationsDir       string           // fuer ApplyPendingMigrations nach einem Full Restore, siehe backup.go/migrations.go
+	liveStates          sync.Map         // key=laneNo(int) → LaneLiveState
+	links               laneLinks        // Auftraege zur Anbindung der Messplatinen (lanelink.go)
+	wertmaschinePSK     []byte           // siehe wertmaschine_auth.go
+	standpcPSK          []byte           // SCHIESSSTAND_STANDPC_PSK, siehe standpc_auth.go
+	standpcAuthOptional bool             // SCHIESSSTAND_STANDPC_AUTH=optional
+	standpcAuth         standpcAuthState // zuletzt beobachtete Signatur je Stand
+	spiele              *SpielEngine     // Kachel Spiele, siehe spiele.go
 }
 
 func NewAPIServer(store *Store, live *LiveHub, listen, dsn, backupDir, migrationsDir string, wertmaschinePSK []byte) *APIServer {
-	return &APIServer{store: store, live: live, listen: listen, dsn: dsn, backupDir: backupDir, migrationsDir: migrationsDir, wertmaschinePSK: wertmaschinePSK,
+	a := &APIServer{store: store, live: live, listen: listen, dsn: dsn, backupDir: backupDir, migrationsDir: migrationsDir, wertmaschinePSK: wertmaschinePSK,
 		spiele: NewSpielEngine(store)}
+	a.linkInit()
+	a.loadStandpcPSK()
+	return a
 }
 
 func serveHTML(fsys fs.FS, name string) http.HandlerFunc {
@@ -129,6 +136,13 @@ func (a *APIServer) Run(ctx context.Context) error {
 		serveHTML(webSub, "benutzerverwaltung.html")(w, r)
 	})
 
+	// Protokoll (protokoll.go): Anzeige mit Kachel, Bereinigung nur Admin
+	mux.HandleFunc("GET /protokoll", a.serveHTMLGated(webSub, "protokoll.html", "protokoll"))
+	mux.HandleFunc("GET /api/protokoll", a.h(a.withTile("protokoll", a.getProtokoll)))
+	mux.HandleFunc("GET /api/protokoll.csv", a.getProtokollCSV)
+	mux.HandleFunc("GET /api/protokoll/bereinigen", a.h(a.withAdmin(a.getProtokollBereinigen)))
+	mux.HandleFunc("POST /api/protokoll/bereinigen", a.h(a.withAdmin(a.postProtokollBereinigen)))
+
 	mux.HandleFunc("GET /api/admin/backups", a.h(a.listBackupsHandler))
 	mux.HandleFunc("POST /api/admin/backups", a.h(a.createBackupHandler))
 	mux.HandleFunc("GET /api/admin/backups/{filename}/download", a.downloadBackupHandler)
@@ -154,8 +168,8 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/firmware/build", a.h(a.postFirmwareBuild))
 	mux.HandleFunc("POST /api/firmware/ota", a.h(a.postFirmwareOTA))
 	mux.HandleFunc("GET /api/firmware/bin/{name}", a.getFirmwareBin)
-	mux.HandleFunc("GET /api/lanes/{no}/ota-job", a.h(a.getLaneOTAJob))
-	mux.HandleFunc("POST /api/lanes/{no}/ota-status", a.h(a.postLaneOTAStatus))
+	mux.HandleFunc("GET /api/lanes/{no}/ota-job", a.h(a.standpcOnly(a.getLaneOTAJob)))
+	mux.HandleFunc("POST /api/lanes/{no}/ota-status", a.h(a.standpcOnly(a.postLaneOTAStatus)))
 	mux.HandleFunc("GET /import-export", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := a.requireAdmin(w, r); err != nil {
 			writeAccessDeniedPage(w, err)
@@ -179,7 +193,15 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("GET /api/lanes", a.h(a.listLanes))
 	mux.HandleFunc("POST /api/lanes/init", a.h(a.initLanes))
 	mux.HandleFunc("GET /api/lanes/{no}/session", a.h(a.laneSession))
-	mux.HandleFunc("PUT /api/lanes/{no}/livestate", a.h(a.setLiveState))
+	mux.HandleFunc("PUT /api/lanes/{no}/livestate", a.h(a.standpcOnly(a.setLiveState)))
+	// Staende hinzufuegen/loeschen (lanes_admin.go)
+	mux.HandleFunc("GET /api/lane-admin", a.h(a.withAdmin(a.getLaneAdmin)))
+	mux.HandleFunc("POST /api/lane-admin", a.h(a.withAdmin(a.postLaneAdmin)))
+	mux.HandleFunc("DELETE /api/lane-admin/{no}", a.h(a.withAdmin(a.deleteLaneAdmin)))
+	mux.HandleFunc("GET /api/lane-links", a.h(a.listLaneLinks))
+	mux.HandleFunc("GET /api/standpc-auth", a.h(a.getStandpcAuth))
+	mux.HandleFunc("PUT /api/lane-links/{no}", a.h(a.putLaneLink))
+	mux.HandleFunc("DELETE /api/lane-links/{no}", a.h(a.deleteLaneLink))
 	mux.HandleFunc("POST /api/lanes/{no}/assign", a.h(a.assignLane))
 	mux.HandleFunc("POST /api/lanes/stechen", a.h(a.startStechen))
 	mux.HandleFunc("POST /api/lanes/{no}/time-start", a.h(a.startLaneTime))
@@ -375,11 +397,11 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("GET /api/glueck/druck.pdf", a.glueckDruckPDF)
 	mux.HandleFunc("GET /api/disciplines", a.h(a.listDisciplines))
 	mux.HandleFunc("GET /api/disciplines/full", a.h(a.listDisciplinesFull))
-	mux.HandleFunc("POST /api/disciplines", a.h(a.createDiscipline))
-	mux.HandleFunc("PUT /api/disciplines/{id}", a.h(a.updateDiscipline))
-	mux.HandleFunc("DELETE /api/disciplines/{id}", a.h(a.deleteDiscipline))
-	mux.HandleFunc("POST /api/disciplines/rmiii-config-preview", a.h(a.disciplineRMIIIConfigPreview))
-	mux.HandleFunc("POST /api/disciplines/rmiv-config-preview", a.h(a.disciplineRMIVConfigPreview))
+	mux.HandleFunc("POST /api/disciplines", a.h(a.withTile("disciplines", a.createDiscipline)))
+	mux.HandleFunc("PUT /api/disciplines/{id}", a.h(a.withTile("disciplines", a.updateDiscipline)))
+	mux.HandleFunc("DELETE /api/disciplines/{id}", a.h(a.withTile("disciplines", a.deleteDiscipline)))
+	mux.HandleFunc("POST /api/disciplines/rmiii-config-preview", a.h(a.withTile("disciplines", a.disciplineRMIIIConfigPreview)))
+	mux.HandleFunc("POST /api/disciplines/rmiv-config-preview", a.h(a.withTile("disciplines", a.disciplineRMIVConfigPreview)))
 	mux.HandleFunc("POST /api/sessions/{id}/status", a.h(a.setSessionStatus))
 	mux.HandleFunc("GET /api/sessions/{id}/shots", a.h(a.sessionShots))
 	mux.HandleFunc("GET /api/sessions/{id}/pdf", a.getSessionPDF)
@@ -389,16 +411,16 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/sessions/{id}/apply-simulation", a.h(a.applySessionSimulation))
 
 	mux.HandleFunc("GET /simulator", a.serveHTMLGated(webSub, "simulator.html", "simulator"))
-	mux.HandleFunc("GET /api/sessions/{id}/simulator-shots", a.h(a.simulatorShots))
+	mux.HandleFunc("GET /api/sessions/{id}/simulator-shots", a.h(a.withTile("simulator", a.simulatorShots)))
 	mux.HandleFunc("GET /api/sessions/{id}/target-geometry", a.h(a.sessionTargetGeometry))
-	mux.HandleFunc("POST /api/sessions/{id}/simulate", a.h(a.simulateSession))
-	mux.HandleFunc("POST /api/sessions/{id}/calibrate", a.h(a.calibrateSession))
-	mux.HandleFunc("POST /api/sessions/{id}/calibrate-cluster9", a.h(a.calibrateCluster9))
-	mux.HandleFunc("POST /api/sessions/{id}/shots/{no}/solve-detail", a.h(a.solveShotDetail))
-	mux.HandleFunc("POST /api/sessions/{id}/simulator-export", a.h(a.exportSimulation))
-	mux.HandleFunc("POST /api/sessions/{id}/photo-calibrate", a.h(a.photoCalibrateSession))
-	mux.HandleFunc("POST /api/sessions/{id}/photo-calibrate-zones", a.h(a.photoCalibrateZones))
-	mux.HandleFunc("POST /api/sessions/{id}/photo-verify", a.h(a.photoVerifySession))
+	mux.HandleFunc("POST /api/sessions/{id}/simulate", a.h(a.withTile("simulator", a.simulateSession)))
+	mux.HandleFunc("POST /api/sessions/{id}/calibrate", a.h(a.withTile("simulator", a.calibrateSession)))
+	mux.HandleFunc("POST /api/sessions/{id}/calibrate-cluster9", a.h(a.withTile("simulator", a.calibrateCluster9)))
+	mux.HandleFunc("POST /api/sessions/{id}/shots/{no}/solve-detail", a.h(a.withTile("simulator", a.solveShotDetail)))
+	mux.HandleFunc("POST /api/sessions/{id}/simulator-export", a.h(a.withTile("simulator", a.exportSimulation)))
+	mux.HandleFunc("POST /api/sessions/{id}/photo-calibrate", a.h(a.withTile("simulator", a.photoCalibrateSession)))
+	mux.HandleFunc("POST /api/sessions/{id}/photo-calibrate-zones", a.h(a.withTile("simulator", a.photoCalibrateZones)))
+	mux.HandleFunc("POST /api/sessions/{id}/photo-verify", a.h(a.withTile("simulator", a.photoVerifySession)))
 	mux.HandleFunc("GET /api/sessions/{id}/photo", a.getSessionPhoto)
 	mux.HandleFunc("GET /api/sessions/{id}/photo/meta", a.h(a.getSessionPhotoMeta))
 	mux.HandleFunc("PUT /api/sessions/{id}/photo", a.h(a.putSessionPhoto))
@@ -414,25 +436,25 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("PUT /api/sessions/{id}/strip-photos/{no}/markers", a.h(a.putStripPhotoMarkers))
 	mux.HandleFunc("DELETE /api/sessions/{id}/strip-photos/{no}", a.h(a.deleteStripPhoto))
 	mux.Handle("GET /variable-auswertung.js", http.FileServer(http.FS(webSub)))
-	mux.HandleFunc("GET /api/simulator-configs", a.h(a.listSimulatorConfigs))
-	mux.HandleFunc("POST /api/simulator-configs", a.h(a.saveSimulatorConfig))
+	mux.HandleFunc("GET /api/simulator-configs", a.h(a.withTile("simulator", a.listSimulatorConfigs)))
+	mux.HandleFunc("POST /api/simulator-configs", a.h(a.withTile("simulator", a.saveSimulatorConfig)))
 	mux.HandleFunc("DELETE /api/simulator-configs/{id}", a.h(a.deleteSimulatorConfig))
 
 	mux.HandleFunc("GET /archiv", a.serveHTMLGated(webSub, "archiv.html", "archiv"))
 	mux.HandleFunc("GET /anzeigen", a.serveHTMLGated(webSub, "anzeigen.html", "anzeigen"))
 	mux.HandleFunc("GET /api/anzeige-config", a.h(a.listAnzeigeConfigs))
-	mux.HandleFunc("POST /api/anzeige-config", a.h(a.createAnzeigeConfig))
-	mux.HandleFunc("PUT /api/anzeige-config/{id}", a.h(a.updateAnzeigeConfig))
-	mux.HandleFunc("DELETE /api/anzeige-config/{id}", a.h(a.deleteAnzeigeConfig))
+	mux.HandleFunc("POST /api/anzeige-config", a.h(a.withTile("anzeigen", a.createAnzeigeConfig)))
+	mux.HandleFunc("PUT /api/anzeige-config/{id}", a.h(a.withTile("anzeigen", a.updateAnzeigeConfig)))
+	mux.HandleFunc("DELETE /api/anzeige-config/{id}", a.h(a.withTile("anzeigen", a.deleteAnzeigeConfig)))
 	mux.HandleFunc("GET /api/archive/events", a.h(a.listArchivedEvents))
 	mux.HandleFunc("POST /api/archive/export", a.archiveExport)
 	mux.HandleFunc("POST /api/archive/export-delete", a.archiveExportDelete)
 	mux.HandleFunc("POST /api/archive/import", a.archiveImport)
 
 	mux.HandleFunc("GET /standaktion", a.serveHTMLGated(webSub, "standaktion.html", "standaktion"))
-	mux.HandleFunc("PUT /api/lanes/{no}/standpc-url", a.h(a.setLaneStandpcURL))
+	mux.HandleFunc("PUT /api/lanes/{no}/standpc-url", a.h(a.withTile("settings", a.setLaneStandpcURL)))
 	mux.HandleFunc("GET /api/settings/standpc-dev-mode", a.h(a.getStandpcDevMode))
-	mux.HandleFunc("PUT /api/settings/standpc-dev-mode", a.h(a.setStandpcDevMode))
+	mux.HandleFunc("PUT /api/settings/standpc-dev-mode", a.h(a.withTile("settings", a.setStandpcDevMode)))
 	mux.HandleFunc("GET /api/settings/wettkampf-defaults", a.h(a.getWettkampfDefaults))
 	mux.HandleFunc("GET /api/online/settings", a.h(a.getOnlineSettings))
 	mux.HandleFunc("PUT /api/online/settings", a.h(a.putOnlineSettings))
@@ -443,12 +465,12 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("PUT /api/online/publications/{id}", a.h(a.putOnlinePublication))
 	mux.HandleFunc("DELETE /api/online/publications/{id}", a.h(a.deleteOnlinePublication))
 	mux.HandleFunc("GET /api/online/publications/{id}/vorschau", a.h(a.getOnlinePreview))
-	mux.HandleFunc("PUT /api/settings/wettkampf-defaults", a.h(a.putWettkampfDefaults))
+	mux.HandleFunc("PUT /api/settings/wettkampf-defaults", a.h(a.withTile("settings", a.putWettkampfDefaults)))
 	mux.HandleFunc("GET /api/settings/font-sizes", a.h(a.getFontSizes))
-	mux.HandleFunc("PUT /api/settings/font-sizes", a.h(a.setFontSizes))
-	mux.HandleFunc("POST /api/settings/font-sizes/push", a.h(a.pushFontSizes))
-	mux.HandleFunc("PUT /api/settings/standpc-admin-password", a.h(a.setStandpcAdminPassword))
-	mux.HandleFunc("POST /api/settings/standpc-admin-password/push", a.h(a.pushStandpcAdminPasswordHash))
+	mux.HandleFunc("PUT /api/settings/font-sizes", a.h(a.withTile("settings", a.setFontSizes)))
+	mux.HandleFunc("POST /api/settings/font-sizes/push", a.h(a.withTile("settings", a.pushFontSizes)))
+	mux.HandleFunc("PUT /api/settings/standpc-admin-password", a.h(a.withAdmin(a.setStandpcAdminPassword)))
+	mux.HandleFunc("POST /api/settings/standpc-admin-password/push", a.h(a.withAdmin(a.pushStandpcAdminPasswordHash)))
 	mux.HandleFunc("GET /api/settings/ergebnis-ausgabe", a.h(a.getAusgabeSettings))
 	mux.HandleFunc("PUT /api/settings/ergebnis-ausgabe", a.h(a.putAusgabeSettings))
 	mux.HandleFunc("POST /api/settings/ergebnis-ausgabe/test-mail", a.h(a.postAusgabeTestMail))
@@ -457,27 +479,27 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("PUT /api/settings/papierscheiben", a.h(a.putPapierSettings))
 	mux.HandleFunc("POST /api/settings/papierscheiben/test-label", a.h(a.postPapierTestLabel))
 	mux.HandleFunc("POST /api/settings/papierscheiben/printer-action", a.h(a.postPapierPrinterAction))
-	mux.HandleFunc("POST /api/esp32-calibrations", a.h(a.postESP32Calibration))
-	mux.HandleFunc("GET /api/esp32-calibrations/{mac}", a.h(a.getESP32Calibration))
-	mux.HandleFunc("GET /api/esp32-calibrations", a.h(a.getESP32CalibrationByLane))
-	mux.HandleFunc("POST /api/esp32-config", a.h(a.postESP32Config))
-	mux.HandleFunc("GET /api/esp32-config/history", a.h(a.getESP32ConfigHistory))
-	mux.HandleFunc("GET /api/esp32-config/state", a.h(a.getESP32ConfigState))
-	mux.HandleFunc("GET /api/esp32-config/overview", a.h(a.getESP32ConfigOverview))
+	mux.HandleFunc("POST /api/esp32-calibrations", a.h(a.standpcOnly(a.postESP32Calibration)))
+	mux.HandleFunc("GET /api/esp32-calibrations/{mac}", a.h(a.standpcOnly(a.getESP32Calibration)))
+	mux.HandleFunc("GET /api/esp32-calibrations", a.h(a.standpcOnly(a.getESP32CalibrationByLane)))
+	mux.HandleFunc("POST /api/esp32-config", a.h(a.standpcOnly(a.postESP32Config)))
+	mux.HandleFunc("GET /api/esp32-config/history", a.h(a.withTileOrStandpc("simulator", a.getESP32ConfigHistory)))
+	mux.HandleFunc("GET /api/esp32-config/state", a.h(a.withTileOrStandpc("simulator", a.getESP32ConfigState)))
+	mux.HandleFunc("GET /api/esp32-config/overview", a.h(a.withTileOrStandpc("simulator", a.getESP32ConfigOverview)))
 	mux.HandleFunc("GET /geraetekonfiguration", a.serveHTMLGated(webSub, "geraetekonfiguration.html", "simulator"))
-	mux.HandleFunc("GET /api/lanes/{no}/calibration-transfer", a.h(a.getCalibrationTransfer))
+	mux.HandleFunc("GET /api/lanes/{no}/calibration-transfer", a.h(a.withTileOrStandpc("simulator", a.getCalibrationTransfer)))
 	mux.HandleFunc("PUT /api/lanes/{no}/calibration-transfer", a.h(a.putCalibrationTransfer))
-	mux.HandleFunc("POST /api/lanes/{no}/calibration-transfer/applied", a.h(a.postCalibrationTransferApplied))
-	mux.HandleFunc("GET /api/lanes/{no}/simulator-configs", a.h(a.listLaneSimulatorConfigs))
-	mux.HandleFunc("POST /api/lanes/{no}/calibration-transfer/from-config", a.h(a.postCalibrationTransferFromConfig))
+	mux.HandleFunc("POST /api/lanes/{no}/calibration-transfer/applied", a.h(a.standpcOnly(a.postCalibrationTransferApplied)))
+	mux.HandleFunc("GET /api/lanes/{no}/simulator-configs", a.h(a.standpcOnly(a.listLaneSimulatorConfigs)))
+	mux.HandleFunc("POST /api/lanes/{no}/calibration-transfer/from-config", a.h(a.standpcOnly(a.postCalibrationTransferFromConfig)))
 	mux.HandleFunc("GET /api/lanes/{no}/local-sessions", a.h(a.proxyLocalSessions))
 	mux.HandleFunc("GET /api/lanes/{no}/local-sessions/{sid}/shots", a.h(a.proxyLocalSessionShots))
 	mux.HandleFunc("POST /api/lanes/{no}/local-sessions/{sid}/import", a.h(a.importLocalSession))
 	mux.HandleFunc("POST /api/transfer", a.h(a.transferSession))
-	mux.HandleFunc("POST /api/import-session", a.h(a.importSession))
+	mux.HandleFunc("POST /api/import-session", a.h(a.withTile("standaktion", a.importSession)))
 	mux.HandleFunc("POST /api/lanes/{no}/push-disciplines", a.h(a.pushDisciplinesToStandPC))
 
-	srv := &http.Server{Addr: a.listen, Handler: mux}
+	srv := &http.Server{Addr: a.listen, Handler: withAuditInfo(mux)}
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -583,12 +605,13 @@ func (a *APIServer) setLiveState(w http.ResponseWriter, r *http.Request) (any, e
 		if body.StandPCURL != prevURL {
 			log.Printf("Discovery Stand %d: URL %s", no, body.StandPCURL)
 			go func(u string) {
-				_ = a.store.SetLaneStandpcURL(context.Background(), no, u)
+				_ = a.store.RegisterLaneStandpc(context.Background(), no, u)
 			}(body.StandPCURL)
 		}
 		body.LaneLiveState.StandPCURL = body.StandPCURL
 	}
 	a.liveStates.Store(no, body.LaneLiveState)
+	linkReq := a.linkOnLiveState(no, body.Link)
 
 	// Zusaetzlich in der DB persistieren (siehe store.go SetLaneLastSeen) -
 	// asynchron, damit ein langsamer/haengender DB-Zugriff den Heartbeat
@@ -597,6 +620,9 @@ func (a *APIServer) setLiveState(w http.ResponseWriter, r *http.Request) (any, e
 		_ = a.store.SetLaneLastSeen(context.Background(), laneNo)
 	}(no)
 
+	if linkReq != nil {
+		return map[string]any{"ok": true, "link_request": linkReq}, nil
+	}
 	return map[string]any{"ok": true}, nil
 }
 
@@ -1412,9 +1438,11 @@ func (a *APIServer) updateShooterFull(w http.ResponseWriter, r *http.Request) (a
 }
 
 func (a *APIServer) deleteShooter(w http.ResponseWriter, r *http.Request) (any, error) {
+	snap := a.auditSnapshot(r.Context(), sqlSnapshotShooter, r.PathValue("id"))
 	if err := a.store.DeleteShooterFull(r.Context(), r.PathValue("id")); err != nil {
 		return nil, err
 	}
+	a.auditAfterDelete(r.Context(), "shooter_deleted", snap)
 	return map[string]any{"ok": true}, nil
 }
 
@@ -1639,9 +1667,11 @@ func (a *APIServer) updateCompetition(w http.ResponseWriter, r *http.Request) (a
 }
 
 func (a *APIServer) deleteCompetition(w http.ResponseWriter, r *http.Request) (any, error) {
+	snap := a.auditSnapshot(r.Context(), sqlSnapshotCompetition, r.PathValue("id"))
 	if err := a.store.DeleteCompetition(r.Context(), r.PathValue("id")); err != nil {
 		return nil, err
 	}
+	a.auditAfterDelete(r.Context(), "competition_deleted", snap)
 	return map[string]any{"ok": true}, nil
 }
 
@@ -1824,9 +1854,11 @@ func (a *APIServer) setStarterRole(w http.ResponseWriter, r *http.Request) (any,
 }
 
 func (a *APIServer) removeStarter(w http.ResponseWriter, r *http.Request) (any, error) {
+	snap := a.auditSnapshot(r.Context(), sqlSnapshotStarter, r.PathValue("sid"))
 	if err := a.store.RemoveStarter(r.Context(), r.PathValue("sid")); err != nil {
 		return nil, err
 	}
+	a.auditAfterDelete(r.Context(), "starter_removed", snap)
 	return map[string]any{"ok": true}, nil
 }
 
@@ -1910,7 +1942,7 @@ func (a *APIServer) proxyLocalSessionShots(w http.ResponseWriter, r *http.Reques
 }
 
 func proxyGet(url string) (any, error) {
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := standpcHTTPClient(5 * time.Second)
 	resp, err := client.Get(url)
 	if err != nil {
 		return nil, fmt.Errorf("StandPC nicht erreichbar: %w", err)
@@ -2141,7 +2173,7 @@ func (a *APIServer) pushDisciplinesToStandPC(w http.ResponseWriter, r *http.Requ
 	}
 
 	data, _ := json.Marshal(payload)
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := standpcHTTPClient(5 * time.Second)
 	req, err := http.NewRequest(http.MethodPut, base+"/api/disciplines/config",
 		io.NopCloser(io.Reader(bytes.NewReader(data))))
 	if err != nil {
@@ -2259,10 +2291,13 @@ func (a *APIServer) archiveExportDelete(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
 		return
 	}
+	snap := a.auditSnapshot(r.Context(), sqlSnapshotEvents, req.EventIDs)
 	if err := a.store.DeleteArchivedEvents(r.Context(), req.EventIDs, req.IncludeOrphans); err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
 		return
 	}
+	snap["verwaiste_entfernt"] = req.IncludeOrphans
+	a.auditAfterDelete(r.Context(), "archive_deleted", snap)
 	sendBundleDownload(w, bundle)
 }
 

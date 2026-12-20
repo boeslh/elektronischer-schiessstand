@@ -7,8 +7,9 @@ Zentrale Einstellungen für die gesamte Anlage:
 | Bereich | Inhalt |
 |---|---|
 | **Anzeige** | Einträge pro Seite in langen Listen |
-| **Schießstände** | welche Standnummern in der Standsteuerung erscheinen |
+| **Schießstände** | welche Standnummern in der Standsteuerung erscheinen (je Browser, Standard: alle); Stände hinzufügen und löschen (nur Admin, siehe [Stände hinzufügen und löschen](#stände-hinzufügen-und-löschen)) |
 | **StandPC-Verbindungen** | Adresse jedes Stand-PC (meldet sich normalerweise automatisch an) |
+| **Anbindung der Messplatinen** | je Stand WLAN oder Serial-to-Ethernet-Adapter mit Adresse; der Stand-PC übernimmt die Änderung und startet neu, siehe [Anbindung über Serial-to-Ethernet-Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter); außerdem, ob die Kommunikation mit dem Stand-PC signiert ist ([Stand-PC-Schlüssel](10-kommunikation.md#stand-pc-schlüssel)) (nur Admin) |
 | **Online-Veröffentlichung (Internet)** | Adresse und API-Schlüssel des Online-Servers, Liste der übertragenen Preisschießen und Rundenwettkämpfe, siehe [Online-Anzeige](11-online.md) |
 | **Wettkampf-Vorgaben (Schießzeit)** | Vorbelegung neuer Wettkämpfe: Zeithandling (Uhrzeit/Soft/Hard) und Umschalten Probe → Wertung (Individuell/Zentral/Automatisch), siehe [Schießzeit](06-ergebnisse.md#schießzeit-und-umschalten-probe--wertung) |
 | **Entwicklermodus** | Schüsse per Mausklick auf die Scheibe auslösen (nur für Tests). Der Schuss landet zufällig bis zu 3 Ringe neben dem Klickpunkt, damit sich so keine guten Ergebnisse erzeugen lassen |
@@ -36,6 +37,40 @@ sind. Der QR-Code für die App ist immer verfügbar.
 
 *Server, Benutzer und Absender sind im Bild Beispielwerte.*
 
+### Stände hinzufügen und löschen
+
+Unter **Schießstände** listet die Tabelle alle Stände mit Stand-PC-Adresse,
+Verbindungsstatus, lokalem Dienst und Anzahl der Durchgänge (nur Admin).
+
+- **Hinzufügen:** Standnummer (1–99, die nächste freie ist vorgeschlagen)
+  und optional ein Name. Mit **„Lokalen Stand-PC auf diesem Rechner
+  einrichten“** wird zusätzlich der Stand-PC-Dienst auf dem Server-Rechner
+  angelegt und gestartet (Konfiguration aus `config.json` als Vorlage, Ports
+  nach Schema: Anzeige 9000+N, Messplatine 9200+N). Die Anbindung der
+  Messplatine (WLAN, Adapter, WLAN + Adapter, USB) wird dabei gleich
+  mitgegeben; die Adapter-Adresse ist nach dem
+  [IP-Adressschema](10-kommunikation.md#ip-adressschema) vorbelegt.
+- **Löschen:** Der Stand verschwindet aus allen Listen, seine Ergebnisse
+  bleiben erhalten. Läuft auf dem Stand ein Durchgang, ist Löschen gesperrt.
+  Gibt es auf diesem Rechner einen Dienst für den Stand, wird er gestoppt und
+  entfernt; die Konfiguration wandert nach `standpc/geloeschte-staende/`
+  (Stand 1 behält `config.json`, sie ist die Vorlage). Ein Stand-PC auf einem
+  anderen Rechner muss dort abgeschaltet werden.
+- **Wieder aufnehmen:** Eine gelöschte Nummer kann erneut hinzugefügt
+  werden; alte Ergebnisse gehören dann wieder zu diesem Stand.
+- **Selbstanmeldung:** Ein Stand-PC, der sich mit einer noch unbekannten
+  Standnummer meldet, legt den Stand automatisch an. Gelöschte Stände
+  bleiben gelöscht. Die Standsteuerung legt Stände nur noch beim allerersten
+  Start an (Stand 1–10).
+- Hinzufügen und Löschen erscheinen im [Protokoll](#protokoll).
+
+Technik: Der Server läuft ohne root-Rechte. Für den Dienst legt er einen
+Auftrag in `/var/lib/schiessstand-lanectl` ab, `schiessstand-lanectl.path`
+startet das Hilfsskript (`standpc/lanectl/schiessstand-lanectl.sh`, root),
+das `create-lane.sh` und `install-service.sh` aufruft. `install.sh` richtet
+den Hilfsdienst auf dem Server-Rechner ein; Protokoll des Hilfsdienstes:
+`/var/lib/schiessstand-lanectl/lanectl.log`.
+
 ## Benutzerverwaltung
 
 Nur für Admin. Je Rolle wird festgelegt:
@@ -45,10 +80,62 @@ Nur für Admin. Je Rolle wird festgelegt:
   (Preisschießen und Vereinsabend-Saisons anlegen, bearbeiten, löschen)
 - sichtbare **Kacheln** der Startseite
 
+Die Kacheln wirken auch serverseitig: Aktionen der Admin-Kacheln
+(Einstellungen, Disziplinen, Anzeigen, Simulator) sind ohne die Kachel
+gesperrt, siehe [Rechteprüfung im Server](10-kommunikation.md#rechteprüfung-im-server).
+
 Die vier eingebauten Rollen lassen sich nicht löschen; weitere Rollen können
 angelegt und wieder entfernt werden.
 
 ![Benutzerverwaltung](bilder/benutzerverwaltung.png)
+
+## Protokoll
+
+Die Kachel **Protokoll** zeigt, wer wann was geändert hat. Standardmäßig
+nur für Admin; in der Benutzerverwaltung kann sie z. B. dem Revisor
+freigegeben werden. Jeder Eintrag enthält Zeit, Aktion, eine Beschreibung
+im Klartext, Schütze, Stand, Wettkampf bzw. Preisschießen, die **Rolle**
+und die **IP-Adresse des Geräts** (siehe [IP-Adressschema](10-kommunikation.md#ip-adressschema)).
+
+| Bereich | Protokollierte Aktionen |
+|---|---|
+| Schüsse | Annullieren, Trefferwert korrigieren, Korrektur zurücknehmen, Simulation übernehmen |
+| Ergebnisse | manuelle Ergebniseingabe, Schießtag korrigieren, Vor-/Nachschuss, Scheibe umbuchen |
+| Import | Ergebnisse aus dem Meyton-Import und die dabei gesetzten Schießtage |
+| Wertmaschine | Ergebnisse, die die Wertmaschine überträgt |
+| Anwesenheit | Vereinsabend-Anwesenheit erfasst, Anwesenheitstag gesetzt, Anwesenheit ausgetragen (die zugehörige Kassenbuchung steht unter Kasse) |
+| Kasse | Einzahlung, Kauf, Rückgabe, Auszahlung (mit Betrag, Artikel, Teilnehmer) |
+| Löschen | Wettkampf, Starter, Schütze, Preisschießen (alle Kassenbuchungen werden im Eintrag gesichert), Archiv „exportieren und löschen“, Löschen über Import/Export, Werkseinstellung, Backup wiederhergestellt, Protokoll bereinigt |
+| Anmeldung & Verwaltung | Rollenwechsel, Art eines Preisschießens geändert |
+| Durchgänge | Start und Ende jeder Scheibe (standardmäßig ausgeblendet) |
+
+- **Vorher/Nachher:** Bei Schüssen und Ergebnissen steht im Eintrag, was
+  sich geändert hat, z. B. „Schuss 2: 8,5 → 10,9 · Ergebnis 124 → 126
+  Ringe (134,4 → 136,8)“. Gespeichert werden:
+  - Annullieren: Wert des Schusses und Gesamtergebnis vorher/nachher
+  - Trefferwert korrigieren bzw. Korrektur zurücknehmen: alter und neuer
+    Wert, Gesamtergebnis vorher/nachher
+  - Simulation übernehmen: jeder Schuss mit geändertem Wert (alt → neu),
+    Gesamtergebnis vorher/nachher
+  - manuelle Ergebnisse, Wertmaschine, Meyton-Import: eingegebene Werte und
+    neues Gesamtergebnis, beim Überschreiben auch das bisherige Ergebnis
+  - Schießtag, Vor-/Nachschuss, Scheibe umbuchen: alter und neuer Wert
+- **Filter:** Zeitraum, Bereiche und Freitextsuche (Schütze, Preisschießen,
+  Wettkampf, Rolle, IP). Ein Klick auf eine Zeile zeigt alle gespeicherten
+  Details.
+- **CSV-Export** mit den aktuellen Filtern (für Excel, Trennzeichen `;`).
+- **Schutz:** Einträge können nicht geändert werden. Löschen ist erst nach
+  365 Tagen möglich. Das erzwingt die Datenbank selbst (Trigger), auch das
+  Löschen von Ergebnissen, „Werkseinstellung“ oder ein Backup-Restore
+  entfernen keine Protokolleinträge. Beim Restore werden Einträge, die
+  neuer als das Backup sind, automatisch wieder ergänzt.
+- **Alte Einträge löschen** (nur Admin): Anzahl Tage wählen (mindestens
+  365, z. B. 400), **Vorschau** zeigt, wie viele Einträge betroffen sind,
+  **Löschen** legt vorher ein Datenbank-Backup an. Die Bereinigung wird
+  selbst protokolliert.
+- **Rolle „ohne Anmeldung“:** Aufruf von einem Gerät ohne Rollen-Sitzung
+  (z. B. Tablet am Stand). Das Gerät ist über die IP-Adresse erkennbar.
+  `standpc` steht für signierte Aufrufe eines Stand-PCs.
 
 ## Import/Export
 
@@ -57,8 +144,22 @@ Nur für Admin. Datensicherung und Datenpflege:
 - **Datenbank-Backup:** komplette Sicherung als Datei auf dem Server
   erstellen, herunterladen, umbenennen und wiederherstellen.
 - **Selektiver Export/Import:** nur ausgewählte Bereiche (z. B. Stammdaten)
-  übertragen.
-- **Daten löschen:** gezielt Bereiche leeren.
+  übertragen. Ergebnisse lassen sich auf einen Zeitraum beschränken.
+  Preisschießen und Spiele werden dabei nicht übertragen; Bezüge von
+  Ergebnissen auf Durchgänge außerhalb des Zeitraums (Fortsetzung,
+  Stechen) entfallen im Export.
+- **Daten löschen:** gezielt Bereiche leeren. Vorher wird automatisch ein
+  Backup angelegt. Beim Löschen von **Ergebnissen** eines Zeitraums bleibt
+  nichts Verwaistes zurück, Stammdaten und Disziplinen bleiben unberührt:
+  - Spiele, zu denen eine der Scheiben gehört, werden ganz gelöscht.
+  - Gekaufte Preisschießen- und Vereinsabend-Scheiben bleiben gekauft,
+    gelten aber wieder als **nicht geschossen** (Ergebnis, Meyton-Zuordnung,
+    Schießtag-Korrektur und Vor-/Nachschuss werden entfernt). Kauf und
+    Kassenbuchung bleiben unverändert, die Auswertung wird neu berechnet.
+  - Läuft im Zeitraum noch ein Durchgang oder ein Spiel, wird nichts
+    gelöscht. Leere Durchgänge ohne Schüsse werden unabhängig vom Zeitraum
+    mit entfernt, außer sie warten gerade an einem Stand.
+  - Die Löschung erscheint mit allen Zahlen im [Protokoll](#protokoll).
 - **Auf Werkszustand zurücksetzen:** Anlage in den Auslieferungszustand
   bringen.
 - **Wiederherstellung von Datei:** eine heruntergeladene Sicherung wieder

@@ -9,6 +9,7 @@
 #   --config PATH      Pfad zur config.json  (Standard: <Skript-Verzeichnis>/config.json)
 #   --user USER        Systembenutzer        (Standard: Aufrufer vor sudo)
 #   --uninstall        Service stoppen, deaktivieren und entfernen
+#   --no-build         standpc_bin nicht neu bauen (vorhandenes Programm nutzen)
 #
 # Hinweise:
 #   - Pro Stand-PC eine eigene Instanz: Standardname ist "schiessstand-standpc".
@@ -26,6 +27,7 @@ BINARY="${SCRIPT_DIR}/standpc_bin"
 CONFIG="${SCRIPT_DIR}/config.json"
 RUN_USER="${SUDO_USER:-${USER:-myshoot}}"
 UNINSTALL=false
+NO_BUILD=false
 
 # ── Argumente parsen ───────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
@@ -34,6 +36,7 @@ while [[ $# -gt 0 ]]; do
     --user)       RUN_USER="$2";     shift 2 ;;
     --name)       SERVICE_NAME="$2"; shift 2 ;;
     --uninstall)  UNINSTALL=true;    shift ;;
+    --no-build)   NO_BUILD=true;     shift ;;
     *) echo "Unbekannte Option: $1" >&2; exit 1 ;;
   esac
 done
@@ -82,12 +85,16 @@ fi
 echo "==> Konfiguration geprüft: ${CONFIG}"
 
 # ── 1. Binary bauen ──────────────────────────────────────────────────────────
+if $NO_BUILD && [[ -x "${BINARY}" ]]; then
+  echo "==> standpc_bin vorhanden, kein Neubau (--no-build)"
+else
 echo "==> Baue standpc_bin..."
 cd "${SCRIPT_DIR}"
 export HOME="/home/${RUN_USER}"
 sudo -u "${RUN_USER}" /usr/local/go/bin/go build -o standpc_bin . \
   || { echo "FEHLER: go build fehlgeschlagen."; exit 1; }
 echo "    OK: ${BINARY}"
+fi
 
 # ── 2. systemd Unit-Datei schreiben ─────────────────────────────────────────
 echo "==> Schreibe ${UNIT_FILE}..."

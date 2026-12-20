@@ -26,7 +26,7 @@ Dauerbetrieb am Stand ausgelegt:
 ### Einrichtung
 
 Beim ersten Start fragt die App nach der Adresse des Stand-PC – dieselbe,
-unter der die Anzeige im Browser läuft (z. B. `192.168.2.174:9004` für
+unter der die Anzeige im Browser läuft (z. B. `192.168.9.2:9004` für
 Stand 4). „Verbindung testen“ zeigt, welcher Stand antwortet. Die
 **Skalierung** vergrößert Schrift und Bedienelemente auf diesem Gerät.
 

@@ -25,6 +25,7 @@ import (
 	"html"
 	"io/fs"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -41,7 +42,7 @@ var ErrUnknownRole = errors.New("unbekannte Rolle")
 var knownTileKeys = []string{
 	"lanes", "stammdaten", "disciplines", "wettkampf", "standaktion",
 	"ergebnisse", "simulator", "auswertung", "settings", "archiv",
-	"preisschiessen", "anzeigen", "spiele",
+	"preisschiessen", "anzeigen", "spiele", "protokoll",
 }
 
 func isKnownTile(t string) bool { return containsStr(knownTileKeys, t) }
@@ -415,9 +416,9 @@ func (s *Store) SwitchRole(ctx context.Context, targetRoleKey, password string) 
 		return "", err
 	}
 	if _, err := s.pool.Exec(ctx,
-		`INSERT INTO audit_log (action, actor, details)
-		 VALUES ('role_switched', $1, jsonb_build_object('role',$1::text))`,
-		targetRoleKey); err != nil {
+		`INSERT INTO audit_log (action, actor, details, ip)
+		 VALUES ('role_switched', $1, jsonb_build_object('role',$1::text), $2)`,
+		targetRoleKey, auditIP(ctx)); err != nil {
 		log.Printf("audit_log role_switched: %v", err)
 	}
 	return token, nil
@@ -473,6 +474,7 @@ func (s *Store) CorrectShotValue(ctx context.Context, sessionID string, shotNo i
 	}
 	defer tx.Rollback(ctx)
 
+	summeAlt := sessionErgebnis(ctx, tx, sessionID)
 	var shotID string
 	if err := tx.QueryRow(ctx, `
 		UPDATE shots SET corrected_x_mm=$3, corrected_y_mm=$4, corrected_ring=$5,
@@ -485,12 +487,14 @@ func (s *Store) CorrectShotValue(ctx context.Context, sessionID string, shotNo i
 	}
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (action, session_id, shot_id, actor, details)
+		INSERT INTO audit_log (action, session_id, shot_id, actor, details, ip)
 		VALUES ('shot_value_corrected', $1::uuid, $2::uuid, $3, jsonb_build_object(
 			'old_x_mm',$4::float8,'old_y_mm',$5::float8,'old_ring',$6::int,'old_decimal',$7::float8,
-			'new_x_mm',$8::float8,'new_y_mm',$9::float8,'new_ring',$10::int,'new_decimal',$11::float8))`,
+			'new_x_mm',$8::float8,'new_y_mm',$9::float8,'new_ring',$10::int,'new_decimal',$11::float8,
+			'shot_no',$12::int, 'summe_alt',$14::jsonb, 'summe_neu',$15::jsonb), $13)`,
 		sessionID, shotID, actor, effX, effY, effRing, effDecimal,
-		xmm, ymm, res.Ring, res.Decimal,
+		xmm, ymm, res.Ring, res.Decimal, shotNo, auditIP(ctx),
+		summeAlt, sessionErgebnis(ctx, tx, sessionID),
 	); err != nil {
 		return nil, err
 	}
@@ -516,17 +520,22 @@ func (s *Store) RevertShotCorrection(ctx context.Context, sessionID string, shot
 	}
 	defer tx.Rollback(ctx)
 
-	var shotID string
+	var shotID, kind, status string
 	var hadCorrection bool
+	var kRing, oRing *int
+	var kDec, oDec *float64
 	if err := tx.QueryRow(ctx,
-		`SELECT id, corrected_ring IS NOT NULL FROM shots WHERE session_id=$1 AND shot_no=$2`,
+		`SELECT id, corrected_ring IS NOT NULL, kind::text, status::text,
+		        corrected_ring, corrected_decimal_value::float8, ring, decimal_value::float8
+		 FROM shots WHERE session_id=$1 AND shot_no=$2`,
 		sessionID, shotNo,
-	).Scan(&shotID, &hadCorrection); err != nil {
+	).Scan(&shotID, &hadCorrection, &kind, &status, &kRing, &kDec, &oRing, &oDec); err != nil {
 		return fmt.Errorf("Schuss %d: %w", shotNo, err)
 	}
 	if !hadCorrection {
 		return nil
 	}
+	summeAlt := sessionErgebnis(ctx, tx, sessionID)
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE shots SET corrected_x_mm=NULL, corrected_y_mm=NULL, corrected_ring=NULL,
@@ -535,10 +544,10 @@ func (s *Store) RevertShotCorrection(ctx context.Context, sessionID string, shot
 		WHERE id=$1`, shotID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (action, session_id, shot_id, actor)
-		VALUES ('shot_correction_reverted', $1::uuid, $2::uuid, $3)`,
-		sessionID, shotID, actor); err != nil {
+	if err := writeAudit(ctx, tx, auditEntry{Action: "shot_correction_reverted", SessionID: &sessionID,
+		ShotID: &shotID, Actor: actor, Details: map[string]any{"shot_no": shotNo,
+			"alt": schussMap(kind, status, kRing, kDec, true), "neu": schussMap(kind, status, oRing, oDec, false),
+			"summe_alt": summeAlt, "summe_neu": sessionErgebnis(ctx, tx, sessionID)}}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -581,6 +590,27 @@ func (s *Store) ApplySessionRecalibration(ctx context.Context, sessionID string,
 	}
 	defer tx.Rollback(ctx)
 
+	// Vorher-Werte (effektiv, ggf. bereits korrigiert) fuers Protokoll
+	type altWert struct {
+		ring *int
+		dec  *float64
+	}
+	alt := map[int]altWert{}
+	if rows, err := tx.Query(ctx, `
+		SELECT shot_no, COALESCE(corrected_ring, ring), COALESCE(corrected_decimal_value, decimal_value)::float8
+		FROM shots WHERE session_id=$1`, sessionID); err == nil {
+		for rows.Next() {
+			var no int
+			var w altWert
+			if rows.Scan(&no, &w.ring, &w.dec) == nil {
+				alt[no] = w
+			}
+		}
+		rows.Close()
+	}
+	summeAlt := sessionErgebnis(ctx, tx, sessionID)
+	aenderungen := []map[string]any{}
+
 	updated := 0
 	for _, sh := range shots {
 		if !sh.HasRaw {
@@ -607,16 +637,26 @@ func (s *Store) ApplySessionRecalibration(ctx context.Context, sessionID string,
 			return 0, fmt.Errorf("Schuss %d: %w", sh.ShotNo, err)
 		}
 		updated++
+		a := alt[sh.ShotNo]
+		neuDec := math.Round(res.Decimal*10) / 10
+		if a.ring == nil || *a.ring != res.Ring || a.dec == nil || math.Abs(*a.dec-neuDec) >= 0.05 {
+			ae := map[string]any{"nr": sh.ShotNo, "art": sh.Kind, "neu_ring": res.Ring, "neu_zehntel": neuDec}
+			if a.ring != nil {
+				ae["alt_ring"] = *a.ring
+			}
+			if a.dec != nil {
+				ae["alt_zehntel"] = math.Round(*a.dec*10) / 10
+			}
+			aenderungen = append(aenderungen, ae)
+		}
 	}
 
 	if updated > 0 {
 		paramsJSON, _ := json.Marshal(params)
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO audit_log (action, session_id, actor, details)
-			VALUES ('session_recalibrated', $1::uuid, $2,
-			        jsonb_build_object('params',$3::jsonb,'updated_count',$4::int))`,
-			sessionID, actor, string(paramsJSON), updated,
-		); err != nil {
+		if err := writeAudit(ctx, tx, auditEntry{Action: "session_recalibrated", SessionID: &sessionID,
+			Actor: actor, Details: map[string]any{"params": json.RawMessage(paramsJSON),
+				"updated_count": updated, "aenderungen": aenderungen,
+				"summe_alt": summeAlt, "summe_neu": sessionErgebnis(ctx, tx, sessionID)}}); err != nil {
 			return 0, err
 		}
 	}
