@@ -262,7 +262,7 @@ Der Server prüft bei jeder Anfrage die Rolle aus dem Cookie. Grundsatz:
     Foto-Kalibrierung, Simulator-Konfigurationen, Kalibrier-Übernahme,
     Verlauf der Platinen-Konfiguration
 - **Nur Admin:** Benutzerverwaltung, Stand-PC-Admin-Passwort (setzen und
-  verteilen), Anbindung der Messplatinen, Online-Anzeige, Import/Export und
+  verteilen), Anbindung der Messrahmen, Online-Anzeige, Import/Export und
   Backups, Update, Firmware, Wartungsbelegung, Meyton-Zugangsdaten, Art eines
   Preisschießens, alte Protokolleinträge löschen.
 - **Kachel Protokoll:** Protokoll ansehen und als CSV exportieren
@@ -312,8 +312,8 @@ angenommen; die Uhren der Rechner müssen daher stimmen (NTP).
 - **Stand-PC:** Mit Schlüssel nimmt er die Aufrufe des Servers (siehe
   [Server → Stand-PC](#server--stand-pc)) nur signiert an. Ohne Schlüssel
   bleibt er offen wie bisher – z. B. der eingebaute Stand-PC der Android-App.
-- **Kontrolle:** [Einstellungen](08-verwaltung.md#einstellungen) → Anbindung
-  der Messplatinen zeigt je Stand „🔒 signiert“, „⚠ unsigniert“ oder den
+- **Kontrolle:** [Einstellungen](08-verwaltung.md#einstellungen) → Schießstände
+  zeigt in der Messrahmen-Zeile je Stand „🔒“, „⚠ unsigniert“ oder den
   Grund abgelehnter Anfragen. Die Admin-Oberfläche des Stand-PCs zeigt im
   Reiter Netzwerk, ob der Server-Schlüssel eingerichtet ist.
 

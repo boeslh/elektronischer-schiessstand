@@ -56,7 +56,8 @@
   <div class="section">
     <h2>Version</h2>
     <div class="row">
-      <div><div class="hint" style="margin:0">installiert</div><div class="ver" id="v-inst">–</div></div>
+      <div><div class="hint" style="margin:0">installiert</div><div class="ver" id="v-inst">–</div>
+        <div class="hint" id="v-src" style="margin:2px 0 0"></div></div>
       <div style="font-size:20px;color:var(--dim)">→</div>
       <div><div class="hint" style="margin:0">neueste auf GitHub</div><div class="ver" id="v-latest">–</div></div>
       <span id="v-tag"></span>
@@ -110,6 +111,22 @@
     <button class="btn" id="btn-update" onclick="startUpdate()">Update installieren</button>
   </div>
 
+  <div class="section" id="sec-zip">
+    <h2>Update aus ZIP-Datei</h2>
+    <div class="hint">
+      Statt einer Version von GitHub kann ein Programm-Archiv eingespielt werden – z.B. auf GitHub über
+      <b>Code → Download ZIP</b> den aktuellen Stand, auch wenn er noch nicht als Version getaggt ist, oder ein
+      Archiv auf einem Rechner ohne Internet. Die Datei wird zuerst geprüft; installiert wird wie beim normalen
+      Update mit Datenbank-Sicherung und Rückkehr-Punkt.
+    </div>
+    <div class="row" id="zip-pick">
+      <input type="file" id="zip-file" accept=".zip,application/zip" style="font-size:12px;color:var(--dim)">
+      <button class="btn-sec" id="zip-up-btn" onclick="zipUpload()">Hochladen und prüfen</button>
+      <span id="zip-up-st" class="hint" style="margin:0"></span>
+    </div>
+    <div id="zip-info"></div>
+  </div>
+
   <div class="section" id="sec-progress" style="display:none">
     <h2>Fortschritt</h2>
     <div id="progress"></div>
@@ -152,6 +169,10 @@ async function load(refresh) {
 
 function render() {
   document.getElementById('v-inst').textContent = D.installed || 'unbekannt';
+  const src = D.installed_source;
+  document.getElementById('v-src').innerHTML = src && src.version === D.installed && src.art === 'zip'
+    ? `aus ZIP${src.commit ? ', Commit <code>' + esc(src.commit.slice(0, 7)) + '</code>' : ''}${src.installiert ? ', ' + new Date(src.installiert).toLocaleDateString('de-DE') : ''}`
+    : '';
   document.getElementById('v-latest').textContent = D.latest || '–';
   document.getElementById('v-tag').innerHTML = D.update_available
     ? '<span class="tag new">neue Version verfügbar</span>'
@@ -192,6 +213,7 @@ function render() {
   document.getElementById('btn-update').textContent = `Update auf ${D.latest || ''} installieren`;
 
   renderProgress();
+  renderZip();
   renderRollback();
 
   // waehrend eines Updates regelmaessig nachsehen (der Server startet dabei neu)
@@ -215,7 +237,8 @@ function renderProgress() {
   const sec = document.getElementById('sec-progress');
   if (!st || !st.state) { sec.style.display = 'none'; return; }
   sec.style.display = '';
-  const what = st.action === 'rollback' ? `Rückkehr auf ${esc(st.to || '')}` : `Update ${esc(st.from || '')} → ${esc(st.to || '')}`;
+  const what = st.action === 'rollback' ? `Rückkehr auf ${esc(st.to || '')}`
+    : `Update${st.action === 'zip' ? ' aus ZIP' : ''} ${esc(st.from || '')} → ${esc(st.to || '')}`;
   const cls = {running: 'warn', done: 'ok', failed: 'err'}[st.state] || 'warn';
   const head = {running: '<span class="spinner"></span> läuft', done: 'abgeschlossen', failed: 'fehlgeschlagen'}[st.state] || st.state;
   document.getElementById('progress').innerHTML = `<div class="msg ${cls}"><b>${what}: ${head}</b><br>${esc(st.step || '')}
@@ -230,7 +253,7 @@ function renderRollback() {
   document.getElementById('rb').innerHTML = pts.length ? `<table><thead><tr><th>Update vom</th><th>von → auf</th><th>Datenbank</th><th></th></tr></thead><tbody>${
     pts.map(p => `<tr>
       <td>${esc(p.created ? new Date(p.created).toLocaleString('de-DE') : p.id)}</td>
-      <td>${esc(p.from_version || '?')} → ${esc(p.to_version || '?')}</td>
+      <td>${esc(p.from_version || '?')} → ${esc(p.to_version || '?')}${p.to_commit ? ` <span class="hint">(ZIP, Commit ${esc(p.to_commit.slice(0, 7))})</span>` : ''}</td>
       <td>${p.db_restore_needed
           ? `<span class="lvl-hinweis">wird auf den Stand vor dem Update zurückgesetzt</span><div class="hint" style="margin:2px 0 0">${p.new_migrations.length} Schema-Änderung(en) seitdem · Sicherung ${esc(p.db_backup)}${p.db_backup_exists ? '' : ' <b class="lvl-fehler">fehlt</b>'}</div>`
           : '<span class="lvl-ok">bleibt unverändert</span><div class="hint" style="margin:2px 0 0">keine Schema-Änderung seit dem Update</div>'}</td>
@@ -248,6 +271,65 @@ async function startUpdate() {
   if (!confirm(text)) return;
   try {
     await api('/update/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({version: D.latest})});
+    setTimeout(() => load(false), 1500);
+  } catch (e) { alert('Fehler: ' + e.message); }
+}
+
+function renderZip() {
+  const z = D.zip, busy = !!D.busy;
+  document.getElementById('zip-up-btn').disabled = busy || !D.updater_installed;
+  const el = document.getElementById('zip-info');
+  if (!z) { el.innerHTML = ''; return; }
+  const cmp = z.vergleich > 0 ? '<span class="tag new">neuere Version</span>'
+    : z.vergleich === 0 ? '<span class="tag">gleiche Versionsnummer</span>' : '<span class="tag" style="color:var(--err)">ältere Version</span>';
+  const cl = (z.changelog || []).map(e => `
+    <h3>Version ${esc(e.version)} <span class="hint">${esc(e.datum || '')}</span></h3>
+    <ul class="changes">${(e.aenderungen || []).map(c => `<li>${esc(c)}</li>`).join('')}</ul>`).join('');
+  el.innerHTML = `<table style="margin-top:6px"><tbody>
+      <tr><td style="width:150px" class="hint">Datei</td><td>${esc(z.datei)} <span class="hint">(${(z.groesse / 1048576).toFixed(1)} MB, hochgeladen ${new Date(z.hochgeladen).toLocaleString('de-DE')})</span></td></tr>
+      <tr><td class="hint">Version</td><td><b>${esc(z.version)}</b> ${cmp} <span class="hint">installiert: ${esc(D.installed || '?')}</span></td></tr>
+      <tr><td class="hint">Commit</td><td>${z.commit ? '<code>' + esc(z.commit.slice(0, 12)) + '</code>' : '<span class="hint">unbekannt (kein GitHub-Archiv)</span>'}</td></tr>
+    </tbody></table>
+    ${z.vergleich === 0 ? '<div class="msg warn">Gleiche Versionsnummer wie installiert: sinnvoll für einen neueren, noch nicht getaggten Stand (z.B. main). Ob der Stand wirklich neuer ist, zeigt der Commit.</div>' : ''}
+    ${z.hinweis ? `<div class="msg err">${esc(z.hinweis)}</div>` : ''}
+    ${cl ? `<details style="margin-top:8px"><summary>Änderungen laut release.json im Archiv</summary>${cl}</details>` : ''}
+    <div class="row" style="margin-top:12px">
+      <button class="btn" ${busy || !z.installierbar || !D.updater_installed ? 'disabled' : ''} onclick="zipStart()">Aus ZIP installieren</button>
+      <button class="btn-sec" ${busy ? 'disabled' : ''} onclick="zipDiscard()">Verwerfen</button>
+    </div>`;
+}
+
+async function zipUpload() {
+  const f = document.getElementById('zip-file').files[0];
+  const st = document.getElementById('zip-up-st');
+  if (!f) { st.textContent = 'Bitte zuerst eine ZIP-Datei wählen.'; return; }
+  const fd = new FormData(); fd.append('file', f);
+  document.getElementById('zip-up-btn').disabled = true;
+  st.innerHTML = '<span class="spinner"></span> wird hochgeladen und geprüft …';
+  try {
+    D.zip = await api('/update/upload', {method: 'POST', body: fd});
+    st.textContent = ''; document.getElementById('zip-file').value = '';
+  } catch (e) {
+    st.innerHTML = `<span class="lvl-fehler">${esc(e.message)}</span>`;
+  }
+  renderZip();
+}
+
+async function zipDiscard() {
+  try { await api('/update/upload', {method: 'DELETE'}); D.zip = null; renderZip(); }
+  catch (e) { alert('Fehler: ' + e.message); }
+}
+
+async function zipStart() {
+  const z = D.zip; if (!z) return;
+  const fwMin = (z.firmware || {}).min;
+  const devWarn = fwMin ? (D.devices || []).filter(d => d.firmware && cmpVer(d.firmware, fwMin) < 0) : [];
+  let text = `Update aus „${z.datei}“ installieren?\n\nVersion ${D.installed || '?'} → ${z.version}${z.commit ? ' (Commit ' + z.commit.slice(0, 7) + ')' : ''}\n\n` +
+    'Zuerst wird die Datenbank gesichert und ein Rückkehr-Punkt angelegt. Danach werden alle Dienste neu gestartet (einige Minuten) – während dieser Zeit kann nicht geschossen werden.';
+  if (devWarn.length) text += `\n\nACHTUNG: Die Firmware von ${devWarn.map(d => 'Stand ' + d.lane_no).join(', ')} wird von dieser Version nicht mehr unterstützt (mindestens ${fwMin}).`;
+  if (!confirm(text)) return;
+  try {
+    await api('/update/start-zip', {method: 'POST'});
     setTimeout(() => load(false), 1500);
   } catch (e) { alert('Fehler: ' + e.message); }
 }
@@ -270,7 +352,8 @@ async function poll() {
   try {
     const p = await api('/update/status?only=progress');
     D = Object.assign(D || {}, {updater_status: p.updater_status, updater_log: p.updater_log, busy: p.busy,
-                                rollback_points: p.rollback_points || D.rollback_points, installed: p.installed || D.installed});
+                                rollback_points: p.rollback_points || D.rollback_points, installed: p.installed || D.installed,
+                                installed_source: p.installed_source, zip: p.zip});
     render();
   } catch (e) { /* Server startet gerade neu - weiter warten */ }
 }

@@ -2,7 +2,7 @@ package main
 
 // lanelink.go: Anbindung der Messplatinen (Stand-PC-Konfiguration
 // "transport"/"adapter_addr") aus der Server-Oberflaeche aendern
-// (Einstellungen -> Anbindung der Messplatinen).
+// (Einstellungen -> Schießstände, Zeile Messrahmen).
 //
 // Der Server greift dafuer NICHT auf den Stand-PC zu: Er merkt sich einen
 // Auftrag je Stand, der Stand-PC holt ihn mit der Antwort auf seinen

@@ -316,6 +316,7 @@ type rollbackPoint struct {
 	Created         string   `json:"created"`
 	FromVersion     string   `json:"from_version"`
 	ToVersion       string   `json:"to_version"`
+	ToCommit        string   `json:"to_commit,omitempty"` // Update aus ZIP: Commit des Archivs
 	DBBackup        string   `json:"db_backup"`
 	DBBackupExists  bool     `json:"db_backup_exists"`
 	NewMigrations   []string `json:"new_migrations"`    // seit dem Rueckkehr-Punkt hinzugekommen
@@ -350,6 +351,7 @@ func (a *APIServer) rollbackPoints(ctx context.Context, dir string) []rollbackPo
 			Created     string `json:"created"`
 			FromVersion string `json:"from_version"`
 			ToVersion   string `json:"to_version"`
+			ToCommit    string `json:"to_commit"`
 			DBBackup    string `json:"db_backup"`
 		}
 		b, err := os.ReadFile(filepath.Join(root, e.Name(), "meta.json"))
@@ -357,7 +359,7 @@ func (a *APIServer) rollbackPoints(ctx context.Context, dir string) []rollbackPo
 			continue
 		}
 		p := rollbackPoint{ID: e.Name(), Created: meta.Created, FromVersion: meta.FromVersion,
-			ToVersion: meta.ToVersion, DBBackup: filepath.Base(meta.DBBackup), NewMigrations: []string{}}
+			ToVersion: meta.ToVersion, ToCommit: meta.ToCommit, DBBackup: filepath.Base(meta.DBBackup), NewMigrations: []string{}}
 		if _, err := os.Stat(meta.DBBackup); err == nil {
 			p.DBBackupExists = true
 		}
@@ -448,6 +450,8 @@ func (a *APIServer) getUpdateStatus(w http.ResponseWriter, r *http.Request) (any
 	}
 	res["installed"] = installed
 	res["repo"] = repo
+	res["installed_source"] = readInstalledSource(dir)
+	res["zip"] = zipStatus(installed)
 
 	if r.URL.Query().Get("only") != "progress" {
 		remote := fetchRemote(ctx, repo, r.URL.Query().Get("refresh") == "1")

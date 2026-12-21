@@ -386,8 +386,8 @@ als TCP-Client zum Adapter. Details zum Betrieb:
 | Web-Oberfläche | Passwort setzen |
 
 **3. Stand-PC einstellen:** in den
-[Einstellungen](08-verwaltung.md#einstellungen) → **Anbindung der
-Messplatinen** für den Stand „WLAN + Adapter“ bzw. „nur Adapter“ wählen,
+[Einstellungen](08-verwaltung.md#einstellungen) → **Schießstände**, Zeile
+**Messrahmen** des Stands: „WLAN + Adapter“ bzw. „nur Adapter“ wählen,
 **Schema** (trägt 192.168.9.(70 + N):1000 ein), **Setzen**. Bei einem neuen
 Stand geht das direkt beim Hinzufügen. Alternativ in der Admin-Oberfläche
 des Stand-PCs (Netzwerk → Anbindung an diesen Stand-PC).
@@ -486,7 +486,7 @@ kalibriert (Admin-Oberfläche des Stand-PCs bzw. Simulator), siehe
 | Beobachtung | Ursache / Abhilfe |
 |---|---|
 | Seite `http://192.168.9.2:8090` nicht erreichbar | `systemctl status schiessstand-server`; Adresse in `SCHIESSSTAND_LISTEN` (`/etc/schiessstand/server.env`); Firewall |
-| Stand bleibt grau in den Einstellungen | Stand-PC-Dienst läuft nicht (`systemctl status schiessstand-standpc-laneNN`) oder Server-Schlüssel fehlt/falsch (Einstellungen → Anbindung der Messplatinen zeigt „abgelehnt“) |
+| Stand bleibt grau in den Einstellungen | Stand-PC-Dienst läuft nicht (`systemctl status schiessstand-standpc-laneNN`) oder Server-Schlüssel fehlt/falsch (Einstellungen → Schießstände zeigt in der Messrahmen-Zeile „abgelehnt“) |
 | Stand-PC-Protokoll: „TCP: Signatur ungueltig, Zeile verworfen“ | ESP32-Schlüssel von Platine und Stand-PC verschieden, siehe [Schlüssel der Messplatinen](#schlüssel-der-messplatinen) |
 | Server lehnt Stand-PC ab: „Signatur abgelaufen“ | Uhrzeit der Rechner prüfen (`timedatectl`) |
 | `SHOWNET` zeigt `"wifi_ip":"none"` | SSID/Passwort falsch (Groß-/Kleinschreibung) oder WLAN außer Reichweite; ohne `NET CONFIRM` kehrt die Platine nach 3 Minuten zurück |

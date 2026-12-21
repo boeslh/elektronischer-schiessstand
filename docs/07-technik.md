@@ -277,11 +277,11 @@ Server-Rechner, ist das `standpc/config-laneNN.json` (z. B.
 sie sich auf drei Wegen:
 
 - **Server-Oberfläche:** [Einstellungen](08-verwaltung.md#einstellungen) →
-  **Anbindung der Messplatinen** (nur Admin). Je Stand stehen die aktuelle
-  Anbindung, die neue Einstellung und die Adapteradresse; **Schema** trägt
-  die Adresse nach dem IP-Schema ein, **Setzen** legt einen Auftrag an. Der
-  Stand-PC holt ihn beim nächsten Abgleich (alle 3 s) ab; unter der aktuellen
-  Anbindung steht „wird übernommen …“ und danach „✓ übernommen“ oder den Fehler.
+  **Schießstände**, zweite Zeile je Stand **Messrahmen** (nur Admin). Dort
+  stehen die aktuelle Anbindung, die neue Einstellung und die Adapteradresse;
+  **Schema** trägt die Adresse nach dem IP-Schema ein, **Setzen** legt einen
+  Auftrag an. Der Stand-PC holt ihn beim nächsten Abgleich (alle 3 s) ab;
+  darunter steht „wird übernommen …“ und danach „✓ übernommen“ oder der Fehler.
 - **Admin-Oberfläche des Stand-PCs:** Reiter **Netzwerk** → **Anbindung an
   diesen Stand-PC**, mit **Vorschlag** für die Adresse nach dem IP-Schema und
   **Speichern und neu starten**. Danach neu anmelden.

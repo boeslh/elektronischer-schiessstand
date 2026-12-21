@@ -8,6 +8,8 @@
 #   /var/lib/schiessstand-update/request
 # schreibt (Zeilen key=value):
 #   action=update   version=1.2.0
+#   action=zip      version=1.2.0 [commit=<sha>]   (Archiv upload.zip, vom
+#                   Server geprueft; z.B. GitHub "Download ZIP" von main)
 #   action=rollback id=20261204-201500
 # Der Fortschritt steht in status.json/update.log im selben Verzeichnis, die
 # Kachel liest beides. Bewusst ein eigener Dienst: der Server wird waehrend
@@ -15,8 +17,9 @@
 #
 # Update:   1. Datenbank sichern (Pflicht - schlaegt das fehl, bricht das
 #              Update ab), 2. Programme + Liste der Migrationen sichern
-#              (Rueckkehr-Punkt), 3. Stand v<version> von GitHub laden,
-#              4. install.sh --auto-update (baut, migriert, startet neu).
+#              (Rueckkehr-Punkt), 3. Stand v<version> von GitHub laden
+#              bzw. upload.zip entpacken, 4. install.sh --auto-update (baut,
+#              migriert, startet neu), 5. Herkunft in release-source.json.
 # Rueckkehr: Programme des Rueckkehr-Punkts zurueckspielen; die Datenbank-
 #              Sicherung nur, wenn seitdem Migrationen hinzugekommen sind
 #              (sonst gehen keine Daten verloren). Vorher wird der aktuelle
@@ -37,7 +40,7 @@ DB_BACKUPS="${HOME_DIR}/db-backups"
 COMPONENTS=(server standpc preisanzeige wertmaschine)
 KEEP_POINTS=5
 
-ACTION=""; VERSION=""; ID=""; FROM=""; STARTED="$(date -Iseconds)"
+ACTION=""; VERSION=""; ID=""; COMMIT=""; FROM=""; STARTED="$(date -Iseconds)"
 
 json_str() { python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"; }
 
@@ -80,6 +83,7 @@ flock -n 9 || exit 0
 ACTION="$(grep -oP '^action=\K[a-z]+$' "$REQ" || true)"
 VERSION="$(grep -oP '^version=\K[0-9]+\.[0-9]+\.[0-9]+$' "$REQ" || true)"
 ID="$(grep -oP '^id=\K[0-9]{8}-[0-9]{6}$' "$REQ" || true)"
+COMMIT="$(grep -oP '^commit=\K[0-9a-f]{7,40}$' "$REQ" || true)"
 rm -f "$REQ"
 : > "$LOG"; chmod 644 "$LOG"
 FROM="$(installed_version)"
@@ -88,44 +92,90 @@ DSN="$(dsn)"
 export PATH="/usr/local/go/bin:${PATH}"
 
 # ── Update ──────────────────────────────────────────────────────────────────
+# do_update <quelle>: quelle = tag (GitHub v<VERSION>) oder zip (upload.zip)
 do_update() {
+  local src="$1"
   [[ -n "$VERSION" ]] || fail "Ungültige Versionsnummer im Auftrag."
-  local stamp bdir stage dump
+  local stamp bdir stage dump label
   stamp="$(date +%Y%m%d-%H%M%S)"
   ID="$stamp"
   bdir="${BACKUP_ROOT}/${stamp}"
   stage="$(mktemp -d /tmp/schiessstand-update.XXXXXX)"
+  label="$VERSION"
+  [[ "$src" == zip && -n "$COMMIT" ]] && label="${VERSION}-${COMMIT:0:7}"
+
+  # Archiv sofort in den Arbeitsordner uebernehmen (der Server kann upload.zip
+  # danach nicht mehr unter dem laufenden Update austauschen)
+  local zipname=""
+  if [[ "$src" == zip ]]; then
+    [[ -f "${STATE_DIR}/upload.zip" ]] || fail "Keine hochgeladene ZIP-Datei vorhanden - nichts geändert."
+    cp "${STATE_DIR}/upload.zip" "${stage}/src.zip" || fail "ZIP-Datei nicht lesbar - nichts geändert."
+    zipname="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("datei",""))' "${STATE_DIR}/upload.json" 2>/dev/null || true)"
+  fi
 
   status running "Datenbank sichern"
-  dump="$(backup_db "vor-update-${FROM:-alt}-auf-${VERSION}-${stamp}.dump")" \
+  dump="$(backup_db "vor-update-${FROM:-alt}-auf-${label}-${stamp}.dump")" \
     || fail "Datenbank-Sicherung fehlgeschlagen - Update abgebrochen, nichts geändert."
 
   status running "Programme sichern (Rückkehr-Punkt)"
   mkdir -p "$bdir"
   local present=()
-  for c in "${COMPONENTS[@]}" release.json; do [[ -e "${HOME_DIR}/$c" ]] && present+=("$c"); done
+  for c in "${COMPONENTS[@]}" release.json release-source.json; do [[ -e "${HOME_DIR}/$c" ]] && present+=("$c"); done
   tar -czf "${bdir}/programme.tar.gz" -C "${HOME_DIR}" \
     --exclude='*/shotlog' --exclude='*/logs' --exclude='*.log' "${present[@]}" >> "$LOG" 2>&1 \
     || fail "Sicherung der Programme fehlgeschlagen - Update abgebrochen, nichts geändert."
   as_user psql -At "$DSN" -c "SELECT version FROM schema_migrations ORDER BY 1" > "${bdir}/migrations.txt" 2>>"$LOG" \
     || fail "Migrationsstand nicht lesbar - Update abgebrochen."
-  python3 - "$bdir/meta.json" "$stamp" "$FROM" "$VERSION" "$dump" <<'PY'
+  python3 - "$bdir/meta.json" "$stamp" "$FROM" "$VERSION" "$dump" "$src" "$COMMIT" <<'PY'
 import json, sys, datetime
-p, stamp, frm, to, dump = sys.argv[1:]
+p, stamp, frm, to, dump, src, commit = sys.argv[1:]
 json.dump({"id": stamp, "created": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-           "from_version": frm, "to_version": to, "db_backup": dump,
+           "from_version": frm, "to_version": to, "source": src, "to_commit": commit, "db_backup": dump,
            "programs": "programme.tar.gz", "migrations": "migrations.txt"}, open(p, "w"), indent=2)
 PY
   chown -R "${RUN_USER}:${RUN_USER}" "${BACKUP_ROOT}"
 
-  status running "Version ${VERSION} von GitHub laden"
-  curl -fsSL --retry 3 "https://codeload.github.com/${REPO}/tar.gz/refs/tags/v${VERSION}" -o "${stage}/src.tgz" >> "$LOG" 2>&1 \
-    || fail "Download von GitHub fehlgeschlagen (Internet? Tag v${VERSION}?) - nichts geändert."
   mkdir -p "${stage}/src"
-  tar -xzf "${stage}/src.tgz" -C "${stage}/src" --strip-components=1 >> "$LOG" 2>&1 || fail "Archiv defekt - nichts geändert."
+  if [[ "$src" == zip ]]; then
+    status running "ZIP-Datei entpacken${zipname:+ (${zipname})}"
+    # Python statt unzip: Ausfuehrungsrechte aus dem Archiv uebernehmen und ein
+    # gemeinsames Oberverzeichnis (GitHub: <repo>-<ref>/) entfernen
+    python3 - "${stage}/src.zip" "${stage}/src" <<'PY' >> "$LOG" 2>&1 || fail "ZIP-Datei defekt - nichts geändert."
+import os, sys, zipfile
+zf, dst = sys.argv[1:]
+z = zipfile.ZipFile(zf)
+names = z.namelist()
+top = names[0].split("/", 1)[0] + "/" if "/" in names[0] else ""
+if top and not all(n.startswith(top) for n in names):
+    top = ""
+for info in z.infolist():
+    rel = info.filename[len(top):]
+    if not rel or rel.startswith("/") or ".." in rel.split("/"):
+        continue
+    out = os.path.join(dst, rel)
+    if info.is_dir():
+        os.makedirs(out, exist_ok=True)
+        continue
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with z.open(info) as s, open(out, "wb") as d:
+        while True:
+            b = s.read(1 << 20)
+            if not b:
+                break
+            d.write(b)
+    mode = (info.external_attr >> 16) & 0o777
+    os.chmod(out, 0o755 if mode & 0o111 else 0o644)
+print("entpackt:", len(names), "Einträge")
+PY
+  else
+    status running "Version ${VERSION} von GitHub laden"
+    curl -fsSL --retry 3 "https://codeload.github.com/${REPO}/tar.gz/refs/tags/v${VERSION}" -o "${stage}/src.tgz" >> "$LOG" 2>&1 \
+      || fail "Download von GitHub fehlgeschlagen (Internet? Tag v${VERSION}?) - nichts geändert."
+    tar -xzf "${stage}/src.tgz" -C "${stage}/src" --strip-components=1 >> "$LOG" 2>&1 || fail "Archiv defekt - nichts geändert."
+  fi
   local got
   got="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "${stage}/src/release.json" 2>/dev/null || true)"
-  [[ "$got" == "$VERSION" ]] || fail "Archiv enthält Version '${got}' statt ${VERSION} - nichts geändert."
+  [[ "${got#v}" == "$VERSION" ]] || fail "Archiv enthält Version '${got}' statt ${VERSION} - nichts geändert."
 
   status running "Installieren (bauen, Datenbank aktualisieren, Dienste neu starten) – dauert einige Minuten"
   if ! (cd "${stage}/src" && bash ./install.sh --auto-update --user "${RUN_USER}") >> "$LOG" 2>&1; then
@@ -133,9 +183,26 @@ PY
   fi
   rm -rf "$stage"
 
+  # Herkunft des installierten Stands (Kachel zeigt bei ZIP den Commit)
+  python3 - "${HOME_DIR}/release-source.json" "$src" "$VERSION" "$COMMIT" "$zipname" <<'PY'
+import json, sys, datetime
+p, art, ver, commit, datei = sys.argv[1:]
+d = {"art": art, "version": ver,
+     "installiert": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
+if commit: d["commit"] = commit
+if datei: d["datei"] = datei
+json.dump(d, open(p, "w"), indent=2)
+PY
+  chown "${RUN_USER}:${RUN_USER}" "${HOME_DIR}/release-source.json"
+  [[ "$src" == zip ]] && rm -f "${STATE_DIR}/upload.zip" "${STATE_DIR}/upload.json"
+
   # alte Rueckkehr-Punkte (nur Programme, die DB-Sicherungen bleiben in db-backups)
   ls -1d "${BACKUP_ROOT}"/[0-9]*-[0-9]* 2>/dev/null | sort | head -n -"${KEEP_POINTS}" | xargs -r rm -rf
-  status done "Update auf ${VERSION} abgeschlossen. Datenbank-Sicherung: $(basename "$dump")"
+  if [[ "$src" == zip ]]; then
+    status done "Update aus ZIP auf ${VERSION}${COMMIT:+ (Commit ${COMMIT:0:7})} abgeschlossen. Datenbank-Sicherung: $(basename "$dump")"
+  else
+    status done "Update auf ${VERSION} abgeschlossen. Datenbank-Sicherung: $(basename "$dump")"
+  fi
 }
 
 # ── Rückkehr ────────────────────────────────────────────────────────────────
@@ -190,6 +257,8 @@ for c in comps:
                 print("beiseitegelegt:", rel)
 PY
   tar -xzf "${bdir}/programme.tar.gz" -C "${HOME_DIR}" >> "$LOG" 2>&1 || fail "Entpacken fehlgeschlagen - Dienste sind angehalten, bitte Protokoll prüfen."
+  # Herkunftsvermerk passend zum zurueckgespielten Stand
+  tar -tzf "${bdir}/programme.tar.gz" 2>/dev/null | grep -qx 'release-source.json' || rm -f "${HOME_DIR}/release-source.json"
   chown -R "${RUN_USER}:${RUN_USER}" "${HOME_DIR}/release.json" "${replaced}" 2>/dev/null
   for c in "${COMPONENTS[@]}"; do [[ -d "${HOME_DIR}/$c" ]] && chown -R "${RUN_USER}:${RUN_USER}" "${HOME_DIR}/$c"; done
 
@@ -209,7 +278,8 @@ PY
 }
 
 case "$ACTION" in
-  update)   do_update ;;
+  update)   do_update tag ;;
+  zip)      do_update zip ;;
   rollback) do_rollback ;;
   *)        fail "Unbekannter Auftrag." ;;
 esac

@@ -7,9 +7,7 @@ Zentrale Einstellungen für die gesamte Anlage:
 | Bereich | Inhalt |
 |---|---|
 | **Anzeige** | Einträge pro Seite in langen Listen |
-| **Schießstände** | welche Standnummern in der Standsteuerung erscheinen (je Browser, Standard: alle); Stände hinzufügen und löschen (nur Admin, siehe [Stände hinzufügen und löschen](#stände-hinzufügen-und-löschen)) |
-| **StandPC-Verbindungen** | Adresse jedes Stand-PC (meldet sich normalerweise automatisch an) |
-| **Anbindung der Messplatinen** | je Stand WLAN oder Serial-to-Ethernet-Adapter mit Adresse; der Stand-PC übernimmt die Änderung und startet neu, siehe [Anbindung über Serial-to-Ethernet-Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter); außerdem, ob die Kommunikation mit dem Stand-PC signiert ist ([Stand-PC-Schlüssel](10-kommunikation.md#stand-pc-schlüssel)) (nur Admin) |
+| **Schießstände** | welche Standnummern in der Standsteuerung erscheinen (je Browser, Standard: alle); darunter eine Tabelle mit zwei Zeilen je Stand: **1.** Verbindungsstatus, Adresse des Stand-PC (meldet sich normalerweise automatisch an, Kennzeichen *auto*), lokaler Dienst, Anzahl Durchgänge, Löschen; **2. Messrahmen** (Platine mit Mikrofonen und Ziel): Anbindung WLAN oder Serial-to-Ethernet-Adapter mit Adresse, der Stand-PC übernimmt die Änderung und startet neu, siehe [Anbindung über Serial-to-Ethernet-Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter), dazu 🔒, wenn die Kommunikation mit dem Stand-PC signiert ist ([Stand-PC-Schlüssel](10-kommunikation.md#stand-pc-schlüssel)). Dienst, Löschen, Messrahmen und Stände hinzufügen nur für Admin, siehe [Stände hinzufügen und löschen](#stände-hinzufügen-und-löschen) |
 | **Online-Veröffentlichung (Internet)** | Adresse und API-Schlüssel des Online-Servers, Liste der übertragenen Preisschießen und Rundenwettkämpfe, siehe [Online-Anzeige](11-online.md) |
 | **Wettkampf-Vorgaben (Schießzeit)** | Vorbelegung neuer Wettkämpfe: Zeithandling (Uhrzeit/Soft/Hard) und Umschalten Probe → Wertung (Individuell/Zentral/Automatisch), siehe [Schießzeit](06-ergebnisse.md#schießzeit-und-umschalten-probe--wertung) |
 | **Entwicklermodus** | Schüsse per Mausklick auf die Scheibe auslösen (nur für Tests). Der Schuss landet zufällig bis zu 3 Ringe neben dem Klickpunkt, damit sich so keine guten Ergebnisse erzeugen lassen |
@@ -46,8 +44,8 @@ Verbindungsstatus, lokalem Dienst und Anzahl der Durchgänge (nur Admin).
   und optional ein Name. Mit **„Lokalen Stand-PC auf diesem Rechner
   einrichten“** wird zusätzlich der Stand-PC-Dienst auf dem Server-Rechner
   angelegt und gestartet (Konfiguration aus `config.json` als Vorlage, Ports
-  nach Schema: Anzeige 9000+N, Messplatine 9200+N). Die Anbindung der
-  Messplatine (WLAN, Adapter, WLAN + Adapter, USB) wird dabei gleich
+  nach Schema: Anzeige 9000+N, Messrahmen 9200+N). Die Anbindung des
+  Messrahmens (WLAN, Adapter, WLAN + Adapter, USB) wird dabei gleich
   mitgegeben; die Adapter-Adresse ist nach dem
   [IP-Adressschema](10-kommunikation.md#ip-adressschema) vorbelegt.
 - **Löschen:** Der Stand verschwindet aus allen Listen, seine Ergebnisse
@@ -188,6 +186,20 @@ Funktionen, die dann fehlen) oder nicht mehr unterstützt.
    kann nicht geschossen werden). Der Fortschritt und das Protokoll stehen in
    der Kachel.
 
+**Update aus ZIP-Datei:** Statt einer Version von GitHub lässt sich ein
+Programm-Archiv einspielen, z. B. auf GitHub über **Code → Download ZIP** der
+aktuelle Stand (`main`), auch wenn er noch nicht als Version getaggt ist, oder
+ein Archiv für einen Rechner ohne Internet. **Hochladen und prüfen** kontrolliert
+das Archiv (Aufbau des Repositorys, `release.json` mit Versionsnummer, keine
+Pfade außerhalb) und zeigt Version, Commit (GitHub schreibt ihn in das
+ZIP-Archiv) und die Änderungen laut `release.json`. Eine gleiche
+Versionsnummer wie installiert ist erlaubt (ungetaggter neuerer Stand), eine
+ältere nicht – dafür gibt es die Rückkehr-Punkte. **Aus ZIP installieren**
+läuft wie oben ab (Datenbank-Sicherung, Rückkehr-Punkt, installieren). Danach
+steht unter der installierten Version „aus ZIP, Commit …“, und der
+Rückkehr-Punkt nennt den Commit. Der Update-Dienst muss dafür mindestens auf
+dem Stand dieser Funktion sein; ein älterer Dienst wird erkannt und gemeldet.
+
 **Zur vorherigen Version zurückkehren:** Je Update gibt es einen
 Rückkehr-Punkt (die letzten 5). Hat das Update die Datenbank nicht verändert,
 werden nur die Programme zurückgespielt – keine Daten gehen verloren. Hat es
@@ -209,7 +221,8 @@ erhalten; je Stand lässt sich jede passende Version auswählen (Upgrade oder
 Downgrade). Voraussetzung für OTA ist Firmware ab 4.24.0 auf dem Gerät;
 sonst das Gerät einmalig per USB aktualisieren.
 
-Voraussetzungen: Internetzugang des Server-Rechners und der Update-Dienst,
+Voraussetzungen: Internetzugang des Server-Rechners (nicht für das Update
+aus ZIP) und der Update-Dienst,
 der einmalig mit dem Installationspaket (`sudo ./install.sh`) eingerichtet
 wird. Ausgeführt wird das Update von
 diesem Dienst (`schiessstand-update`), nicht vom Server selbst.
