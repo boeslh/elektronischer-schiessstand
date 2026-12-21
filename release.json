@@ -2,8 +2,33 @@
   "_kommentar": "Versionsdatei fuer die Update-Kachel (server/update.go). Bei jedem Release: neuen Eintrag OBEN in releases anlegen, version anpassen, committen und Tag v<version> pushen. firmware.min = aeltere Firmware wird nicht mehr unterstuetzt (leer = keine Untergrenze), firmware.empfohlen = fuer alle Funktionen noetig, firmware.funktionen = welche Funktion ab welcher Firmware.",
   "repo": "boeslh/elektronischer-schiessstand",
   "firmware_repo": "boeslh/schiessstand-firmware",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "releases": [
+    {
+      "version": "1.2.0",
+      "datum": "2026-12-21",
+      "aenderungen": [
+        "Protokoll-Kachel (Admin): Kasse, Löschungen, Änderungen an Schüssen und Ergebnissen mit altem und neuem Wert, Rolle und IP; Bereiche für Import, Anwesenheit und Wertmaschine. Einträge sind geschützt, löschen nur älter als ein Jahr (Zeitraum wählbar).",
+        "Einstellungen: Stände hinzufügen und löschen, auf diesem Rechner samt Stand-PC-Dienst; Stände, Stand-PC-Verbindung und Anbindung des Messrahmens in einer Tabelle (zwei Zeilen je Stand).",
+        "Signierte Kommunikation zwischen Server und Stand-PCs (fester Schlüssel SCHIESSSTAND_STANDPC_PSK / server_psk_hex); Rechteprüfung für alle Admin-Funktionen des Servers.",
+        "Update-Kachel: Update aus einer ZIP-Datei, z.B. GitHub „Download ZIP“ vom aktuellen, noch nicht getaggten Stand; der Commit wird angezeigt.",
+        "Serial-to-Ethernet-Adapter: Vorschläge nach IP-Schema mit Port 1000; Adresse in Server und Stand-PC-Admin einstellbar.",
+        "Behoben: selektiver Export mit Teilzeitraum; Löschen von Ergebnissen hinterlässt keine verwaisten Daten mehr (Preisschießen-Scheiben gehen auf „nicht geschossen“).",
+        "Dokumentation: Installationsanleitung mit Diensten und Ports, Einrichtung der Stände über WLAN, Adapter und USB; Firmware-Spiegel 4.27.0."
+      ],
+      "firmware": {
+        "min": "",
+        "empfohlen": "4.25.0",
+        "hinweis": "Ältere Firmware funktioniert weiter (WLAN-Betrieb); einzelne Funktionen brauchen die angegebene Version.",
+        "funktionen": [
+          {"ab": "4.20.0", "funktion": "neue Mikrofon-Anordnung mit Entfernungskalibrierung (DIST0–5)"},
+          {"ab": "4.21.0", "funktion": "Erfassung und Rechenweg getrennt (SET BUFFER)"},
+          {"ab": "4.22.0", "funktion": "Leervorschub beim Scheibenwechsel wird bei laufendem Vorschub vorgemerkt"},
+          {"ab": "4.23.0", "funktion": "Anbindung über Serial-to-Ethernet-Adapter (TRANSPORTMODE, Lebenszeichen)"},
+          {"ab": "4.25.0", "funktion": "Scheibenwechsler LP/LG per Servo (ACTION DISCIPLINE)"}
+        ]
+      }
+    },
     {
       "version": "1.1.2",
       "datum": "2026-12-19",
