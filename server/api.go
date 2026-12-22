@@ -2295,9 +2295,21 @@ func (a *APIServer) archiveExportDelete(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	snap := a.auditSnapshot(r.Context(), sqlSnapshotEvents, req.EventIDs)
-	if err := a.store.DeleteArchivedEvents(r.Context(), req.EventIDs, req.IncludeOrphans); err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+	psIDs, err := a.store.DeleteArchivedEvents(r.Context(), req.EventIDs, req.IncludeOrphans)
+	if err != nil {
+		code := http.StatusInternalServerError
+		var he *httpError
+		if errors.As(err, &he) {
+			code = he.code
+		}
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), code)
 		return
+	}
+	// Auswertungen betroffener Preisschiessen neu berechnen
+	for _, id := range psIDs {
+		if ok, err := a.store.claimAuswertungJobNow(r.Context(), id); err == nil && ok {
+			go runAuswertungJob(context.Background(), a.store, a.store.pool, id)
+		}
 	}
 	snap["verwaiste_entfernt"] = req.IncludeOrphans
 	a.auditAfterDelete(r.Context(), "archive_deleted", snap)

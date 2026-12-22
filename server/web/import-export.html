@@ -126,8 +126,11 @@
   <h2>Selektiver Import</h2>
   <div class="section">
     <div class="hint">
-      Holt aus einem Backup nur die ausgewählten Bereiche zurück und fügt sie
-      zusätzlich zu den aktuellen Live-Daten ein - ersetzt nichts Bestehendes.
+      Holt aus einem Backup oder einer Export-Datei nur die ausgewählten Bereiche
+      zurück und fügt sie zusätzlich zu den aktuellen Live-Daten ein - ersetzt
+      nichts Bestehendes: schon vorhandene Mitglieder, Wettkämpfe, Disziplinen
+      usw. bleiben, wie sie sind. Sind Ergebnisse des Zeitraums schon vorhanden,
+      wird der Import ganz abgebrochen (nichts doppelt).
       Werden Ergebnisse gewählt, werden die dazugehörigen Mitglieder,
       Mannschaften und Wettkämpfe automatisch mit übernommen, auch wenn diese
       Bereiche nicht separat angehakt sind.
@@ -330,6 +333,7 @@ function summaryRows(s) {
     ['Disziplinen', s.disciplines], ['Wettkämpfe', s.events],
     ['Sessions', s.sessions], ['Schüsse', s.shots], ['Stände', s.lanes],
     ['Spiele gelöscht', s.spiele], ['Preisschießen-Scheiben auf „nicht geschossen“', s.ps_scheiben_zurueckgesetzt],
+    ['schon vorhanden, übersprungen', s.vorhanden_uebersprungen],
   ].filter(([, val]) => val !== undefined && val !== null)
    .map(([label, val]) =>
     `<tr><td style="color:var(--dim)">${label}</td><td style="text-align:right;font-weight:600">${val}</td></tr>`

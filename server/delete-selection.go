@@ -160,6 +160,12 @@ func detachResults(ctx context.Context, tx pgx.Tx, sel CategorySelection, summar
 		sel.DateFrom, sel.DateTo); err != nil {
 		return nil, deleteLiveError("Auswahl", err)
 	}
+	return detachSessions(ctx, tx, summary)
+}
+
+// detachSessions: wie detachResults, aber fuer eine bereits angelegte
+// Temp-Tabelle del_sessions(id) (auch vom Archiv benutzt, archive.go).
+func detachSessions(ctx context.Context, tx pgx.Tx, summary *TransferSummary) ([]string, error) {
 	if _, err := tx.Exec(ctx, `CREATE UNIQUE INDEX ON del_sessions (id)`); err != nil {
 		return nil, err
 	}
@@ -188,7 +194,7 @@ func detachResults(ctx context.Context, tx pgx.Tx, sel CategorySelection, summar
 	}
 	rows.Close()
 	if len(laufend) > 0 {
-		return nil, errBadRequest("Löschen abgebrochen: Im Zeitraum läuft noch etwas (" +
+		return nil, errBadRequest("Löschen abgebrochen: Es läuft noch etwas (" +
 			strings.Join(laufend, ", ") + "). Erst beenden bzw. Stand freigeben, dann erneut löschen. Es wurde NICHTS gelöscht.")
 	}
 

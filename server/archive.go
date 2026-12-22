@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -152,28 +153,56 @@ func (s *Store) ExportArchivedEvents(ctx context.Context, eventIDs []string, inc
 
 // DeleteArchivedEvents löscht die Events samt abhängiger Daten.
 // purgeOrphans: danach verwaiste Schützen/Vereine ebenfalls löschen.
-func (s *Store) DeleteArchivedEvents(ctx context.Context, eventIDs []string, purgeOrphans bool) error {
+func (s *Store) DeleteArchivedEvents(ctx context.Context, eventIDs []string, purgeOrphans bool) ([]string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback(ctx)
+
+	// Verweise auf die Durchgaenge loesen wie beim Loeschen von Ergebnissen
+	// (delete-selection.go): laufende Durchgaenge/Spiele brechen ab, Spiele
+	// werden geloescht, Preisschiessen-Scheiben gelten wieder als nicht
+	// geschossen, Fortsetzung/Stechen/"gewertet fuer" werden geleert.
+	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE del_sessions ON COMMIT DROP AS
+		SELECT id FROM sessions WHERE event_id = ANY($1::uuid[])`, eventIDs); err != nil {
+		return nil, err
+	}
+	var summary TransferSummary
+	psIDs, err := detachSessions(ctx, tx, &summary)
+	if err != nil {
+		return nil, err
+	}
+	// Schuesse sind gegen Loeschen geschuetzt (Migration: trg_shots_no_delete) -
+	// hier bewusst, innerhalb der Transaktion
+	if _, err := tx.Exec(ctx, `ALTER TABLE shots DISABLE TRIGGER trg_shots_no_delete`); err != nil {
+		return nil, err
+	}
 
 	steps := []struct {
 		label string
 		sql   string
 	}{
-		{"shots", `DELETE FROM shots WHERE session_id IN (SELECT id FROM sessions WHERE event_id = ANY($1::uuid[]))`},
-		{"sessions", `DELETE FROM sessions WHERE event_id = ANY($1::uuid[])`},
+		{"shots", `DELETE FROM shots WHERE session_id IN (SELECT id FROM del_sessions)`},
+		{"sessions", `DELETE FROM sessions WHERE id IN (SELECT id FROM del_sessions)`},
 		{"starters", `DELETE FROM starters WHERE event_id = ANY($1::uuid[])`},
 		{"teams", `DELETE FROM teams WHERE event_id = ANY($1::uuid[])`},
 		// competition_participants und saved_auswertungen werden durch CASCADE gelöscht
 		{"events", `DELETE FROM events WHERE id = ANY($1::uuid[])`},
 	}
 	for _, step := range steps {
-		if _, err = tx.Exec(ctx, step.sql, eventIDs); err != nil {
-			return fmt.Errorf("delete %s: %w", step.label, err)
+		var err error
+		if strings.Contains(step.sql, "$1") {
+			_, err = tx.Exec(ctx, step.sql, eventIDs)
+		} else {
+			_, err = tx.Exec(ctx, step.sql)
 		}
+		if err != nil {
+			return nil, fmt.Errorf("delete %s: %w", step.label, err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `ALTER TABLE shots ENABLE TRIGGER trg_shots_no_delete`); err != nil {
+		return nil, err
 	}
 
 	if purgeOrphans {
@@ -182,7 +211,7 @@ func (s *Store) DeleteArchivedEvents(ctx context.Context, eventIDs []string, pur
 			DELETE FROM shooters
 			WHERE id NOT IN (SELECT DISTINCT shooter_id FROM starters)
 			  AND id NOT IN (SELECT DISTINCT shooter_id FROM sessions WHERE shooter_id IS NOT NULL)`); err != nil {
-			return fmt.Errorf("delete orphan shooters: %w", err)
+			return nil, fmt.Errorf("delete orphan shooters: %w", err)
 		}
 		// Vereine ohne verbleibende Schützen, Teilnehmer oder Teams
 		if _, err = tx.Exec(ctx, `
@@ -190,11 +219,11 @@ func (s *Store) DeleteArchivedEvents(ctx context.Context, eventIDs []string, pur
 			WHERE id NOT IN (SELECT DISTINCT club_id FROM shooters WHERE club_id IS NOT NULL)
 			  AND id NOT IN (SELECT DISTINCT club_id FROM competition_participants WHERE club_id IS NOT NULL)
 			  AND id NOT IN (SELECT DISTINCT club_id FROM teams WHERE club_id IS NOT NULL)`); err != nil {
-			return fmt.Errorf("delete orphan clubs: %w", err)
+			return nil, fmt.Errorf("delete orphan clubs: %w", err)
 		}
 	}
 
-	return tx.Commit(ctx)
+	return psIDs, tx.Commit(ctx)
 }
 
 // ImportArchiveBundle liest ein exportiertes Bundle in die Datenbank.

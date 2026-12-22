@@ -140,12 +140,24 @@ und die **IP-Adresse des Geräts** (siehe [IP-Adressschema](10-kommunikation.md#
 Nur für Admin. Datensicherung und Datenpflege:
 
 - **Datenbank-Backup:** komplette Sicherung als Datei auf dem Server
-  erstellen, herunterladen, umbenennen und wiederherstellen.
+  erstellen, herunterladen, umbenennen und wiederherstellen. Die
+  Wiederherstellung ersetzt den gesamten Datenbestand in einem Schritt –
+  schlägt sie fehl, bleibt alles unverändert. Vorher wird der aktuelle Stand
+  gesichert. Ältere Sicherungen (frühere Programmversion) werden danach
+  automatisch auf den aktuellen Stand gebracht. Das [Protokoll](#protokoll)
+  bleibt vollständig erhalten.
 - **Selektiver Export/Import:** nur ausgewählte Bereiche (z. B. Stammdaten)
   übertragen. Ergebnisse lassen sich auf einen Zeitraum beschränken.
-  Preisschießen und Spiele werden dabei nicht übertragen; Bezüge von
-  Ergebnissen auf Durchgänge außerhalb des Zeitraums (Fortsetzung,
-  Stechen) entfallen im Export.
+  Importieren lässt sich aus einer Sicherung oder einer Export-Datei. Der
+  Import ergänzt nur: schon vorhandene Mitglieder, Wettkämpfe, Disziplinen,
+  Stände usw. bleiben unverändert (in der Zusammenfassung als „schon
+  vorhanden, übersprungen“). Sind Ergebnisse des Zeitraums schon vorhanden,
+  wird nichts importiert. Preisschießen (mit Kasse), Spiele und Fotos werden
+  dabei nicht übertragen – dafür die komplette Sicherung verwenden; nach dem
+  Löschen und erneuten Importieren von Ergebnissen sind Preisschießen-Scheiben
+  deshalb nicht mehr mit ihrem Durchgang verknüpft. Bezüge von Ergebnissen
+  auf Durchgänge außerhalb des Zeitraums (Fortsetzung, Stechen) entfallen im
+  Export.
 - **Daten löschen:** gezielt Bereiche leeren. Vorher wird automatisch ein
   Backup angelegt. Beim Löschen von **Ergebnissen** eines Zeitraums bleibt
   nichts Verwaistes zurück, Stammdaten und Disziplinen bleiben unberührt:
@@ -161,7 +173,8 @@ Nur für Admin. Datensicherung und Datenpflege:
 - **Auf Werkszustand zurücksetzen:** Anlage in den Auslieferungszustand
   bringen.
 - **Wiederherstellung von Datei:** eine heruntergeladene Sicherung wieder
-  einspielen.
+  einspielen. Die Datei wird vorher vollständig geprüft; defekte oder
+  abgeschnittene Dateien werden abgewiesen.
 
 ![Import/Export](bilder/import-export.png)
 
@@ -230,7 +243,9 @@ diesem Dienst (`schiessstand-update`), nicht vom Server selbst.
 ## Archiv
 
 Archivierte Wettkämpfe als JSON-Datei exportieren und dabei auf Wunsch aus
-der Datenbank löschen (optional auch nicht mehr benötigte Schützen und
+der Datenbank löschen (wie beim Löschen von Ergebnissen: Preisschießen-Scheiben
+gelten wieder als nicht geschossen, Spiele werden gelöscht, laufende
+Durchgänge verhindern das Löschen) (optional auch nicht mehr benötigte Schützen und
 Vereine). Archivdateien lassen sich später wieder importieren.
 
 ![Archiv-Verwaltung](bilder/archiv.png)

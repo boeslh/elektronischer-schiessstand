@@ -45,6 +45,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type CategorySelection struct {
@@ -165,6 +166,9 @@ type TransferSummary struct {
 	// nur beim Loeschen von Ergebnissen (delete-selection.go detachResults)
 	Spiele     *int `json:"spiele,omitempty"`
 	PSScheiben *int `json:"ps_scheiben_zurueckgesetzt,omitempty"`
+	// nur beim Import: schon vorhandene Eintraege (gleicher Schluessel),
+	// die nicht erneut eingefuegt wurden
+	Vorhanden *int `json:"vorhanden_uebersprungen,omitempty"`
 }
 
 func countStaging(ctx context.Context, stage *pgx.Conn, sel CategorySelection) (TransferSummary, error) {
@@ -252,8 +256,18 @@ func (a *APIServer) stagedSetup(ctx context.Context, sourcePath string, sel Cate
 		maint.Close(context.Background())
 	}
 
-	// 1. Komplette Quelle in die Wegwerf-DB restoren.
-	if out, err := exec.CommandContext(ctx, pgRestore, "-d", stagingDSN, sourcePath).CombinedOutput(); err != nil {
+	// 1. Komplette Quelle in die Wegwerf-DB restoren. Ein selektiver Export
+	// enthaelt nur Daten (keine Tabellen) - dann zuerst das aktuelle Schema
+	// anlegen, siehe loadDataOnlyIntoStaging.
+	dataOnly, err := isDataOnlyDump(ctx, pgRestore, sourcePath)
+	if err != nil {
+		return nil, "", cleanup, summary, err
+	}
+	if dataOnly {
+		if err := a.loadDataOnlyIntoStaging(ctx, pgRestore, stagingDSN, sourcePath); err != nil {
+			return nil, "", cleanup, summary, err
+		}
+	} else if out, err := exec.CommandContext(ctx, pgRestore, "-d", stagingDSN, sourcePath).CombinedOutput(); err != nil {
 		return nil, "", cleanup, summary, fmt.Errorf("pg_restore (Staging) fehlgeschlagen: %s: %w", out, err)
 	}
 
@@ -276,6 +290,189 @@ func (a *APIServer) stagedSetup(ctx context.Context, sourcePath string, sel Cate
 	}
 
 	return stageConn, stagingDSN, cleanup, summary, nil
+}
+
+// stagingFK: Fremdschluessel der Wegwerf-DB (zum voruebergehenden Entfernen).
+type stagingFK struct{ table, name, def string }
+
+// dropStagingFKs entfernt alle Fremdschluessel der Wegwerf-DB und liefert
+// ihre Definitionen fuer restoreStagingFKs.
+func dropStagingFKs(ctx context.Context, conn *pgx.Conn) ([]stagingFK, error) {
+	rows, err := conn.Query(ctx, `SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid)
+		FROM pg_constraint WHERE contype = 'f' AND connamespace = 'public'::regnamespace`)
+	if err != nil {
+		return nil, err
+	}
+	var fks []stagingFK
+	for rows.Next() {
+		var f stagingFK
+		if err := rows.Scan(&f.table, &f.name, &f.def); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		fks = append(fks, f)
+	}
+	rows.Close()
+	for _, f := range fks {
+		q := "ALTER TABLE " + f.table + " DROP CONSTRAINT " + pgx.Identifier{f.name}.Sanitize()
+		if _, err := conn.Exec(ctx, q); err != nil {
+			return nil, fmt.Errorf("Wegwerf-DB (%s): %w", q, err)
+		}
+	}
+	return fks, nil
+}
+
+// restoreStagingFKs legt die Fremdschluessel wieder an - NOT VALID (der
+// Bestand wird nicht geprueft). Wichtig auch fuer pg_dump: es ordnet die
+// Tabellen beim Datenexport nach den Fremdschluesseln (gaue vor clubs ...).
+func restoreStagingFKs(ctx context.Context, conn *pgx.Conn, fks []stagingFK) error {
+	for _, f := range fks {
+		q := "ALTER TABLE " + f.table + " ADD CONSTRAINT " + pgx.Identifier{f.name}.Sanitize() + " " + f.def + " NOT VALID"
+		if _, err := conn.Exec(ctx, q); err != nil {
+			return fmt.Errorf("Wegwerf-DB (%s): %w", q, err)
+		}
+	}
+	return nil
+}
+
+// skipExistingInStaging entfernt in der Wegwerf-DB alle Zeilen der zu
+// uebertragenden Tabellen, deren Primaerschluessel es in der Live-DB schon
+// gibt (sessions/shots ausgenommen). Vorher werden in der Wegwerf-DB alle
+// Fremdschluessel entfernt - sonst wuerde z.B. das Entfernen eines schon
+// vorhandenen Schuetzen per ON DELETE CASCADE seine Durchgaenge mitnehmen.
+// Die Live-DB prueft beim Einspielen alle Fremdschluessel.
+func (a *APIServer) skipExistingInStaging(ctx context.Context, stage *pgx.Conn, tables []string) (int, error) {
+	fks, err := dropStagingFKs(ctx, stage)
+	if err != nil {
+		return 0, err
+	}
+	total := 0
+	for _, t := range tables {
+		if t == "sessions" || t == "shots" {
+			continue
+		}
+		var cols []string
+		if err := stage.QueryRow(ctx, `SELECT COALESCE(array_agg(quote_ident(a.attname) ORDER BY k.ord), '{}')
+			FROM pg_index i
+			CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord)
+			JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+			WHERE i.indrelid = $1::regclass AND i.indisprimary`, t).Scan(&cols); err != nil {
+			return 0, fmt.Errorf("Primärschlüssel %s: %w", t, err)
+		}
+		if len(cols) == 0 {
+			continue
+		}
+		key := "ROW(" + strings.Join(cols, ", ") + ")::text"
+		tbl := pgx.Identifier{t}.Sanitize()
+		var live []string
+		lr, err := a.store.pool.Query(ctx, "SELECT "+key+" FROM "+tbl)
+		if err != nil {
+			return 0, fmt.Errorf("vorhandene Einträge %s: %w", t, err)
+		}
+		for lr.Next() {
+			var k string
+			lr.Scan(&k)
+			live = append(live, k)
+		}
+		lr.Close()
+		if len(live) == 0 {
+			continue
+		}
+		tag, err := stage.Exec(ctx, "DELETE FROM "+tbl+" WHERE "+key+" = ANY($1)", live)
+		if err != nil {
+			return 0, fmt.Errorf("vorhandene Einträge %s überspringen: %w", t, err)
+		}
+		total += int(tag.RowsAffected())
+	}
+	return total, restoreStagingFKs(ctx, stage, fks)
+}
+
+// isDataOnlyDump: true, wenn das Archiv keine Tabellendefinitionen enthaelt
+// (selektiver Export, dumpTables mit --data-only).
+func isDataOnlyDump(ctx context.Context, pgRestore, path string) (bool, error) {
+	out, err := exec.CommandContext(ctx, pgRestore, "--list", path).CombinedOutput()
+	if err != nil {
+		return false, errBadRequest("Die Datei ist kein lesbares Backup bzw. kein Export: " + strings.TrimSpace(string(out)))
+	}
+	hasData := false
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(l, ";") {
+			continue
+		}
+		if strings.Contains(l, " TABLE DATA ") {
+			hasData = true
+		} else if strings.Contains(l, " TABLE ") {
+			return false, nil
+		}
+	}
+	return hasData, nil
+}
+
+// loadDataOnlyIntoStaging legt in der (leeren) Wegwerf-DB das aktuelle
+// Schema per Migrationen an, leert die dabei angelegten Grunddaten und
+// spielt dann die Daten des Exports ein. Fremdschluessel werden zum Laden
+// entfernt (ein Export enthaelt bewusst nicht alle referenzierten Tabellen)
+// und danach als NOT VALID wieder angelegt - so wirken sie beim
+// anschliessenden Zuschneiden wie bei einem vollstaendigen Backup. Die
+// Live-DB prueft beim Einspielen ohnehin alle Fremdschluessel.
+func (a *APIServer) loadDataOnlyIntoStaging(ctx context.Context, pgRestore, stagingDSN, path string) error {
+	pool, err := pgxpool.New(ctx, stagingDSN)
+	if err != nil {
+		return fmt.Errorf("Verbindung zur Wegwerf-DB: %w", err)
+	}
+	_, err = ApplyPendingMigrations(ctx, pool, a.migrationsDir)
+	pool.Close()
+	if err != nil {
+		return fmt.Errorf("Schema in der Wegwerf-DB anlegen: %w", err)
+	}
+	conn, err := pgx.Connect(ctx, stagingDSN)
+	if err != nil {
+		return fmt.Errorf("Verbindung zur Wegwerf-DB: %w", err)
+	}
+	defer conn.Close(context.Background())
+
+	fks, err := dropStagingFKs(ctx, conn)
+	if err != nil {
+		return err
+	}
+	var tables []string
+	rows, err := conn.Query(ctx, `SELECT quote_ident(tablename) FROM pg_tables
+		WHERE schemaname = 'public' AND tablename <> 'schema_migrations'`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var t string
+		rows.Scan(&t)
+		tables = append(tables, t)
+	}
+	rows.Close()
+
+	prep := []string{}
+	for _, t := range tables {
+		prep = append(prep, "ALTER TABLE "+t+" DISABLE TRIGGER USER")
+	}
+	if len(tables) > 0 {
+		prep = append(prep, "TRUNCATE "+strings.Join(tables, ", "))
+	}
+	for _, q := range prep {
+		if _, err := conn.Exec(ctx, q); err != nil {
+			return fmt.Errorf("Wegwerf-DB vorbereiten (%s): %w", q, err)
+		}
+	}
+	if out, err := exec.CommandContext(ctx, pgRestore, "--data-only", "-d", stagingDSN, path).CombinedOutput(); err != nil {
+		return fmt.Errorf("pg_restore (Staging, Export-Datei) fehlgeschlagen: %s: %w", out, err)
+	}
+	post := []string{}
+	for _, t := range tables {
+		post = append(post, "ALTER TABLE "+t+" ENABLE TRIGGER USER")
+	}
+	for _, q := range post {
+		if _, err := conn.Exec(ctx, q); err != nil {
+			return fmt.Errorf("Wegwerf-DB nachbereiten (%s): %w", q, err)
+		}
+	}
+	return restoreStagingFKs(ctx, conn, fks)
 }
 
 // dumpTables dumpt die gegebenen Tabellen aus stagingDSN in eine neue Datei
@@ -363,7 +560,16 @@ func (a *APIServer) importSelection(ctx context.Context, sourcePath string, sel 
 	if err != nil {
 		return summary, err
 	}
-	_ = stage
+	// Schon vorhandene Eintraege nicht erneut einfuegen (der Import ergaenzt,
+	// ersetzt nichts) - ausser Ergebnissen: bereits vorhandene Durchgaenge
+	// bedeuten "schon importiert" und brechen weiterhin ab.
+	skipped, err := a.skipExistingInStaging(ctx, stage, tablesForSelection(sel))
+	if err != nil {
+		return summary, err
+	}
+	if skipped > 0 {
+		summary.Vorhanden = &skipped
+	}
 
 	pgRestore, err := a.resolvePgTool("pg_restore")
 	if err != nil {
@@ -380,23 +586,12 @@ func (a *APIServer) importSelection(ctx context.Context, sourcePath string, sel 
 		return summary, err
 	}
 
-	// trg_shots_set_started_at (Migration 015, AFTER INSERT ON shots) muss
-	// waehrend des Restores kurz deaktiviert werden, falls Ergebnisse Teil
-	// der Auswahl sind - siehe ausfuehrlicher Kommentar in der vorherigen
-	// Fassung dieser Datei / Commit-Historie: der Trigger versucht sonst
-	// "sessions" per UPDATE anzufassen, was im Kontext von pg_restore
-	// --single-transaction mit "relation sessions existiert nicht"
-	// fehlschlaegt (kein Superuser-Workaround wie --disable-triggers
-	// noetig, da nur dieser eine eigene Trigger betroffen ist).
-	if sel.Ergebnisse {
-		if _, err := a.store.pool.Exec(ctx, `ALTER TABLE shots DISABLE TRIGGER trg_shots_set_started_at`); err != nil {
-			return summary, fmt.Errorf("Trigger deaktivieren: %w", err)
-		}
-		defer a.store.pool.Exec(context.Background(), `ALTER TABLE shots ENABLE TRIGGER trg_shots_set_started_at`)
-	}
-
-	if out, err := exec.CommandContext(ctx, pgRestore,
-		"-d", a.dsn, "--data-only", "--single-transaction", transferPath).CombinedOutput(); err != nil {
+	// Trigger auf shots laufen normal (Migration 109: fester search_path).
+	// schiessstand.import=1 nur in dieser Verbindung: importierte Schuesse
+	// loesen keine Live-Meldung (shot_fired) an Anzeigen/Spiele aus.
+	imp := exec.CommandContext(ctx, pgRestore, "-d", a.dsn, "--data-only", "--single-transaction", transferPath)
+	imp.Env = append(os.Environ(), "PGOPTIONS=-c schiessstand.import=1")
+	if out, err := imp.CombinedOutput(); err != nil {
 		return summary, restoreLiveError(out, err)
 	}
 

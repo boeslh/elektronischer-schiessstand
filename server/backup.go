@@ -139,6 +139,9 @@ func (a *APIServer) restoreFromFile(ctx context.Context, path string) ([]string,
 	if err != nil {
 		return nil, err
 	}
+	if err := a.checkDumpFile(ctx, path); err != nil {
+		return nil, err
+	}
 	// Sicherheits-Backup vor jedem Restore - Restore ueberschreibt sonst
 	// unwiderruflich den aktuellen Stand.
 	if _, err := a.createBackup(ctx); err != nil {
@@ -152,9 +155,8 @@ func (a *APIServer) restoreFromFile(ctx context.Context, path string) ([]string,
 	).Scan(&auditRows); err != nil {
 		return nil, fmt.Errorf("Protokoll vor Restore sichern fehlgeschlagen, Restore abgebrochen: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, pgRestore, "--clean", "--if-exists", "-d", a.dsn, path)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("pg_restore fehlgeschlagen: %s: %w", out, err)
+	if err := a.replaceDatabaseFromDump(ctx, pgRestore, path); err != nil {
+		return nil, err
 	}
 	// pg_restore --clean legt Tabellen/Typen neu an - zwischengespeicherte
 	// Statements der bestehenden Verbindungen verweisen auf die alten Objekte.
@@ -182,6 +184,67 @@ func (a *APIServer) restoreFromFile(ctx context.Context, path string) ([]string,
 		log.Printf("Protokoll backup_restored: %v", err)
 	}
 	return applied, nil
+}
+
+// checkDumpFile liest das Backup einmal komplett (ohne etwas einzuspielen) -
+// erkennt fremde, defekte und abgeschnittene Dateien.
+func (a *APIServer) checkDumpFile(ctx context.Context, path string) error {
+	pgRestore, err := a.resolvePgTool("pg_restore")
+	if err != nil {
+		return err
+	}
+	if out, err := exec.CommandContext(ctx, pgRestore, "-f", os.DevNull, path).CombinedOutput(); err != nil {
+		return errBadRequest("Die Datei ist kein vollständiges Datenbank-Backup: " + strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// replaceDatabaseFromDump ersetzt den kompletten Inhalt der Datenbank durch
+// das Backup - in EINER Transaktion: Schema public leeren, Backup einspielen.
+// Schlaegt irgendetwas fehl, bleibt die Datenbank unveraendert.
+//
+// Frueher: pg_restore --clean. Das loescht nur Objekte, die im Backup
+// vorkommen; bei einem aelteren Backup blockieren seitdem hinzugekommene
+// Tabellen mit Fremdschluesseln (z.B. spiel_zuege -> shots) das Loeschen,
+// und die Datenbank blieb halb ueberschrieben zurueck.
+//
+// --no-owner/--no-privileges: Backups anderer Installationen (anderer
+// Datenbank-Benutzer) lassen sich so ebenfalls einspielen. Voraussetzung:
+// der Datenbank-Benutzer ist Eigentuemer der Datenbank (install.sh).
+func (a *APIServer) replaceDatabaseFromDump(ctx context.Context, pgRestore, path string) error {
+	psql, err := a.resolvePgTool("psql")
+	if err != nil {
+		return err
+	}
+	// erst das komplette SQL erzeugen - ein abgebrochener Datenstrom darf nie
+	// teilweise eingespielt werden
+	tmp, err := os.CreateTemp("", "schiessstand-restore-*.sql")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	// Schema wie bei einer neu angelegten Datenbank (PostgreSQL 15)
+	tmp.WriteString("SET client_min_messages = warning;\nDROP SCHEMA public CASCADE;\n" +
+		"CREATE SCHEMA public AUTHORIZATION pg_database_owner;\n" +
+		"GRANT USAGE ON SCHEMA public TO PUBLIC;\n" +
+		"COMMENT ON SCHEMA public IS 'standard public schema';\n")
+	gen := exec.CommandContext(ctx, pgRestore, "--no-owner", "--no-privileges", "-f", "-", path)
+	gen.Stdout = tmp
+	var genErr strings.Builder
+	gen.Stderr = &genErr
+	err = gen.Run()
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("Backup nicht lesbar, die Datenbank ist unverändert: %s %v", strings.TrimSpace(genErr.String()), err)
+	}
+	out, err := exec.CommandContext(ctx, psql, "-X", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction",
+		"-d", a.dsn, "-f", tmp.Name()).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("Wiederherstellung fehlgeschlagen, die Datenbank ist unverändert: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // ----------------------------------------------------------------------------
@@ -326,6 +389,10 @@ func (a *APIServer) uploadBackupHandler(w http.ResponseWriter, r *http.Request) 
 		return nil, fmt.Errorf("Hochladen fehlgeschlagen: %w", err)
 	}
 	dst.Close()
+	if err := a.checkDumpFile(r.Context(), path); err != nil {
+		os.Remove(path)
+		return nil, err
+	}
 	return map[string]any{"ok": true, "filename": filename}, nil
 }
 
@@ -357,6 +424,10 @@ func (a *APIServer) restoreUploadHandler(w http.ResponseWriter, r *http.Request)
 		return nil, fmt.Errorf("Hochladen fehlgeschlagen: %w", err)
 	}
 	dst.Close()
+	if err := a.checkDumpFile(r.Context(), path); err != nil {
+		os.Remove(path)
+		return nil, err
+	}
 
 	// Die hochgeladene Datei bleibt als Backup erhalten (zaehlt selbst als
 	// Sicherung), restoreFromFile legt zusaetzlich ein Vorher-Backup an.
