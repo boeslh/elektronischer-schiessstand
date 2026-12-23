@@ -2,8 +2,30 @@
   "_kommentar": "Versionsdatei fuer die Update-Kachel (server/update.go). Bei jedem Release: neuen Eintrag OBEN in releases anlegen, version anpassen, committen und Tag v<version> pushen. firmware.min = aeltere Firmware wird nicht mehr unterstuetzt (leer = keine Untergrenze), firmware.empfohlen = fuer alle Funktionen noetig, firmware.funktionen = welche Funktion ab welcher Firmware.",
   "repo": "boeslh/elektronischer-schiessstand",
   "firmware_repo": "boeslh/schiessstand-firmware",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "releases": [
+    {
+      "version": "1.2.2",
+      "datum": "2026-12-23",
+      "aenderungen": [
+        "Wettkampf-Selbstbedienung: Stände lassen sich für einen Wettkampf reservieren (einzeln oder alle), der Schütze wählt sich am Stand selbst aus den Startern ohne Ergebnis aus – auch bei Paarungen. Auf Stand-PC und Standanzeige-App.",
+        "Preisschießen: Selbstbedienung direkt auf der Stand-Kachel ein- und ausschalten, Knöpfe für alle Stände; virtueller Stand 901 wird in der Stand-Leiste nicht mehr angezeigt. Die Selbstbedienung gilt je Preisschießen.",
+        "Messrahmen-Erkennung: Stand-Leisten und Belegungsansichten zeigen, ob ein Messrahmen verbunden ist; Stände ohne Messrahmen lassen sich in den Einstellungen ausblenden.",
+        "Mannschaften lassen sich in der Wettkampf-Bearbeitung als Overlay anlegen und bearbeiten; Felder Kurzname, Saison und Disziplin entfallen. Button „Mannschaften übernehmen“ im Rundenwettkampf."
+      ],
+      "firmware": {
+        "min": "",
+        "empfohlen": "4.25.0",
+        "hinweis": "Ältere Firmware funktioniert weiter (WLAN-Betrieb); einzelne Funktionen brauchen die angegebene Version.",
+        "funktionen": [
+          {"ab": "4.20.0", "funktion": "neue Mikrofon-Anordnung mit Entfernungskalibrierung (DIST0–5)"},
+          {"ab": "4.21.0", "funktion": "Erfassung und Rechenweg getrennt (SET BUFFER)"},
+          {"ab": "4.22.0", "funktion": "Leervorschub beim Scheibenwechsel wird bei laufendem Vorschub vorgemerkt"},
+          {"ab": "4.23.0", "funktion": "Anbindung über Serial-to-Ethernet-Adapter (TRANSPORTMODE, Lebenszeichen)"},
+          {"ab": "4.25.0", "funktion": "Scheibenwechsler LP/LG per Servo (ACTION DISCIPLINE)"}
+        ]
+      }
+    },
     {
       "version": "1.2.1",
       "datum": "2026-12-22",
