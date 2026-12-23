@@ -137,6 +137,17 @@
       </div>
     </div>
 
+    <div class="field">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input type="checkbox" id="s-hide-noframe" style="width:auto" onchange="saveSettings({hideNoFrame: this.checked})"> Stände ohne Messrahmen ausblenden
+      </label>
+      <div class="desc">
+        Blendet in der Standsteuerung und in den Stand-Leisten (Wettkampf, Preisschießen, Spiele)
+        Stände aus, an deren Stand-PC kein Messrahmen verbunden ist oder deren Stand-PC sich nicht
+        meldet. Belegte Stände bleiben sichtbar. Wirkt sofort und gilt wie der Anzeigebereich für diesen Browser.
+      </div>
+    </div>
+
     <p id="sig-info" style="font-size:12px;margin:4px 0 10px"></p>
     <table class="st-table">
       <thead><tr><th>Stand</th><th>Stand-PC <span class="sub">/ Messrahmen</span></th>
@@ -474,6 +485,7 @@ function load() {
   document.getElementById('s-pagesize').value  = s.pageSize;
   document.getElementById('s-lane-from').value = s.laneFrom;
   document.getElementById('s-lane-to').value   = s.laneTo;
+  document.getElementById('s-hide-noframe').checked = !!s.hideNoFrame;
 }
 
 function save() {
@@ -487,7 +499,8 @@ function save() {
   if (isNaN(laneFrom) || isNaN(laneTo) || laneFrom < 1 || laneTo > 99 || laneFrom > laneTo) {
     showMsg('Standbereich ungültig (1–99, Von ≤ Bis).', 'err'); return;
   }
-  saveSettings({ pageSize, laneFrom, laneTo });
+  const hideNoFrame = document.getElementById('s-hide-noframe').checked;
+  saveSettings({ pageSize, laneFrom, laneTo, hideNoFrame });
   showMsg('Einstellungen gespeichert.', 'ok');
 }
 

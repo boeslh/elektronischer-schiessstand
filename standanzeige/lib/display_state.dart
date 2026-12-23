@@ -49,6 +49,7 @@ class DisplayState extends ChangeNotifier {
   ShotDisplay shotDisplay = const ShotDisplay();
   FontSizes fontSizes = const FontSizes();
   PSInfo? ps;
+  WKSBInfo? wk; // Wettkampf-Selbstbedienung (null = keine)
   SpielInfo? spiel; // Kachel Spiele: wer ist dran (null = kein Spiel)
   List<Discipline> disciplines = [];
   String notification = '';
@@ -57,6 +58,10 @@ class DisplayState extends ChangeNotifier {
   /// Steigende Flanke "Preisschiessen-Auswahl steht an" -> Menue oeffnen.
   final StreamController<void> psOpenRequests = StreamController.broadcast();
   bool _psWasPending = false, _psWasNeedsTeilnehmer = false;
+
+  /// Steigende Flanke "Starterwahl steht an" (Wettkampf-Selbstbedienung).
+  final StreamController<void> wkOpenRequests = StreamController.broadcast();
+  bool _wkWasWaiting = false;
 
   /// teilnehmer_id, fuer die "Buchen" schon einmal bestaetigt wurde
   String? buchenConfirmedFor;
@@ -81,13 +86,17 @@ class DisplayState extends ChangeNotifier {
   String get targetColor =>
       (ps != null && !ps!.pending && !ps!.needsTeilnehmer) ? ps!.currentTargetColor : '';
 
-  bool get showDisciplineButton => shooter.isEmpty && ps == null;
+  /// Stand wartet auf die Starterwahl (Wettkampf-Selbstbedienung)
+  bool get wkWaiting => wk != null && wk!.needsStarter && shooter.isEmpty;
+  bool get showWkButton => wkWaiting;
+  bool get showDisciplineButton => shooter.isEmpty && ps == null && !wkWaiting;
   bool get showPsButton => ps != null;
   bool get showReleaseButton => shooter.isNotEmpty && ps == null;
 
   String get shooterHeader {
     if (shooter.isNotEmpty) return shooter;
     if (ps != null && ps!.needsTeilnehmer) return 'Teilnehmer wählen…';
+    if (wkWaiting) return 'Starter wählen…';
     if (ps != null) return '#${ps!.teilnehmerNr} ${ps!.shooterName}';
     return 'Schützenanzeige';
   }
@@ -174,6 +183,11 @@ class DisplayState extends ChangeNotifier {
         _addShot(Shot.fromJson(s));
       }
       _applyPs(psj);
+      // aeltere Stand-PCs kennen /wettkampf-sb nicht - kein Grund, den
+      // uebrigen Abgleich scheitern zu lassen
+      try {
+        _applyWk(await api.getJson('/wettkampf-sb'));
+      } catch (_) {}
       _notify();
     } catch (_) {
       // naechster Versuch beim naechsten Tick / Connect
@@ -204,6 +218,9 @@ class DisplayState extends ChangeNotifier {
       case 'preisschiessen':
         _applyPs(data);
         _notify();
+      case 'wettkampf_sb':
+        _applyWk(data);
+        _notify();
       case 'spiel':
         spiel = data is Map<String, dynamic> ? SpielInfo.fromJson(data) : null;
         _notify();
@@ -232,6 +249,13 @@ class DisplayState extends ChangeNotifier {
       resync();
     }
     _notify();
+  }
+
+  void _applyWk(dynamic j) {
+    wk = j is Map<String, dynamic> ? WKSBInfo.fromJson(j) : null;
+    final waiting = wkWaiting;
+    if (waiting && !_wkWasWaiting) wkOpenRequests.add(null);
+    _wkWasWaiting = waiting;
   }
 
   void _applyPs(dynamic j) {
@@ -292,6 +316,7 @@ class DisplayState extends ChangeNotifier {
     _periodic?.cancel();
     _notifTimer?.cancel();
     psOpenRequests.close();
+    wkOpenRequests.close();
     api.close();
     super.dispose();
   }

@@ -313,6 +313,21 @@ class PSInfo {
       ((v as List?) ?? []).whereType<Map<String, dynamic>>().map(f).toList();
 }
 
+/// Wettkampf-Selbstbedienung (standpc/wk_selfservice.go, null = keine):
+/// Stand ist fuer einen Wettkampf reserviert, der Starter waehlt sich selbst aus.
+class WKSBInfo {
+  final String eventId, eventName, eventType;
+  final bool needsStarter;
+  final int offen;
+
+  WKSBInfo.fromJson(Map<String, dynamic> j)
+      : eventId = _s(j['event_id']),
+        eventName = _s(j['event_name']),
+        eventType = _s(j['event_type']),
+        needsStarter = j['needs_starter'] == true,
+        offen = _i(j['offen']);
+}
+
 String formatEuro(double v) => '${v.toStringAsFixed(2).replaceAll('.', ',')} €';
 
 /// Spielfigur am Stand (Kachel Spiele, server/spiele.go spielStandFigur).

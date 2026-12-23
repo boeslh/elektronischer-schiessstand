@@ -47,10 +47,21 @@ und Ort auch die Wertung und der Umgang mit der Schießzeit festgelegt:
 
 ![Grunddaten eines Rundenwettkampfs](bilder/wettkampf-bearbeiten.png)
 
+Mannschaften lassen sich direkt in der Wettkampf-Bearbeitung anlegen und
+bearbeiten, ohne zu den Stammdaten zu wechseln. **„+ Neue Mannschaft“** (beim
+Rundenwettkampf neben Heim/Gast, beim Gruppenwettkampf in der Suche) öffnet
+ein Fenster mit denselben Feldern wie unter Stammdaten → Mannschaften. Nach
+dem Anlegen können dort gleich die Mitglieder gesucht und hinzugefügt werden.
+Eine neue Mannschaft wird beim Rundenwettkampf als Heim bzw. Gast
+vorgewählt, beim Gruppenwettkampf gleich als Teilnehmer eingetragen.
+Bestehende Mannschaften öffnet **✎** (neben der Auswahl, am
+Teilnehmer und im Mannschaftsabschnitt der Starter).
+
 ### Rundenwettkampf
 
-Ein Rundenwettkampf hat eine Heim- und eine Gastmannschaft. Nach dem
-Festlegen der Mannschaften übernimmt **„Starter beider Mannschaften
+Ein Rundenwettkampf hat eine Heim- und eine Gastmannschaft. Sie werden
+ausgewählt und mit **„Mannschaften übernehmen“** in den Wettkampf
+eingetragen. Danach übernimmt **„Starter beider Mannschaften
 übernehmen“** die Mitglieder beider Mannschaften als Starter. Je Starter
 gibt es die Rolle **S** (Stammschütze), **E** (Ersatz, wird gewertet) oder
 **AK** (außer Konkurrenz). Es gibt zwei Wertungsarten:
@@ -90,6 +101,33 @@ Standsteuerung:
 
 Die Leiste lässt sich mit ✕ ausblenden und über **◀ Stände** am rechten Rand
 wieder öffnen.
+
+#### Selbstbedienung
+
+Statt die Starter selbst zu verteilen, kann die Aufsicht Stände für den
+Wettkampf auf **Selbstbedienung** schalten. Der Starter wählt sich dann
+am Stand selbst aus der Starterliste aus (siehe
+[Wettkampf-Selbstbedienung am Stand](02-standbetrieb.md#wettkampf-selbstbedienung-am-stand)).
+
+- **Selbstbed.** auf einer freien Kachel reserviert diesen Stand, **beenden**
+  hebt die Reservierung wieder auf. Reservierte Stände sind violett markiert
+  („wartet auf Starterwahl“).
+- **Alle → Selbstbed. (n)** schaltet alle freien Stände der Leiste um,
+  **Selbstbed. beenden (n)** beendet die Selbstbedienung an allen Ständen
+  dieses Wettkampfs. Wo gerade geschossen wird, bleibt die Scheibe; danach
+  ist der Stand frei.
+- Zur Auswahl stehen nur Starter **ohne Ergebnis**, die nicht gerade auf
+  einem anderen Stand schießen. Ein Ergebnis hat, wer in diesem Wettkampf
+  mindestens einen Wertungsschuss hat (auch manuell erfasst). Wer den Stand
+  ohne Wertungsschuss freigibt, kann sich erneut auswählen.
+- Disziplin und Wettkampf übernimmt der Stand wie bei einer Zuweisung durch
+  die Aufsicht. Nach der Scheibe wartet der Stand wieder auf den nächsten
+  Starter, bis die Reservierung beendet wird.
+- Auch bei Paarungswettkämpfen möglich; die Stände sind dann nicht nach
+  Paarungen geordnet.
+- Ein Stand gehört höchstens zu einer Reservierung: Stände, die für ein
+  Preisschießen oder einen anderen Wettkampf reserviert sind, gelten als
+  belegt, normale Zuweisungen sind dort nicht möglich.
 
 ### Stechschüsse
 

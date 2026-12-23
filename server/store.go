@@ -60,6 +60,11 @@ type Lane struct {
 	// Stand ist reserviert und wartet auf Teilnehmerauswahl am Stand-PC - hat
 	// noch KEINE Session, darf trotzdem nicht regulaer belegt werden.
 	PSSelfServiceName string `json:"ps_selfservice_name,omitempty"`
+	// Art der Selbstbedienungs-Reservierung: "ps" (Preisschiessen) oder "wk"
+	// (Wettkampf, migrations/110 - PSSelfServiceName ist dann der Name des
+	// Wettkampfs, SelfServiceEventID seine ID)
+	SelfServiceKind    string `json:"selfservice_kind,omitempty"`
+	SelfServiceEventID string `json:"selfservice_event_id,omitempty"`
 	// Belegung mit dem Wartungs-Schuetzen (sessions.maintenance, migrations/071)
 	Maintenance bool `json:"maintenance,omitempty"`
 	// Stechschuss-Session (rwk_stechen.go): Durchgang, 0 = keine
@@ -74,6 +79,9 @@ type Lane struct {
 	LiveTotalRings   int     `json:"live_total_rings,omitempty"`
 	LiveTotalDecimal float64 `json:"live_total_decimal,omitempty"`
 	LiveLastSeen     int64   `json:"live_last_seen,omitempty"` // Unix-Sekunden; 0 = nie gemeldet
+	// Frame: Messrahmen am Stand-PC verbunden - "ok" | "none"; leer, wenn der
+	// Stand-PC nicht aktuell meldet oder es (aeltere Version) nicht mitteilt
+	Frame string `json:"frame,omitempty"`
 }
 
 // LaneLiveState wird vom StandPC per PUT /api/lanes/{no}/livestate gemeldet.
@@ -138,9 +146,11 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 		                          JOIN spiele sp ON sp.id = st.spiel_id
 		                          WHERE st.session_id = se.id LIMIT 1), ''),
 		       COALESCE(ev.type::text,''),
-		       COALESCE(ps.name,''),
+		       COALESCE(ps.name, wev.name, ''),
 		       COALESCE(se.maintenance, false), COALESCE(se.stechen_no, 0), l.ui_locked, l.virtual,
-		       COALESCE(se.event_id::text,'')
+		       COALESCE(se.event_id::text,''),
+		       CASE WHEN lsv.event_id IS NOT NULL THEN 'wk' WHEN lsv.preisschiessen_id IS NOT NULL THEN 'ps' ELSE '' END,
+		       COALESCE(lsv.event_id::text,'')
 		FROM lanes l
 		LEFT JOIN LATERAL (
 		    SELECT * FROM sessions
@@ -154,6 +164,7 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 		LEFT JOIN v_session_results r ON r.session_id = se.id
 		LEFT JOIN ps_lane_selfservice lsv ON lsv.lane_id = l.id
 		LEFT JOIN preisschiessen ps        ON ps.id = lsv.preisschiessen_id
+		LEFT JOIN events wev               ON wev.id = lsv.event_id
 		WHERE l.active -- geloeschte Staende (Einstellungen) bleiben fuer die Historie, aber unsichtbar
 		ORDER BY l.lane_no`, MaintenanceShooterName)
 	if err != nil {
@@ -168,7 +179,7 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 			&l.SessionID, &l.SessionState, &l.ShooterID, &l.ShooterName, &l.Discipline,
 			&l.ShotCount, &l.TotalRings, &l.EventName, &l.EventType,
 			&l.PSSelfServiceName, &l.Maintenance, &l.StechenNo, &l.UILocked, &l.Virtual,
-			&l.EventID); err != nil {
+			&l.EventID, &l.SelfServiceKind, &l.SelfServiceEventID); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -581,7 +592,7 @@ func (s *Store) DeleteDiscipline(ctx context.Context, id string) error {
 // ----------------------------------------------------------------------------
 
 var ErrLaneBusy = errors.New("Stand ist bereits belegt")
-var ErrLaneInSelfService = errors.New("Stand ist im Preisschießen-Selbstbedienungsmodus")
+var ErrLaneInSelfService = errors.New("Stand ist für Selbstbedienung reserviert")
 var ErrDisciplinePaperOnly = errors.New("Papierscheiben-Disziplin darf nicht auf eine echte Stand-PC-Bahn zugewiesen werden")
 
 // AssignLane belegt einen Stand: legt eine Session an (Status 'assigned').
@@ -2110,16 +2121,17 @@ func (s *Store) CreateTeam(ctx context.Context, t Team) (string, error) {
 	return id, err
 }
 
+// UpdateTeam: Kurzname, Saison und Disziplin werden in der Oberflaeche nicht
+// mehr gepflegt (wirkten nirgends) - vorhandene Werte bleiben unveraendert
+// in der Datenbank stehen und werden hier bewusst nicht ueberschrieben.
 func (s *Store) UpdateTeam(ctx context.Context, t Team) error {
 	_, err := s.pool.Exec(ctx, `
 		UPDATE teams SET
-		  name       = $1, short_name = NULLIF($2,''),
-		  season     = NULLIF($3,''), discipline = NULLIF($4,''),
-		  club_id    = NULLIF($5,'')::uuid, gau_id = NULLIF($6,'')::uuid,
-		  notes      = NULLIF($7,''), active = $8, updated_at = now()
-		WHERE id = $9`,
-		t.Name, t.ShortName, t.Season, t.Discipline,
-		t.ClubID, t.GauID, t.Notes, t.Active, t.ID,
+		  name       = $1,
+		  club_id    = NULLIF($2,'')::uuid, gau_id = NULLIF($3,'')::uuid,
+		  notes      = NULLIF($4,''), active = $5, updated_at = now()
+		WHERE id = $6`,
+		t.Name, t.ClubID, t.GauID, t.Notes, t.Active, t.ID,
 	)
 	return err
 }

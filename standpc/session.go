@@ -186,8 +186,9 @@ type SessionManager struct {
 	wertungSinceMs    int64          // lokaler Wechsel in die Wertung (0 = unbekannt)
 	uiLocked          bool           // Bedienung gesperrt (uilock.go)
 
-	psInfo  *PSLaneInfoLocal // Preisschiessen-Zustand des Stands; nil = kein Preisschiessen
-	devMode bool             // Entwicklermodus (Schuesse per Mausklick), global vom Server gepollt
+	psInfo  *PSLaneInfoLocal    // Preisschiessen-Zustand des Stands; nil = kein Preisschiessen
+	wkInfo  *WKSelfServiceLocal // Wettkampf-Selbstbedienung (wk_selfservice.go); nil = keine
+	devMode bool                // Entwicklermodus (Schuesse per Mausklick), global vom Server gepollt
 	// standaloneReady: Run() hat im Standalone-Betrieb einen gespeicherten
 	// Durchgang wiederhergestellt bzw. geprueft - erst danach schreibt ein
 	// Disziplinwechsel die State-Datei (sonst ueberschriebe die Start-
@@ -785,6 +786,7 @@ func (m *SessionManager) pollCycle(client *http.Client, url, psURL, devModeURL s
 	m.pollUILock(client)
 	m.tickTiming()
 	m.pollPreisschiessen(client, psURL)
+	m.pollWKSelfService(client)
 	m.pollDevMode(client, devModeURL)
 	m.web.pollOTA(client) // Firmware-Update-Auftrag der Update-Kachel (ota.go)
 }

@@ -329,7 +329,7 @@ form input:focus, form select:focus { outline: none; border-color: #e94560; }
         <button class="btn-new" onclick="newTeam()">+ Neu</button>
       </div>
       <table>
-        <thead><tr><th>Name</th><th>Disziplin</th><th>Saison</th><th>Zuordnung</th><th>Mitgl.</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Zuordnung</th><th>Mitgl.</th><th></th></tr></thead>
         <tbody id="team-tbody"></tbody>
       </table>
     </div>
@@ -341,12 +341,6 @@ form input:focus, form select:focus { outline: none; border-color: #e94560; }
         <input type="hidden" id="tf-id">
         <label for="tf-name">Name *</label>
         <input type="text" id="tf-name" required placeholder="z.B. LG Mannschaft 1">
-        <div class="form-row2">
-          <div><label for="tf-short">Kurzname</label><input type="text" id="tf-short" placeholder="LGM1"></div>
-          <div><label for="tf-season">Saison</label><input type="text" id="tf-season" placeholder="2024/25"></div>
-        </div>
-        <label for="tf-disc">Disziplin</label>
-        <input type="text" id="tf-disc" placeholder="z.B. Luftgewehr, Luftpistole">
         <label for="tf-club">Verein</label>
         <select id="tf-club" onchange="if(this.value) document.getElementById('tf-gau').value=''">
           <option value="">– kein –</option>
@@ -1125,11 +1119,8 @@ function renderTeams() {
     tr.innerHTML = `
       <td>
         <strong>${esc(t.name)}</strong>
-        ${t.short_name ? `<small style="color:#a0a0c0"> (${esc(t.short_name)})</small>` : ''}
         ${!t.active ? `<span class="badge-inactive">inaktiv</span>` : ''}
       </td>
-      <td style="font-size:.8rem">${esc(t.discipline)||'–'}</td>
-      <td style="font-size:.8rem">${esc(t.season)||'–'}</td>
       <td style="font-size:.8rem">${assocLabel}</td>
       <td style="text-align:center"><span style="background:#2a2a4a;border-radius:10px;padding:2px 8px;font-size:.75rem">${t.member_count}</span></td>
       <td class="row-actions">
@@ -1156,9 +1147,6 @@ function editTeam(id) {
   document.getElementById('tf-title').textContent = 'bearbeiten';
   document.getElementById('tf-id').value     = t.id;
   document.getElementById('tf-name').value   = t.name;
-  document.getElementById('tf-short').value  = t.short_name || '';
-  document.getElementById('tf-season').value = t.season || '';
-  document.getElementById('tf-disc').value   = t.discipline || '';
   document.getElementById('tf-notes').value  = t.notes || '';
   document.getElementById('tf-active').checked = t.active;
   fillTeamSelects();
@@ -1173,9 +1161,6 @@ async function saveTeam(e) {
   const id = document.getElementById('tf-id').value;
   const body = {
     name:       document.getElementById('tf-name').value.trim(),
-    short_name: document.getElementById('tf-short').value.trim(),
-    season:     document.getElementById('tf-season').value.trim(),
-    discipline: document.getElementById('tf-disc').value.trim(),
     club_id:    document.getElementById('tf-club').value,
     gau_id:     document.getElementById('tf-gau').value,
     notes:      document.getElementById('tf-notes').value.trim(),

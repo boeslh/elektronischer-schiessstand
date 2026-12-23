@@ -2048,13 +2048,17 @@ func (s *Store) AssignTeilnehmerLanePending(ctx context.Context, teilnehmerID st
 	defer tx.Rollback(ctx)
 
 	var laneID string
+	var virtual bool
 	if err := tx.QueryRow(ctx,
-		`SELECT id FROM lanes WHERE lane_no=$1 AND active FOR UPDATE`,
-		laneNo).Scan(&laneID); err != nil {
+		`SELECT id, virtual FROM lanes WHERE lane_no=$1 AND active FOR UPDATE`,
+		laneNo).Scan(&laneID, &virtual); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("Stand %d: nicht gefunden", laneNo)
 		}
 		return err
+	}
+	if virtual {
+		return &httpError{code: 400, msg: fmt.Sprintf("Stand %d ist ein virtueller Stand (manuelle Eingabe) – hier nicht belegbar", laneNo)}
 	}
 
 	var busy int
@@ -2111,13 +2115,17 @@ func (s *Store) AssignPreisschiessenSelfServiceToLane(ctx context.Context, preis
 	defer tx.Rollback(ctx)
 
 	var laneID string
+	var virtual bool
 	if err := tx.QueryRow(ctx,
-		`SELECT id FROM lanes WHERE lane_no=$1 AND active FOR UPDATE`,
-		laneNo).Scan(&laneID); err != nil {
+		`SELECT id, virtual FROM lanes WHERE lane_no=$1 AND active FOR UPDATE`,
+		laneNo).Scan(&laneID, &virtual); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("Stand %d: nicht gefunden", laneNo)
 		}
 		return err
+	}
+	if virtual {
+		return &httpError{code: 400, msg: fmt.Sprintf("Stand %d ist ein virtueller Stand (manuelle Eingabe) – hier nicht belegbar", laneNo)}
 	}
 
 	var busy int
@@ -2140,11 +2148,18 @@ func (s *Store) AssignPreisschiessenSelfServiceToLane(ctx context.Context, preis
 		return ErrLaneBusy
 	}
 
-	if _, err := tx.Exec(ctx, `
+	// Schon fuer ein anderes Preisschiessen oder einen Wettkampf reserviert?
+	// Dann nicht stillschweigend umhaengen (frueher ON CONFLICT DO UPDATE).
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO ps_lane_selfservice (lane_id, preisschiessen_id) VALUES ($1,$2)
-		ON CONFLICT (lane_id) DO UPDATE SET preisschiessen_id = EXCLUDED.preisschiessen_id, created_at = now()`,
-		laneID, preisschiessenID); err != nil {
+		ON CONFLICT (lane_id) DO UPDATE SET created_at = now()
+		WHERE ps_lane_selfservice.preisschiessen_id = EXCLUDED.preisschiessen_id`,
+		laneID, preisschiessenID)
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrLaneBusy
 	}
 	return tx.Commit(ctx)
 }
@@ -2157,7 +2172,8 @@ func (s *Store) SelectTeilnehmerAtLane(ctx context.Context, laneNo int, teilnehm
 	var selfServicePSID string
 	if err := s.pool.QueryRow(ctx, `
 		SELECT lsv.preisschiessen_id::text FROM ps_lane_selfservice lsv
-		JOIN lanes l ON l.id = lsv.lane_id WHERE l.lane_no=$1`, laneNo,
+		JOIN lanes l ON l.id = lsv.lane_id
+		WHERE l.lane_no=$1 AND lsv.preisschiessen_id IS NOT NULL`, laneNo,
 	).Scan(&selfServicePSID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return &httpError{code: 400, msg: "Stand ist nicht für Selbstbedienung reserviert"}
@@ -2204,7 +2220,8 @@ func (s *Store) SearchTeilnehmerForSelfServiceLane(ctx context.Context, laneNo i
 	var preisschiessenID string
 	if err := s.pool.QueryRow(ctx, `
 		SELECT lsv.preisschiessen_id::text FROM ps_lane_selfservice lsv
-		JOIN lanes l ON l.id = lsv.lane_id WHERE l.lane_no=$1`, laneNo,
+		JOIN lanes l ON l.id = lsv.lane_id
+		WHERE l.lane_no=$1 AND lsv.preisschiessen_id IS NOT NULL`, laneNo,
 	).Scan(&preisschiessenID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, &httpError{code: 400, msg: "Stand ist nicht für Selbstbedienung reserviert"}
@@ -2339,7 +2356,7 @@ func (s *Store) laneState(ctx context.Context, laneNo int) (psLaneState, error) 
 		err = s.pool.QueryRow(ctx, `
 			SELECT lsv.preisschiessen_id::text FROM ps_lane_selfservice lsv
 			JOIN lanes l ON l.id = lsv.lane_id
-			WHERE l.lane_no = $1`, laneNo).Scan(&st.SelfServicePreisschiessenID)
+			WHERE l.lane_no = $1 AND lsv.preisschiessen_id IS NOT NULL`, laneNo).Scan(&st.SelfServicePreisschiessenID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return st, nil
 		}
@@ -2538,6 +2555,12 @@ type PSLaneOverviewRow struct {
 	// belegt (normale Session, anderes Preisschießen) - für die Stand-Leiste,
 	// damit er dort nicht als frei erscheint.
 	BelegtSonst bool `json:"belegt_sonst,omitempty"`
+	// SelfService: Stand ist fuer dieses Preisschiessen auf Selbstbedienung
+	// reserviert (auch waehrend dort gerade ein Teilnehmer schiesst)
+	SelfService bool `json:"self_service,omitempty"`
+	// Live-Zustand vom Stand-PC (siehe Lane.LiveLastSeen / Lane.Frame)
+	LiveLastSeen int64  `json:"live_last_seen,omitempty"`
+	Frame        string `json:"frame,omitempty"`
 }
 
 // ListPSLaneOverview liefert für alle aktiven Stände eine kompakte
@@ -2549,22 +2572,25 @@ func (s *Store) ListPSLaneOverview(ctx context.Context, preisschiessenID string)
 		       EXISTS (SELECT 1 FROM sessions x WHERE x.lane_id=l.id
 		               AND x.status IN ('assigned','sighting','match','paused'))
 		       OR EXISTS (SELECT 1 FROM ps_lane_pending p WHERE p.lane_id=l.id)
-		       OR EXISTS (SELECT 1 FROM ps_lane_selfservice v WHERE v.lane_id=l.id)
-		FROM lanes l WHERE l.active ORDER BY l.lane_no`)
+		       OR EXISTS (SELECT 1 FROM ps_lane_selfservice v WHERE v.lane_id=l.id),
+		       EXISTS (SELECT 1 FROM ps_lane_selfservice v WHERE v.lane_id=l.id AND v.preisschiessen_id::text=$1)
+		FROM lanes l WHERE l.active AND NOT l.virtual ORDER BY l.lane_no`, preisschiessenID)
 	if err != nil {
 		return nil, err
 	}
 	var laneNos []int
 	busy := map[int]bool{}
+	self := map[int]bool{}
 	for rows.Next() {
 		var no int
-		var b bool
-		if err := rows.Scan(&no, &b); err != nil {
+		var b, sv bool
+		if err := rows.Scan(&no, &b, &sv); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		laneNos = append(laneNos, no)
 		busy[no] = b
+		self[no] = sv
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2577,7 +2603,7 @@ func (s *Store) ListPSLaneOverview(ctx context.Context, preisschiessenID string)
 		if err != nil {
 			return nil, err
 		}
-		row := PSLaneOverviewRow{LaneNo: no}
+		row := PSLaneOverviewRow{LaneNo: no, SelfService: self[no]}
 		if info != nil && info.PreisschiessenID == preisschiessenID {
 			row.TeilnehmerID = info.TeilnehmerID
 			row.TeilnehmerNr = info.TeilnehmerNr
@@ -3259,7 +3285,14 @@ func (a *APIServer) recalcPSTeilnehmerClasses(w http.ResponseWriter, r *http.Req
 }
 
 func (a *APIServer) listPSLaneOverview(w http.ResponseWriter, r *http.Request) (any, error) {
-	return a.store.ListPSLaneOverview(r.Context(), r.PathValue("id"))
+	rows, err := a.store.ListPSLaneOverview(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		rows[i].LiveLastSeen, rows[i].Frame = a.laneLive(rows[i].LaneNo)
+	}
+	return rows, nil
 }
 
 func (a *APIServer) listAngebot(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -3407,6 +3440,88 @@ func (a *APIServer) postSelectTeilnehmerAtLane(w http.ResponseWriter, r *http.Re
 		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
+}
+
+// POST /api/preisschiessen/{id}/selbstbedienung-alle {aktiv, lanes}
+//
+//	aktiv=true:  die angegebenen Staende (die in der Stand-Leiste sichtbaren
+//	             freien) auf Selbstbedienung schalten; belegte werden
+//	             uebersprungen.
+//	aktiv=false: Selbstbedienung an allen Staenden dieses Preisschiessens
+//	             beenden. Wartende Staende werden frei; wo gerade ein
+//	             Teilnehmer schiesst, endet nur die Reservierung - die
+//	             laufende Scheibe bleibt, danach ist der Stand frei.
+func (a *APIServer) postSelfServiceAll(w http.ResponseWriter, r *http.Request) (any, error) {
+	body, err := decodeBody[struct {
+		Aktiv bool  `json:"aktiv"`
+		Lanes []int `json:"lanes"`
+	}](r)
+	if err != nil {
+		return nil, err
+	}
+	psID := r.PathValue("id")
+	ctx := r.Context()
+	ok, belegt, laufend, fehler := []int{}, []int{}, []int{}, []string{}
+	if body.Aktiv {
+		for _, no := range body.Lanes {
+			err := a.store.AssignPreisschiessenSelfServiceToLane(ctx, psID, no)
+			switch {
+			case err == nil:
+				ok = append(ok, no)
+			case errors.Is(err, ErrLaneBusy):
+				belegt = append(belegt, no)
+			default:
+				fehler = append(fehler, fmt.Sprintf("Stand %d: %v", no, err))
+			}
+		}
+		return map[string]any{"ok": ok, "belegt": belegt, "fehler": fehler}, nil
+	}
+	rows, err := a.store.pool.Query(ctx, `
+		SELECT l.lane_no,
+		       EXISTS (SELECT 1 FROM sessions x WHERE x.lane_id=l.id
+		               AND x.status IN ('assigned','sighting','match','paused'))
+		       OR EXISTS (SELECT 1 FROM ps_lane_pending p WHERE p.lane_id=l.id)
+		FROM ps_lane_selfservice v JOIN lanes l ON l.id=v.lane_id
+		WHERE v.preisschiessen_id::text=$1 ORDER BY l.lane_no`, psID)
+	if err != nil {
+		return nil, err
+	}
+	type laneBusy struct {
+		no   int
+		busy bool
+	}
+	var list []laneBusy
+	for rows.Next() {
+		var x laneBusy
+		if err := rows.Scan(&x.no, &x.busy); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		list = append(list, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, x := range list {
+		if x.busy {
+			// laufende Scheibe nicht abbrechen - nur die Reservierung loesen
+			if _, err := a.store.pool.Exec(ctx, `
+				DELETE FROM ps_lane_selfservice
+				WHERE lane_id=(SELECT id FROM lanes WHERE lane_no=$1) AND preisschiessen_id::text=$2`, x.no, psID); err != nil {
+				fehler = append(fehler, fmt.Sprintf("Stand %d: %v", x.no, err))
+				continue
+			}
+			laufend = append(laufend, x.no)
+			continue
+		}
+		if err := a.store.LeaveSelfServiceMode(ctx, x.no); err != nil {
+			fehler = append(fehler, fmt.Sprintf("Stand %d: %v", x.no, err))
+			continue
+		}
+		ok = append(ok, x.no)
+	}
+	return map[string]any{"ok": ok, "laufend": laufend, "fehler": fehler}, nil
 }
 
 func (a *APIServer) postLeaveSelfServiceMode(w http.ResponseWriter, r *http.Request) (any, error) {

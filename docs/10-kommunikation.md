@@ -124,7 +124,7 @@ meldet seinen Zustand. Der Server muss den Stand-PC dafür nicht kennen.
 | `GET /api/lanes/{n}/preisschiessen` | alle 3 s | Preisschießen am Stand: Teilnehmer, Guthaben, Scheibenauswahl, Angebot |
 | `GET /api/lanes/{n}/spiel` | jede Sekunde während eines Spiels, sonst alle 3 s | [Spiel](12-spiele.md) am Stand: wer dran ist, Positionen, Hinweis bei nicht gewertetem Schuss; geht als SSE-Ereignis `spiel` an die Anzeige |
 | `GET /api/settings/standpc-dev-mode` | alle 3 s | Entwicklermodus (Schuss per Mausklick) |
-| `PUT /api/lanes/{n}/livestate` | alle 3 s und bei jeder Änderung | Modus, Anzahl und Summe der Wertungsschüsse, eigene Adresse (Anmeldung beim Server, siehe unten), Anbindung der Messplatine (`transport`, `adapter_addr`, änderbar ja/nein). Die Antwort enthält ggf. einen Auftrag zur Änderung der Anbindung aus den [Einstellungen](08-verwaltung.md#einstellungen); der Stand-PC holt ihn so selbst ab |
+| `PUT /api/lanes/{n}/livestate` | alle 3 s und bei jeder Änderung | Modus, Anzahl und Summe der Wertungsschüsse, eigene Adresse (Anmeldung beim Server, siehe unten), Anbindung der Messplatine (`transport`, `adapter_addr`, änderbar ja/nein, `frame`: Messrahmen erreichbar). Die Antwort enthält ggf. einen Auftrag zur Änderung der Anbindung aus den [Einstellungen](08-verwaltung.md#einstellungen); der Stand-PC holt ihn so selbst ab |
 | `GET /api/sessions/{id}/shots` | bei Übernahme einer Sitzung mit vorhandenen Schüssen (z. B. Standwechsel) | Schussliste zum Wiederherstellen der Anzeige |
 | `POST /api/sessions/{id}/status` | „Stand freigeben“ am Stand | Sitzung beenden |
 | `POST /api/lanes/{n}/preisschiessen/…` | Aktion des Schützen im Preisschießen-Menü | wird unverändert weitergereicht (Scheibe wählen, buchen, freigeben, Teilnehmer wählen, …) |

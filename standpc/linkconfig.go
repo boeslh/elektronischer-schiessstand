@@ -53,6 +53,7 @@ type LinkReport struct {
 	Reason      string `json:"reason,omitempty"`
 	ConfigFile  string `json:"config_file,omitempty"`
 	ServerKey   bool   `json:"server_key"`         // server_psk_hex eingerichtet
+	Frame       *bool  `json:"frame,omitempty"`    // Messrahmen erreichbar (linkstate.go FrameConnected)
 	ErrorID     int64  `json:"error_id,omitempty"` // Auftrag, der nicht ausgefuehrt werden konnte
 	Error       string `json:"error,omitempty"`
 }
@@ -100,6 +101,10 @@ func (ws *WebServer) linkReport() LinkReport {
 	rep.ErrorID, rep.Error = ws.link.errID, ws.link.errMsg
 	ws.link.mu.Unlock()
 	rep.Editable, rep.Restart, rep.Reason = ws.linkEditable()
+	if ws.deviceState != nil {
+		f := ws.deviceState.FrameConnected()
+		rep.Frame = &f
+	}
 	return rep
 }
 

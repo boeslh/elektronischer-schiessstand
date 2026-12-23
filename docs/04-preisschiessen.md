@@ -90,7 +90,21 @@ Die Leiste am rechten Rand zeigt in allen Reitern alle Stände: frei (grün),
 Teilnehmer wartet auf die Scheibenwahl (orange), Teilnehmer schießt mit
 Scheibe und Schusszahl (blau), Selbstbedienung (violett) und anderweitig
 belegt (blass, z. B. Training oder ein anderes Preisschießen). Mit » wird sie
-eingeklappt, mit „◀ Stände“ wieder geöffnet.
+eingeklappt, mit „◀ Stände“ wieder geöffnet. Der virtuelle Stand 901
+(manuelle Eingabe / Wertmaschine) erscheint hier nicht und kann weder
+zugewiesen noch auf Selbstbedienung geschaltet werden; die manuelle Erfassung
+von Scheiben nutzt ihn intern weiter.
+
+Oben in der Leiste schalten zwei Buttons alle Stände auf einmal um (in
+Klammern die Anzahl betroffener Stände):
+
+- **Alle → Selbstbedienung:** alle freien Stände der Leiste werden für dieses
+  Preisschießen auf Selbstbedienung geschaltet (ausgeblendete Stände ohne
+  Messrahmen nicht, siehe [Einstellungen](08-verwaltung.md#einstellungen)).
+- **Selbstbedienung beenden:** beendet die Selbstbedienung an allen Ständen
+  dieses Preisschießens. Wo gerade ein Teilnehmer schießt, wird nichts
+  abgebrochen – die laufende Scheibe bleibt, danach ist der Stand frei statt
+  wieder in Selbstbedienung.
 
 Einen Teilnehmer weist man so einem Stand zu:
 
@@ -107,9 +121,10 @@ Die Scheibe wählt der Schütze danach am Stand-PC. Bei **Selbstbedienung**
 wählt sich der Teilnehmer am Stand selbst aus und sucht dort seine Scheibe
 aus (siehe [Preisschießen am Stand](02-standbetrieb.md#preisschießen-am-stand)).
 
-Über ⋯ an jedem Stand: **Selbstbedienung** (freier Stand), **Zuweisung
-aufheben** (wartend), **Stand freigeben** (schießt), **Selbstbedienung
-beenden** sowie **Scheiben anzeigen**. Letzteres öffnet die Scheiben des
+Direkt auf der Kachel schaltet **Selbstbed.** einen freien Stand auf
+Selbstbedienung, **beenden** hebt sie an einem wartenden Stand wieder auf.
+Über ⋯ an belegten Ständen: **Zuweisung aufheben** (wartend), **Stand
+freigeben** (schießt) sowie **Scheiben anzeigen**. Letzteres öffnet die Scheiben des
 Teilnehmers mit Kurzübersicht (z. B. „12 Scheiben: 1 Begonnen · 8 Gekauft ·
 3 Beendet“), Seriennummer, Status und Stand in einem Fenster über der Seite
 (schließen mit ✕, Esc oder Klick daneben).

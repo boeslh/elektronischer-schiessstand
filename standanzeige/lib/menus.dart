@@ -96,6 +96,7 @@ class MenuItem extends StatelessWidget {
   final String? trailing;
   final bool active;
   final double fontSize;
+  final double? detailFontSize; // Standard: fontSize - 3
   final VoidCallback? onTap;
   const MenuItem({
     super.key,
@@ -104,6 +105,7 @@ class MenuItem extends StatelessWidget {
     this.trailing,
     this.active = false,
     required this.fontSize,
+    this.detailFontSize,
     this.onTap,
   });
 
@@ -120,7 +122,7 @@ class MenuItem extends StatelessWidget {
                         fontSize: fontSize,
                         color: active ? C.acc : C.text,
                         fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
-                if (detail != null) Text(detail!, style: TextStyle(fontSize: fontSize - 3, color: C.dim)),
+                if (detail != null) Text(detail!, style: TextStyle(fontSize: detailFontSize ?? fontSize - 3, color: C.dim)),
               ]),
             ),
             if (trailing != null) Text(trailing!, style: TextStyle(fontSize: fontSize - 2, color: C.dim)),
@@ -500,6 +502,156 @@ class _OutlineAction extends StatelessWidget {
           child: Text(label, style: TextStyle(fontSize: fontSize)),
         ),
       );
+}
+
+// ---------------------------------------------------------------------------
+// Wettkampf-Selbstbedienung: Starter waehlt sich selbst aus
+// (standpc/wk_selfservice.go; nur Starter ohne Ergebnis)
+// ---------------------------------------------------------------------------
+
+bool _wkMenuOpen = false;
+
+Future<void> openWkMenu(BuildContext context, DisplayState st, double scale) async {
+  if (_wkMenuOpen || !st.wkWaiting) return;
+  _wkMenuOpen = true;
+  try {
+    await showDialog(context: context, builder: (_) => _WkMenu(st: st, scale: scale));
+  } finally {
+    _wkMenuOpen = false;
+  }
+}
+
+class _WkMenu extends StatefulWidget {
+  final DisplayState st;
+  final double scale;
+  const _WkMenu({required this.st, required this.scale});
+  @override
+  State<_WkMenu> createState() => _WkMenuState();
+}
+
+class _WkMenuState extends State<_WkMenu> {
+  DisplayState get st => widget.st;
+  final _query = TextEditingController();
+  Timer? _searchTimer;
+  List<Map<String, dynamic>>? _results;
+  String? _error;
+  bool _busy = false, _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    st.addListener(_onState);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    st.removeListener(_onState);
+    _searchTimer?.cancel();
+    _query.dispose();
+    super.dispose();
+  }
+
+  // Starter gewaehlt oder Selbstbedienung beendet -> Menue schliessen
+  void _onState() {
+    if (!mounted || _closed) return;
+    if (!st.wkWaiting) {
+      _closed = true;
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _load() async {
+    try {
+      final list = await st.api.getJson('/wettkampf-sb/starter', query: {'q': _query.text.trim()});
+      if (mounted) {
+        setState(() {
+          _results = (list as List? ?? []).whereType<Map<String, dynamic>>().toList();
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Fehler: $e');
+    }
+  }
+
+  void _search(String _) {
+    _searchTimer?.cancel();
+    _searchTimer = Timer(const Duration(milliseconds: 300), _load);
+  }
+
+  Future<void> _choose(Map<String, dynamic> s) async {
+    if (_busy) return;
+    if (!await confirm(context, 'Als „${s['name']}“ starten?')) return;
+    _busy = true;
+    try {
+      await st.api.postJson('/wettkampf-sb/starter', {'starter_id': s['starter_id']});
+      st.clearDisplay(); // Menue schliesst _onState, sobald die Belegung da ist
+    } catch (e) {
+      if (mounted) await alert(context, 'Fehler: $e');
+      _load();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  static String? _detail(Map<String, dynamic> s) {
+    final d = [
+      s['club_name'],
+      s['team_name'],
+      if ((s['start_no'] ?? '') != '') 'Startnr. ${s['start_no']}',
+      if (s['pair_no'] != null) 'Paarung ${s['pair_no']}',
+    ].whereType<String>().where((x) => x.isNotEmpty).join(' · ');
+    return d.isEmpty ? null : d;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fs = st.fontSizes.menuPs * widget.scale;
+    final q = _query.text.trim();
+    final children = <Widget>[
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        child: TextField(
+          controller: _query,
+          style: TextStyle(fontSize: fs),
+          decoration: const InputDecoration(
+            hintText: 'Name, Verein oder Mannschaft…',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          onChanged: _search,
+        ),
+      ),
+      if (_error != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+          child: Text(_error!, style: TextStyle(color: C.dim, fontSize: fs - 2)),
+        ),
+      if (_results != null && _results!.isEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+          child: Text(q.isEmpty ? 'Alle Starter haben bereits geschossen.' : 'Keine Treffer.',
+              style: TextStyle(color: C.dim, fontSize: fs - 2)),
+        ),
+      for (final s in _results ?? const <Map<String, dynamic>>[])
+        // Vereinszeile auf 70 %, Fenster doppelt so breit - damit in der
+        // Regel alle Starter auf eine Seite passen
+        MenuItem(
+            title: '${s['name'] ?? ''}',
+            detail: _detail(s),
+            detailFontSize: (fs - 3) * 0.7,
+            fontSize: fs,
+            onTap: () => _choose(s)),
+    ];
+    return MenuDialog(
+      title: 'Starter wählen',
+      subtitle: st.wk?.eventName ?? '',
+      width: 1120,
+      scale: widget.scale,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------

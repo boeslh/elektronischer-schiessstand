@@ -34,6 +34,8 @@ type LaneLinkReport struct {
 	ConfigFile  string `json:"config_file,omitempty"`
 	ErrorID     int64  `json:"error_id,omitempty"`
 	Error       string `json:"error,omitempty"`
+	// Frame: Messrahmen (ESP32) erreichbar - nil bei Stand-PCs vor 1.2.2
+	Frame *bool `json:"frame,omitempty"`
 }
 
 type laneLinkRequest struct {

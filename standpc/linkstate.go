@@ -49,6 +49,7 @@ type linkState struct {
 
 	adapterAddr      string
 	adapterConnected bool
+	adapterSince     time.Time // Zeitpunkt des (neuen) Verbindungsaufbaus zum Adapter
 	adapterErr       string
 	aliveSeen        bool
 	lastAlive        time.Time
@@ -75,6 +76,7 @@ func (d *DeviceState) SetAdapter(addr string, connected bool, err string) {
 	if connected && !l.adapterConnected {
 		// neue Verbindung: alive-Erkennung neu beginnen
 		l.aliveSeen = false
+		l.adapterSince = time.Now()
 	}
 	l.adapterConnected = connected
 	l.adapterErr = err
@@ -128,6 +130,45 @@ func (d *DeviceState) AdapterUsable() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.adapterConnected && (!l.aliveSeen || time.Since(l.lastAlive) < aliveTimeout)
+}
+
+// FrameConnected: ob ein Messrahmen (ESP32) erreichbar ist - fuer die
+// Anzeige am Server (Belegung von Staenden, ausblenden ohne Messrahmen).
+//   - WLAN (tcp): der ESP32 baut die Verbindung selbst auf -> verbunden
+//   - USB (serial): Port offen -> verbunden
+//   - Adapter: die TCP-Verbindung zum Adapter steht auch ohne ESP32; erst
+//     ein alive (alle 30 s) zeigt das Geraet. Bis aliveTimeout nach dem
+//     Verbindungsaufbau gilt der Adapter noch als verbunden (kein Flackern
+//     beim Start), danach nur mit aktuellem alive.
+func (d *DeviceState) FrameConnected() bool {
+	d.mu.RLock()
+	pf := d.paths
+	d.mu.RUnlock()
+	if pf == nil {
+		return false
+	}
+	adapter := false
+	for _, p := range pf() {
+		switch p {
+		case PathTCP, PathSerial:
+			return true
+		case PathAdapter:
+			adapter = true
+		}
+	}
+	if !adapter {
+		return false
+	}
+	l := &d.link
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.adapterConnected {
+		return false
+	}
+	if l.aliveSeen {
+		return time.Since(l.lastAlive) < aliveTimeout
+	}
+	return time.Since(l.adapterSince) < aliveTimeout
 }
 
 // AdapterAliveRecent: ueber den Adapter kam in den letzten aliveTimeout ein

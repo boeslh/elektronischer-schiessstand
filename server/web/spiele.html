@@ -293,7 +293,9 @@ function leererSpieler() {
   // Vorschlag: nächster Stand, Scheibe wie der vorherige Spieler
   const vor = form.spieler[form.spieler.length - 1];
   const belegt = new Set(form.spieler.map(p => p.lane_no));
-  const frei = lanes.find(l => !belegt.has(l.lane_no) && !l.session_id && !l.ps_selfservice_name) || lanes.find(l => !belegt.has(l.lane_no)) || lanes[0];
+  const istFrei = l => !belegt.has(l.lane_no) && !l.session_id && !l.ps_selfservice_name;
+  const frei = lanes.find(l => istFrei(l) && laneFrameState(l) === 'ok') || lanes.find(l => istFrei(l) && !laneHiddenNoFrame(l))
+    || lanes.find(l => !belegt.has(l.lane_no)) || lanes[0];
   // Mannschaft: die kleinere bekommt den nächsten Spieler
   const anzRot = form.spieler.filter(p => !p.team).length;
   const team = anzRot <= form.spieler.length - anzRot ? 0 : 1;
@@ -317,7 +319,7 @@ function spielerZeichnen() {
     <td><div class="such"><input type="text" data-i="${i}" class="${p.shooter_id ? 'ok' : ''}" value="${esc(p.name)}" placeholder="Name suchen…" autocomplete="off"
          oninput="suchen(this)" onfocus="suchen(this)" onblur="setTimeout(()=>this.nextElementSibling.style.display='none',200)"><div class="res"></div></div></td>
     ${ms ? `<td><select onchange="spielerFeld(${i},'team',+this.value,true)">${ms.map((m, k) => `<option value="${k}" ${(p.team || 0) === k ? 'selected' : ''}>${['🔴', '🔵'][k] || ''} ${esc(m)}</option>`).join('')}</select></td>` : ''}
-    <td><select onchange="spielerFeld(${i},'lane_no',+this.value)">${lanes.map(l => `<option value="${l.lane_no}" ${l.lane_no === p.lane_no ? 'selected' : ''}>Stand ${l.lane_no}${l.session_id ? ' (belegt)' : l.ps_selfservice_name ? ' (Preisschießen)' : ''}</option>`).join('')}</select></td>
+    <td><select onchange="spielerFeld(${i},'lane_no',+this.value)">${lanes.filter(l => l.lane_no === p.lane_no || !laneHiddenNoFrame(l)).map(l => `<option value="${l.lane_no}" ${l.lane_no === p.lane_no ? 'selected' : ''}>Stand ${l.lane_no}${l.session_id ? ' (belegt)' : l.ps_selfservice_name ? laneReservedNote(l) : laneFrameNote(l)}</option>`).join('')}</select></td>
     <td><select onchange="scheibeSetzen(${i}, this.value)"><option ${p.scheibe === 'LG' ? 'selected' : ''}>LG</option><option ${p.scheibe === 'LP' ? 'selected' : ''}>LP</option></select></td>
     <td style="white-space:nowrap"><button class="ib" title="nach oben" onclick="schieben(${i},-1)" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button class="ib" title="nach unten" onclick="schieben(${i},1)" ${i === form.spieler.length - 1 ? 'disabled' : ''}>↓</button>
@@ -452,7 +454,7 @@ async function laden() {
   // laufenden Spiels, sonst bleiben freigegebene Stände im Formular "belegt"
   try {
     const neu = ((await api('/lanes')) || []).filter(l => l.active && !l.virtual);
-    const sig = ls => ls.map(l => `${l.lane_no}:${l.session_id || ''}:${l.ps_selfservice_name || ''}`).join('|');
+    const sig = ls => ls.map(l => `${l.lane_no}:${l.session_id || ''}:${l.ps_selfservice_name || ''}:${laneFrameState(l)}`).join('|');
     const geaendert = sig(neu) !== sig(lanes);
     lanes = neu;
     // Standauswahl im Formular nachziehen (nicht während dort eingegeben wird)
@@ -563,7 +565,7 @@ function karteLaufend(s, opt) {
     let kn = '';
     if (!fertig) {
       if (wechsel && wechsel.id === s.id && wechsel.nr === i) {
-        kn = `<select id="w-lane">${lanes.map(l => `<option value="${l.lane_no}" ${l.lane_no === p.lane_no ? 'selected' : ''}>Stand ${l.lane_no}${aktiv.has(l.lane_no) ? ' (dieses Spiel)' : l.session_id ? ' (belegt)' : l.ps_selfservice_name ? ' (Preisschießen)' : ''}</option>`).join('')}</select>
+        kn = `<select id="w-lane">${lanes.map(l => `<option value="${l.lane_no}" ${l.lane_no === p.lane_no ? 'selected' : ''}>Stand ${l.lane_no}${aktiv.has(l.lane_no) ? ' (dieses Spiel)' : l.session_id ? ' (belegt)' : l.ps_selfservice_name ? laneReservedNote(l) : ''}</option>`).join('')}</select>
           <select id="w-scheibe"><option ${p.scheibe === 'LG' ? 'selected' : ''}>LG</option><option ${p.scheibe === 'LP' ? 'selected' : ''}>LP</option></select>
           <button class="btn btn-acc" onclick="standWechseln('${s.id}',${i})">Umsetzen</button>
           <button class="btn btn-sec" onclick="wechsel=null;laden()">✕</button>`;
@@ -613,10 +615,10 @@ function karteUnterbrochen(s, opt) {
     else {
       const w = wahl[i] || {lane_no: p.lane_no, scheibe: p.scheibe};
       const l = lanes.find(x => x.lane_no === w.lane_no);
-      let warn = !l ? 'Stand nicht verfügbar' : l.session_id ? 'Stand belegt' : l.ps_selfservice_name ? 'Preisschießen' : '';
+      let warn = !l ? 'Stand nicht verfügbar' : l.session_id ? 'Stand belegt' : l.ps_selfservice_name ? laneReservedNote(l).replace(/[ ()]/g, '') : '';
       if ((nutzung[w.lane_no] || new Set()).size > 1) warn = 'gleiche Scheibe nötig';
       if (pausiert && warn && warn !== 'gleiche Scheibe nötig') warn = '';
-      stand = `<select onchange="fortWahlSetzen('${s.id}',${i},'lane_no',+this.value)">${(l ? [] : [{lane_no: w.lane_no, fehlt: true}]).concat(lanes).map(x => `<option value="${x.lane_no}" ${x.lane_no === w.lane_no ? 'selected' : ''}>Stand ${x.lane_no}${x.fehlt ? ' (nicht verfügbar)' : x.session_id ? ' (belegt)' : x.ps_selfservice_name ? ' (Preisschießen)' : ''}</option>`).join('')}</select>
+      stand = `<select onchange="fortWahlSetzen('${s.id}',${i},'lane_no',+this.value)">${(l ? [] : [{lane_no: w.lane_no, fehlt: true}]).concat(lanes).map(x => `<option value="${x.lane_no}" ${x.lane_no === w.lane_no ? 'selected' : ''}>Stand ${x.lane_no}${x.fehlt ? ' (nicht verfügbar)' : x.session_id ? ' (belegt)' : x.ps_selfservice_name ? laneReservedNote(x) : ''}</option>`).join('')}</select>
         <select onchange="fortWahlSetzen('${s.id}',${i},'scheibe',this.value)"><option ${w.scheibe === 'LG' ? 'selected' : ''}>LG</option><option ${w.scheibe === 'LP' ? 'selected' : ''}>LP</option></select>
         ${warn ? `<span style="color:var(--warn);font-size:12px">⚠ ${warn}</span>` : ''}
         ${pausiert ? '<span class="info" style="font-size:12px">wird beim Fortsetzen des Spielers belegt</span>' : ''}`;
@@ -741,6 +743,7 @@ function revanche(id) {
 
 init();
 </script>
+<script src="/settings.js"></script>
 <script src="/role.js"></script>
 </body>
 </html>

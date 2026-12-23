@@ -24,7 +24,7 @@ class DisplayScreen extends StatefulWidget {
 }
 
 class _DisplayScreenState extends State<DisplayScreen> with WidgetsBindingObserver {
-  StreamSubscription<void>? _psSub;
+  StreamSubscription<void>? _psSub, _wkSub;
   DisplayState get st => widget.state;
 
   @override
@@ -34,12 +34,16 @@ class _DisplayScreenState extends State<DisplayScreen> with WidgetsBindingObserv
     _psSub = st.psOpenRequests.stream.listen((_) {
       if (mounted) openPsMenu(context, st, widget.settings.scale);
     });
+    _wkSub = st.wkOpenRequests.stream.listen((_) {
+      if (mounted) openWkMenu(context, st, widget.settings.scale);
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _psSub?.cancel();
+    _wkSub?.cancel();
     super.dispose();
   }
 
@@ -192,6 +196,8 @@ class _Header extends StatelessWidget {
       // bei gesperrter Bedienung nur noch Zoom
       if (st.showPsButton && !uiLocked)
         _HeaderButton(label: '🏆', size: 18 * ui.k, onTap: () => openPsMenu(context, st, ui.scale)),
+      if (st.showWkButton && !uiLocked)
+        _HeaderButton(label: '📋', size: 18 * ui.k, onTap: () => openWkMenu(context, st, ui.scale)),
       if (st.showReleaseButton && !uiLocked)
         _HeaderButton(label: '🚪', size: 18 * ui.k, onTap: () => releaseLane(context, st)),
       if (!uiLocked) _HeaderButton(label: '📤', size: 18 * ui.k, onTap: () => openErgebnisMenu(context, st, ui.scale)),

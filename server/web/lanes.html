@@ -39,6 +39,7 @@
   .lane .disc{font-size:12px;color:var(--dim);min-height:16px}
   .lane .event{font-size:11px;color:var(--acc);min-height:14px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .lane .score{font-size:22px;font-weight:700;margin-top:6px}
+  .lane .frame{min-height:14px;margin-top:2px}
   .lane .state{display:inline-block;font-size:10px;text-transform:uppercase;
     letter-spacing:1px;padding:2px 8px;border-radius:3px;margin-top:8px}
   .state.frei{background:var(--free);color:var(--dim)}
@@ -251,7 +252,7 @@
   <div id="psBox" style="display:none">
     <div class="row" id="psInfo" style="font-size:13px;color:var(--dim)"></div>
     <div class="row">
-      <button class="warn" onclick="leavePS(current.lane_no)" title="Preisschießmodus beenden – eine evtl. laufende Scheibe wird beendet, der Stand ist danach frei">Preisschießmodus beenden / Stand freigeben</button>
+      <button class="warn" id="psLeaveBtn" onclick="leavePS(current.lane_no)" title="Preisschießmodus beenden – eine evtl. laufende Scheibe wird beendet, der Stand ist danach frei">Preisschießmodus beenden / Stand freigeben</button>
     </div>
   </div>
 
@@ -335,8 +336,14 @@ const STATUS_CSS = {
   aborted:  'frei',
 };
 
+// Wettkampf-Selbstbedienung (selfservice_kind 'wk'): nur solange der Stand
+// auf die Starterwahl wartet als Reservierung zeigen - schießt dort jemand,
+// ist es eine ganz normale Wettkampf-Belegung.
+function laneSBWaiting(l) {
+  return !!l.ps_selfservice_name && !(l.selfservice_kind === 'wk' && l.session_id);
+}
 function laneStatus(l) {
-  if (l.ps_selfservice_name) return {cls: 'ps', label: 'Preisschießen'};
+  if (laneSBWaiting(l)) return {cls: 'ps', label: l.selfservice_kind === 'wk' ? 'Selbstbedienung' : 'Preisschießen'};
   if (!l.session_id) return {cls: 'frei', label: 'Frei'};
   if (l.stechen_no) return {cls: 'stechen', label: `Stechschuss ${l.stechen_no}`};
   if (l.maintenance) {
@@ -402,7 +409,7 @@ async function refreshLanes() {
   }
 
   // Auf konfigurierten Bereich filtern
-  const visible = lanes.filter(l => l.lane_no >= laneFrom && l.lane_no <= laneTo);
+  const visible = lanes.filter(l => l.lane_no >= laneFrom && l.lane_no <= laneTo && !laneHiddenNoFrame(l));
 
   const el = document.getElementById('lanes');
   el.innerHTML = '';
@@ -415,10 +422,11 @@ async function refreshLanes() {
       ${`<input type="checkbox" class="mark" title="Stand markieren (gemeinsame Standaktionen)"
         ${marked.has(l.lane_no) ? 'checked' : ''} onclick="event.stopPropagation(); toggleMark(${l.lane_no}, this.checked)">`}
       <div class="no">Stand ${l.lane_no}${l.ui_locked ? ' <span title="Bedienung an der Schützenanzeige gesperrt">🔒</span>' : ''}</div>
-      <div class="who">${l.ps_selfservice_name ? esc(l.ps_selfservice_name) : (l.shooter_name || (l.session_id ? 'anonym' : '—'))}</div>
-      <div class="disc">${l.ps_selfservice_name ? 'wartet auf Teilnehmerwahl am Stand' : (l.discipline || '')}</div>
+      <div class="who">${laneSBWaiting(l) ? esc(l.ps_selfservice_name) : (l.shooter_name || (l.session_id ? 'anonym' : '—'))}</div>
+      <div class="disc">${laneSBWaiting(l) ? (l.selfservice_kind === 'wk' ? 'wartet auf Starterwahl am Stand' : 'wartet auf Teilnehmerwahl am Stand') : (l.discipline || '')}</div>
       <div class="event">${eventLabel(l)}</div>
       <div class="score">${laneScore(l)}</div>
+      <div class="frame">${laneFrameBadge(l)}</div>
       <div class="state ${cls}">${label}</div>`;
     d.onclick = () => openLane(l);
     el.appendChild(d);
@@ -477,10 +485,12 @@ function bulkUILock(locked) {
 }
 
 async function leavePS(no) {
-  if (!confirm(`Preisschießmodus an Stand ${no} beenden und den Stand freigeben?\nEine evtl. laufende Scheibe wird beendet.`)) return;
+  const wkSB = (lanes.find(x => x.lane_no === no) || {}).selfservice_kind === 'wk';
+  if (!confirm(wkSB ? `Selbstbedienung an Stand ${no} beenden? Der Stand ist danach frei.`
+                    : `Preisschießmodus an Stand ${no} beenden und den Stand freigeben?\nEine evtl. laufende Scheibe wird beendet.`)) return;
   try {
     await api(`/lanes/${no}/preisschiessen/verlassen`, {method:'POST'});
-    ticker(`Stand ${no}: Preisschießmodus beendet`, true);
+    ticker(`Stand ${no}: ${wkSB ? 'Selbstbedienung' : 'Preisschießmodus'} beendet`, true);
     document.getElementById('detail').style.display = 'none';
     current = null;
   } catch (e) { alert(e.message); }
@@ -489,8 +499,8 @@ async function leavePS(no) {
 
 async function bulkStatus(status) {
   // Preisschießen-Stände werden beim Freigeben aus dem Selbstbedienungsmodus geholt
-  const psLanes = status === 'finished' ? lanes.filter(l => marked.has(l.lane_no) && l.ps_selfservice_name) : [];
-  const targets = lanes.filter(l => marked.has(l.lane_no) && l.session_id && !l.ps_selfservice_name);
+  const psLanes = status === 'finished' ? lanes.filter(l => marked.has(l.lane_no) && laneSBWaiting(l)) : [];
+  const targets = lanes.filter(l => marked.has(l.lane_no) && l.session_id && !laneSBWaiting(l));
   if (!targets.length && !psLanes.length) { alert('Keiner der markierten Stände ist belegt.'); return; }
   if (psLanes.length) {
     if (!confirm(`${psLanes.length + targets.length} Stände freigeben (davon ${psLanes.length} im Preisschießmodus)?`)) return;
@@ -586,11 +596,14 @@ function renderDetail() {
     ? 'Bedienung an der Schützenanzeige gesperrt – nur Ansehen/Zoom'
     : 'Schütze kann die Schützenanzeige bedienen';
   // Preisschießen-Selbstbedienung: keine reguläre Belegung, nur Freigeben
-  const ps = !!l.ps_selfservice_name;
+  const ps = laneSBWaiting(l);
+  const wkSB = l.selfservice_kind === 'wk';
   document.getElementById('psBox').style.display = ps ? '' : 'none';
-  if (ps) document.getElementById('psInfo').textContent =
-    `Stand ${l.lane_no} ist im Preisschießen-Selbstbedienungsmodus für „${l.ps_selfservice_name}“ reserviert` +
-    (l.session_id ? ` – gerade schießt ${l.shooter_name || 'ein Teilnehmer'}.` : ' und wartet auf die Teilnehmerwahl am Stand-PC.');
+  document.getElementById('psLeaveBtn').textContent = wkSB ? 'Selbstbedienung beenden' : 'Preisschießmodus beenden / Stand freigeben';
+  if (ps) document.getElementById('psInfo').textContent = wkSB
+    ? `Stand ${l.lane_no} ist für den Wettkampf „${l.ps_selfservice_name}“ in Selbstbedienung reserviert und wartet auf die Starterwahl am Stand-PC.`
+    : `Stand ${l.lane_no} ist im Preisschießen-Selbstbedienungsmodus für „${l.ps_selfservice_name}“ reserviert` +
+      (l.session_id ? ` – gerade schießt ${l.shooter_name || 'ein Teilnehmer'}.` : ' und wartet auf die Teilnehmerwahl am Stand-PC.');
   document.getElementById('assignBox').style.display = l.session_id || ps ? 'none' : '';
   document.getElementById('controlBox').style.display = l.session_id && !ps ? '' : 'none';
   document.getElementById('maintHint').style.display = l.maintenance ? 'block' : 'none';
@@ -880,7 +893,7 @@ function wkName(s) { return `${s.last_name}, ${s.first_name}`; }
 function wkLaneOf(s) { return lanes.find(l => l.shooter_id && l.shooter_id === s.shooter_id) || null; }
 function wkRangeLanes() {
   const { laneFrom, laneTo } = getSettings();
-  return lanes.filter(l => !l.virtual && l.lane_no >= laneFrom && l.lane_no <= laneTo)
+  return lanes.filter(l => !l.virtual && l.lane_no >= laneFrom && l.lane_no <= laneTo && !laneHiddenNoFrame(l))
     .sort((a, b) => a.lane_no - b.lane_no);
 }
 function wkIsFree(l) {
@@ -1013,7 +1026,7 @@ function wkTilesHTML() {
       who = `<div class="t2">${tag}${esc(l.shooter_name || 'anonym')}</div>`;
       if (!s && l.event_name) st += ' · ' + esc(l.event_name);
     } else if (l.ps_selfservice_name || wkPsPending.has(l.lane_no)) {
-      cls = 'other'; st = 'Preisschießen';
+      cls = 'other'; st = l.selfservice_kind === 'wk' ? 'Selbstbedienung' : 'Preisschießen';
     }
     return `<div class="wk-tile ${cls}" data-wk-lane="${l.lane_no}" onclick="wkTileClick(${l.lane_no})">
       <div class="t1"><b>Stand ${l.lane_no}</b><span>${st}</span></div>${who}</div>`;

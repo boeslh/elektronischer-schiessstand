@@ -170,6 +170,11 @@ body.sl-open #sl-open-btn{display:none}
 #sl-sel span{flex:1}
 #sl-sel button{background:none;border:none;color:var(--dim);cursor:pointer;font-size:.9rem}
 #sl-msg{margin:0 12px 8px}
+#sl-bulk{display:flex;gap:6px;padding:0 12px 8px}
+#sl-bulk button{flex:1;background:#1e2a38;border:1px solid var(--line);border-radius:6px;color:#9a7ad0;font-size:.72rem;
+  font-weight:600;padding:5px 6px;cursor:pointer;line-height:1.25}
+#sl-bulk button:hover:not(:disabled){border-color:#9a7ad0}
+#sl-bulk button:disabled{opacity:.35;cursor:default}
 #sl-lanes{flex:1;overflow-y:auto;padding:0 12px 12px;display:flex;flex-direction:column;gap:6px}
 .sl-lane{position:relative;border:1px solid var(--line);border-left:4px solid var(--line);border-radius:7px;
     background:#151b23;padding:7px 9px;font-size:.8rem;min-height:46px}
@@ -193,6 +198,9 @@ body.sl-picking .sl-lane.free:hover{background:#1d3a28}
 .sl-lane.drop-no{outline:2px solid var(--err)}
 .sl-menu-btn{background:none;border:none;color:var(--dim);cursor:pointer;font-size:1rem;padding:0 4px;line-height:1}
 .sl-menu-btn:hover{color:var(--text)}
+.sl-sb-btn{position:absolute;right:6px;bottom:5px;background:none;border:1px solid var(--line);border-radius:4px;
+  color:#9a7ad0;cursor:pointer;font-size:.66rem;padding:0 4px}
+.sl-sb-btn:hover{border-color:#9a7ad0}
 .sl-menu{position:absolute;right:6px;top:28px;z-index:6;background:#0e1218;border:1px solid var(--line);border-radius:6px;
     box-shadow:0 6px 18px rgba(0,0,0,.5);display:flex;flex-direction:column;min-width:170px}
 .sl-menu button{background:none;border:none;border-bottom:1px solid #1e2530;color:var(--text);text-align:left;
@@ -1039,6 +1047,10 @@ body.sl-picking .sl-lane.free:hover{background:#1d3a28}
   <div id="sl-search">
     <input type="search" id="sl-q" placeholder="Teilnehmer suchen…" oninput="slSearch()" autocomplete="off">
     <div class="search-results" id="sl-results" style="display:none"></div>
+  </div>
+  <div id="sl-bulk">
+    <button type="button" id="sl-bulk-on" onclick="slSelfServiceAll(true)" title="Alle freien Stände dieser Leiste für dieses Preisschießen auf Selbstbedienung schalten">Alle → Selbstbedienung</button>
+    <button type="button" id="sl-bulk-off" onclick="slSelfServiceAll(false)" title="Selbstbedienung an allen Ständen dieses Preisschießens beenden – laufende Scheiben werden nicht abgebrochen">Selbstbedienung beenden</button>
   </div>
   <div id="sl-sel"><span id="sl-sel-text"></span><button type="button" title="Auswahl aufheben (Esc)" onclick="slClearSelection()">✕</button></div>
   <div id="sl-msg" class="msg"></div>
@@ -2108,8 +2120,10 @@ async function slRefresh() {
 
 function slRender() {
   const box = document.getElementById('sl-lanes');
-  if (!slLanes.length) { box.innerHTML = '<p class="hint">Keine aktiven Stände.</p>'; return; }
-  box.innerHTML = slLanes.map(l => {
+  const shown = slLanes.filter(l => !laneHiddenNoFrame(l));
+  slBulkUpdate(shown);
+  if (!shown.length) { box.innerHTML = '<p class="hint">Keine aktiven Stände' + (slLanes.length ? ' mit Messrahmen' : '') + '.</p>'; return; }
+  box.innerHTML = shown.map(l => {
     const st = slLaneState(l);
     let state = '', name = '', sub = '', drag = '';
     if (st === 'free') state = 'frei';
@@ -2128,12 +2142,66 @@ function slRender() {
     } else if (st === 'self') {
       sub = '<div class="sl-sub">wartet auf Teilnehmer am Stand-PC</div>';
     }
-    const menuBtn = st === 'other' ? '' :
-      `<button type="button" class="sl-menu-btn" title="Aktionen" onclick="slToggleMenu(${l.lane_no},event)">⋯</button>`;
+    if (l.self_service && st !== 'self') sub += '<div class="sl-sub" style="color:#9a7ad0">Selbstbedienung</div>';
+    // Selbstbedienung ein/aus direkt auf der Kachel (wie in der Stand-Leiste
+    // der Wettkämpfe); das ⋯-Menü nur noch, wo es weitere Aktionen gibt
+    let sbBtn = '';
+    if (st === 'free') sbBtn = `<button type="button" class="sl-sb-btn" title="Stand für dieses Preisschießen auf Selbstbedienung schalten" onclick="slSB(${l.lane_no},true,event)">Selbstbed.</button>`;
+    if (st === 'self') sbBtn = `<button type="button" class="sl-sb-btn" title="Selbstbedienung an diesem Stand beenden" onclick="slSB(${l.lane_no},false,event)">beenden</button>`;
+    const menuBtn = (st === 'pending' || st === 'shooting') ?
+      `<button type="button" class="sl-menu-btn" title="Aktionen" onclick="slToggleMenu(${l.lane_no},event)">⋯</button>` : '';
     return `<div class="sl-lane ${st}" data-lane="${l.lane_no}"${drag} onclick="slLaneClick(${l.lane_no},event)">
       <div class="sl-top"><span class="sl-no">Stand ${l.lane_no}</span><span class="sl-state">${state}</span>${menuBtn}</div>
-      ${name}${sub}${slMenuHtml(l, st)}</div>`;
+      ${name}${sub}<div>${laneFrameBadge(l)}</div>${sbBtn}${slMenuHtml(l, st)}</div>`;
   }).join('');
+}
+
+// ── Selbstbedienung an allen Ständen ein/aus ─────────────────────────────
+function slBulkFree(shown) {
+  return shown.filter(l => slLaneState(l) === 'free').map(l => l.lane_no);
+}
+function slBulkUpdate(shown) {
+  const free = slBulkFree(shown).length;
+  const self = slLanes.filter(l => l.self_service).length;
+  const on = document.getElementById('sl-bulk-on'), off = document.getElementById('sl-bulk-off');
+  on.textContent = `Alle → Selbstbedienung (${free})`;
+  off.textContent = `Selbstbedienung beenden (${self})`;
+  on.disabled = !free;
+  off.disabled = !self;
+}
+async function slSelfServiceAll(aktiv) {
+  if (!currentPS) return;
+  const lanes = aktiv ? slBulkFree(slLanes.filter(l => !laneHiddenNoFrame(l))) : [];
+  if (aktiv) {
+    if (!lanes.length) return;
+    if (!confirm(`${lanes.length} freie Stände (${lanes.join(', ')}) auf Selbstbedienung schalten?`)) return;
+  } else {
+    const self = slLanes.filter(l => l.self_service);
+    const busy = self.filter(l => slLaneState(l) !== 'self');
+    let q = `Selbstbedienung an ${self.length} Ständen (${self.map(l => l.lane_no).join(', ')}) beenden?`;
+    if (busy.length) q += `\n\nAn Stand ${busy.map(l => l.lane_no).join(', ')} wird gerade geschossen – die laufende Scheibe bleibt, danach ist der Stand frei.`;
+    if (!confirm(q)) return;
+  }
+  try {
+    const r = await api(`/preisschiessen/${currentPS.id}/selbstbedienung-alle`, jsonOpts('POST', {aktiv, lanes}));
+    const parts = [];
+    if (r.ok?.length) parts.push(aktiv ? `Selbstbedienung an Stand ${r.ok.join(', ')}` : `Selbstbedienung beendet an Stand ${r.ok.join(', ')}`);
+    if (r.laufend?.length) parts.push(`nach der laufenden Scheibe frei: Stand ${r.laufend.join(', ')}`);
+    if (r.belegt?.length) parts.push(`inzwischen belegt, übersprungen: Stand ${r.belegt.join(', ')}`);
+    if (r.fehler?.length) parts.push(r.fehler.join('; '));
+    slMsg(parts.join(' · ') || 'Keine Änderung.', r.fehler?.length ? 'err' : 'ok');
+  } catch (err) { slMsg('Fehler: ' + err.message, 'err'); }
+  await slAfterChange();
+}
+
+// Selbstbedienung an einem Stand ein/aus (Knopf auf der Kachel)
+async function slSB(laneNo, on, ev) {
+  ev.stopPropagation();
+  try {
+    if (on) await api(`/preisschiessen/${currentPS.id}/lane-selfservice`, jsonOpts('POST', {lane_no: laneNo}));
+    else await api(`/lanes/${laneNo}/preisschiessen/verlassen`, {method:'POST'});
+  } catch (err) { slMsg('Fehler: ' + err.message, 'err'); }
+  await slAfterChange();
 }
 
 function slMenuHtml(l, st) {
@@ -2234,7 +2302,7 @@ function slClearSelection() {
   document.body.classList.remove('sl-picking');
 }
 function slLaneClick(laneNo, ev) {
-  if (ev.target.closest('.sl-menu, .sl-menu-btn')) return;
+  if (ev.target.closest('.sl-menu, .sl-menu-btn, .sl-sb-btn')) return;
   if (!slSel) return;
   const l = slLanes.find(x => x.lane_no === laneNo);
   if (!l || !slCanDrop(l, slSel.tid)) { slMsg(`Stand ${laneNo} ist nicht frei.`, 'err'); return; }

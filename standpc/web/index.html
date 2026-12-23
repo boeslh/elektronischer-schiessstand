@@ -90,6 +90,13 @@
      am Stand (öffnet sich automatisch), soll entsprechend im Fokus stehen. */
   #psOverlay { align-items: center; justify-content: center; }
   #psOverlay .menu-panel { margin: 0; width: 560px; max-width: calc(100vw - 24px); }
+  /* Starterwahl (Wettkampf-Selbstbedienung): mittig, doppelte Menübreite,
+     Vereinszeile klein - damit in der Regel alle Starter auf eine Seite passen */
+  #wkOverlay { align-items: center; justify-content: center; }
+  #wkOverlay .menu-panel { margin: 0; width: 560px; max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px); overflow-y: auto; }
+  #wkResults .ps-item { padding-top: 6px; padding-bottom: 6px; }
+  #wkResults .wk-sub { display: block; color: var(--dim); font-size: 0.525em; margin-top: 1px; }
   /* Ergebnis-Ausgabe ebenfalls mittig (QR-Code muss gross genug fuer die
      Handykamera sein) */
   #ergOverlay { align-items: center; justify-content: center; }
@@ -300,6 +307,7 @@ body.spiel #spielBanner { display: flex; }
     <button id="modeWertung" class="seg wertung" title="Wertung">Wertung</button>
   </div>
   <button id="psBtn" title="Preisschießen" style="display:none">🏆</button>
+  <button id="wkBtn" title="Starter wählen (Wettkampf)" style="display:none">📋</button>
   <button id="releaseBtn" title="Stand freigeben" style="display:none">🚪</button>
   <button id="ergBtn" title="Ergebnis mitnehmen (E-Mail, Druck, QR-Code)">📤</button>
   <button id="discBtn" title="Disziplin wählen">🎯</button>
@@ -316,6 +324,24 @@ body.spiel #spielBanner { display: flex; }
 </div>
 
 <!-- Preisschießen-Menü: nur sichtbar/oeffenbar wenn der Stand im Preisschiessen-Modus ist -->
+<!-- Wettkampf-Selbstbedienung: Starter wählt sich selbst aus (wk_selfservice.go) -->
+<div class="menu-overlay" id="wkOverlay">
+  <div class="menu-panel">
+    <div class="menu-header">
+      <div>
+        <span>Starter wählen</span>
+        <div class="menu-header-sub" id="wkEventName"></div>
+      </div>
+      <button class="menu-close" onclick="closeMenu('wkOverlay')">✕</button>
+    </div>
+    <div class="menu-section">
+      <input type="text" id="wkQuery" class="ps-search-input" placeholder="Name, Verein oder Mannschaft…" autocomplete="off">
+      <div id="wkResults"><!-- wird per JS befüllt --></div>
+      <div id="wkEmpty" class="ps-empty" style="display:none"></div>
+    </div>
+  </div>
+</div>
+
 <div class="menu-overlay" id="psOverlay">
   <div class="menu-panel">
     <div class="menu-header">
@@ -1117,6 +1143,8 @@ svg.addEventListener('click', e => {
 // ── Menü ─────────────────────────────────────────────────────────────────────
 let allDisciplines = [];
 let psInfo = null; // Preisschiessen-Zustand des Stands (null = keins), via SSE-Event "preisschiessen"
+let wkInfo = null; // Wettkampf-Selbstbedienung (null = keine), via SSE-Event "wettkampf_sb"
+let wkWasWaiting = false;
 let psWasPending = false; // fuer Aufsteigende-Flanke-Erkennung (Menue nur EINMAL automatisch oeffnen)
 let psWasNeedsTeilnehmer = false; // dito, fuer den Selbstbedienungs-Suchzustand
 let buchenConfirmedFor = null; // teilnehmer_id, fuer die "Buchen" schon einmal bestaetigt wurde (Schutz vor Fehlklick)
@@ -1143,6 +1171,7 @@ function updateShooterHeader() {
   const el = document.getElementById('shooter');
   if (lastSessionShooter) { el.textContent = lastSessionShooter; return; }
   if (psInfo && psInfo.needs_teilnehmer) { el.textContent = 'Teilnehmer wählen…'; return; }
+  if (wkInfo && wkInfo.needs_starter) { el.textContent = 'Starter wählen…'; return; }
   if (psInfo) { el.textContent = `#${psInfo.teilnehmer_nr} ${psInfo.shooter_name}`; return; }
   el.textContent = 'Schützenanzeige';
 }
@@ -1162,7 +1191,7 @@ document.getElementById('zoomBtn').addEventListener('click', () => {
   buildZoomMenu();
   openMenu('zoomOverlay');
 });
-['psOverlay', 'discOverlay', 'zoomOverlay', 'ergOverlay'].forEach(id => {
+['psOverlay', 'wkOverlay', 'discOverlay', 'zoomOverlay', 'ergOverlay'].forEach(id => {
   const el = document.getElementById(id);
   el.addEventListener('click', e => { if (e.target === el) closeMenu(id); });
 });
@@ -1178,9 +1207,12 @@ function updateMenuButtonVisibility() {
   const discBtn    = document.getElementById('discBtn');
   const psBtn      = document.getElementById('psBtn');
   const releaseBtn = document.getElementById('releaseBtn');
-  const showDisc = !lastSessionShooter && !psInfo;
+  const wkWait = !!(wkInfo && wkInfo.needs_starter && !lastSessionShooter);
+  const showDisc = !lastSessionShooter && !psInfo && !wkWait;
   discBtn.style.display = showDisc ? '' : 'none';
   if (!showDisc) closeMenu('discOverlay');
+  document.getElementById('wkBtn').style.display = wkWait ? '' : 'none';
+  if (!wkWait) closeMenu('wkOverlay');
   psBtn.style.display = psInfo ? '' : 'none';
   if (!psInfo) closeMenu('psOverlay');
   releaseBtn.style.display = (lastSessionShooter && !psInfo) ? '' : 'none';
@@ -1374,6 +1406,79 @@ document.getElementById('psSelfServiceQuery').addEventListener('input', () => {
   }, 300);
 });
 
+// ── Wettkampf-Selbstbedienung: Starter wählt sich selbst aus ───────────────
+// wkInfo kommt per SSE-Event "wettkampf_sb" bzw. GET /wettkampf-sb (null =
+// Stand nicht für einen Wettkampf reserviert). Zur Auswahl stehen nur Starter
+// ohne Ergebnis, die nicht gerade auf einem anderen Stand schießen.
+let wkSearchTimer = null;
+let wkUnloading = false;
+window.addEventListener('beforeunload', () => { wkUnloading = true; });
+
+function wkLoadStarters() {
+  const q = document.getElementById('wkQuery').value.trim();
+  const results = document.getElementById('wkResults');
+  const empty = document.getElementById('wkEmpty');
+  fetch('/wettkampf-sb/starter?q=' + encodeURIComponent(q))
+    .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
+    .then(list => {
+      results.innerHTML = '';
+      list = list || [];
+      empty.textContent = q ? 'Keine Treffer.' : 'Alle Starter haben bereits geschossen.';
+      empty.style.display = list.length ? 'none' : 'block';
+      list.forEach(s => {
+        const btn = document.createElement('button');
+        btn.className = 'ps-item';
+        const sub = [s.club_name, s.team_name, s.start_no ? 'Startnr. ' + s.start_no : '',
+                     s.pair_no ? 'Paarung ' + s.pair_no : ''].filter(Boolean).join(' · ');
+        btn.innerHTML = '<span></span>';
+        btn.firstChild.textContent = s.name;
+        if (sub) {
+          const sm = document.createElement('small');
+          sm.className = 'wk-sub';
+          sm.textContent = sub;
+          btn.firstChild.appendChild(sm);
+        }
+        btn.addEventListener('click', () => {
+          if (!confirm(`Als „${s.name}“ starten?`)) return;
+          fetch('/wettkampf-sb/starter', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({starter_id: s.starter_id}),
+          })
+          .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
+          .then(() => { document.getElementById('wkQuery').value = ''; closeMenu('wkOverlay'); })
+          // Die neue Belegung laedt die Anzeige neu (history_gen) - die
+          // dabei abgebrochene Anfrage ist kein Fehler.
+          .catch(err => { if (wkUnloading) return; alert('Fehler: ' + err.message); wkLoadStarters(); });
+        });
+        results.appendChild(btn);
+      });
+    })
+    .catch(err => { results.innerHTML = ''; empty.textContent = 'Fehler: ' + err.message; empty.style.display = 'block'; });
+}
+
+document.getElementById('wkQuery').addEventListener('input', () => {
+  clearTimeout(wkSearchTimer);
+  wkSearchTimer = setTimeout(wkLoadStarters, 300);
+});
+document.getElementById('wkBtn').addEventListener('click', () => {
+  wkLoadStarters();
+  openMenu('wkOverlay');
+});
+
+function renderWK() {
+  updateShooterHeader();
+  updateMenuButtonVisibility();
+  const waiting = !!(wkInfo && wkInfo.needs_starter && !lastSessionShooter);
+  document.getElementById('wkEventName').textContent = wkInfo ? wkInfo.event_name : '';
+  // nur bei der aufsteigenden Flanke automatisch öffnen (wie beim Preisschießen)
+  if (waiting && !wkWasWaiting) {
+    document.getElementById('wkQuery').value = '';
+    wkLoadStarters();
+    openMenu('wkOverlay');
+  }
+  wkWasWaiting = waiting;
+}
+
 // Zeigt/befüllt die Preisschießen-Sektion im Menü anhand von psInfo (kommt
 // per SSE-Event "preisschiessen" bzw. initial per GET /preisschiessen).
 function renderPSMenu() {
@@ -1508,6 +1613,7 @@ Promise.all([
 });
 
 fetch('/preisschiessen').then(r => r.json()).then(info => { psInfo = info; renderPSMenu(); });
+fetch('/wettkampf-sb').then(r => r.ok ? r.json() : null).then(info => { wkInfo = info; renderWK(); }).catch(() => {});
 
 // ── Schriftgroessen (Einstellungen -> Push) ─────────────────────────────────
 function applyFontSizes(fs) {
@@ -1555,6 +1661,7 @@ es.onopen  = () => {
   // die Seite manuell neu geladen wird (Bugfix: "Menü verschwindet nach
   // Scheibenauswahl nicht").
   fetch('/preisschiessen').then(r => r.json()).then(info => { psInfo = info; renderPSMenu(); });
+  fetch('/wettkampf-sb').then(r => r.ok ? r.json() : null).then(info => { wkInfo = info; renderWK(); }).catch(() => {});
 };
 es.onerror = () => { connEl.textContent = 'Verbindung unterbrochen – reconnect…'; connEl.className = ''; };
 
@@ -1563,6 +1670,10 @@ es.addEventListener('status', ev => applyOrReloadOnHistoryChange(JSON.parse(ev.d
 es.addEventListener('preisschiessen', ev => {
   psInfo = JSON.parse(ev.data);
   renderPSMenu();
+});
+es.addEventListener('wettkampf_sb', ev => {
+  wkInfo = JSON.parse(ev.data);
+  renderWK();
 });
 es.addEventListener('fontsizes', ev => applyFontSizes(JSON.parse(ev.data)));
 // ── Spiele (Kachel Spiele): wer ist dran ──────────────────────────────────

@@ -213,6 +213,13 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("GET /api/stechen/offen", a.h(a.listOpenStechen))
 	mux.HandleFunc("POST /api/lanes/{no}/assign-maintenance", a.h(a.assignLaneMaintenance))
 	mux.HandleFunc("GET /api/lanes/{no}/preisschiessen", a.h(a.getLanePreisschiessenInfo))
+	// Wettkampf-Selbstbedienung (wk_selfservice.go)
+	mux.HandleFunc("GET /api/lanes/{no}/wettkampf-selbstbedienung", a.h(a.getLaneWKSelfService))
+	mux.HandleFunc("GET /api/lanes/{no}/wettkampf-selbstbedienung/starter", a.h(a.getLaneWKSelfServiceStarters))
+	mux.HandleFunc("POST /api/lanes/{no}/wettkampf-selbstbedienung/starter", a.h(a.postLaneWKSelfServiceStarter))
+	mux.HandleFunc("POST /api/competitions/{id}/selbstbedienung", a.h(a.postWKSelfService))
+	mux.HandleFunc("POST /api/competitions/{id}/selbstbedienung-alle", a.h(a.postWKSelfServiceAll))
+	mux.HandleFunc("DELETE /api/competitions/{id}/selbstbedienung/{no}", a.h(a.deleteWKSelfService))
 	mux.HandleFunc("POST /api/lanes/{no}/preisschiessen/scheibe", a.h(a.postChooseScheibeAtLane))
 	mux.HandleFunc("POST /api/lanes/{no}/preisschiessen/buchen", a.h(a.postBuchenAtLane))
 	mux.HandleFunc("POST /api/lanes/{no}/preisschiessen/freigeben", a.h(a.postFreeLane))
@@ -361,6 +368,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/preisschiessen/{id}/teilnehmer/{tid}/stand", a.h(a.postAssignTeilnehmerLanePending))
 	mux.HandleFunc("DELETE /api/preisschiessen/{id}/teilnehmer/{tid}/stand", a.h(a.deleteTeilnehmerLanePending))
 	mux.HandleFunc("POST /api/preisschiessen/{id}/lane-selfservice", a.h(a.postAssignLaneSelfService))
+	mux.HandleFunc("POST /api/preisschiessen/{id}/selbstbedienung-alle", a.h(a.postSelfServiceAll))
 	mux.HandleFunc("GET /api/preisschiessen/pending-lanes", a.h(a.listPendingLanes))
 	mux.HandleFunc("GET /api/preisschiessen/{id}/lanes-overview", a.h(a.listPSLaneOverview))
 	mux.HandleFunc("GET /api/preisschiessen/{id}/auswertung", a.h(a.psAuswertung))
@@ -579,9 +587,32 @@ func (a *APIServer) listLanes(w http.ResponseWriter, r *http.Request) (any, erro
 			lanes[i].LiveTotalRings = ls.TotalRings
 			lanes[i].LiveTotalDecimal = ls.TotalDecimal
 			lanes[i].LiveLastSeen = ls.LastSeenAt.Unix()
+			lanes[i].Frame = laneFrameOf(ls)
 		}
 	}
 	return lanes, nil
+}
+
+// laneFrameOf: Messrahmen laut letzter Meldung des Stand-PCs - "ok" | "none";
+// "" wenn der Stand-PC nicht aktuell meldet (> 10 s) oder es nicht mitteilt.
+func laneFrameOf(ls LaneLiveState) string {
+	if ls.Link == nil || ls.Link.Frame == nil || time.Since(ls.LastSeenAt) >= 10*time.Second {
+		return ""
+	}
+	if *ls.Link.Frame {
+		return "ok"
+	}
+	return "none"
+}
+
+// laneLive: letzte Meldung und Messrahmen eines Stands (fuer Stand-Leisten
+// ausserhalb von /api/lanes, z.B. Preisschiessen).
+func (a *APIServer) laneLive(no int) (lastSeen int64, frame string) {
+	if v, ok := a.liveStates.Load(no); ok {
+		ls := v.(LaneLiveState)
+		return ls.LastSeenAt.Unix(), laneFrameOf(ls)
+	}
+	return 0, ""
 }
 
 func (a *APIServer) setLiveState(w http.ResponseWriter, r *http.Request) (any, error) {

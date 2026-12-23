@@ -66,6 +66,8 @@ textarea{resize:vertical;min-height:56px}
 .entity-chip{display:inline-flex;align-items:center;gap:6px;background:#1e2530;border:1px solid var(--line);border-radius:18px;padding:5px 12px;font-size:.82rem;margin:4px}
 .entity-chip .remove{cursor:pointer;color:var(--err);font-weight:700;margin-left:2px;line-height:1}
 .entity-chip .remove:hover{color:#ff8080}
+.entity-chip .edit{cursor:pointer;color:var(--dim);line-height:1}
+.entity-chip .edit:hover{color:var(--acc)}
 .chips-wrap{margin:8px 0 12px;min-height:36px}
 .add-search{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .add-search input{flex:1;min-width:160px}
@@ -116,6 +118,12 @@ body.wkl-avail:not(.wkl-open) #wkl-open-btn{display:block}
 #wkl .act{padding:8px 12px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--line)}
 #wkl .act button{background:var(--acc);border:none;border-radius:6px;color:#0d1a16;font-size:.8rem;font-weight:600;padding:6px 10px;cursor:pointer}
 #wkl .act button:disabled{opacity:.35;cursor:default}
+#wkl .act button.sb{flex:1;background:#1e2a38;border:1px solid var(--line);color:#9a7ad0;font-size:.72rem;padding:5px 6px}
+.wkl-tile.self{border-left-color:#9a7ad0}
+.wkl-tile.self .t1 span{color:#9a7ad0}
+.wkl-tile .sbk{position:absolute;right:5px;bottom:4px;background:none;border:1px solid var(--line);border-radius:4px;
+  color:#9a7ad0;cursor:pointer;font-size:.66rem;padding:0 4px}
+.wkl-tile .sbk:hover{border-color:#9a7ad0}
 #wkl .act small{color:var(--dim);font-size:.72rem;line-height:1.35}
 #wkl-msg{font-size:.75rem;padding:6px 8px;border-radius:5px;display:none}
 #wkl-msg.ok{display:block;background:#1a3a2a;color:#4ab8a0}
@@ -276,17 +284,23 @@ body.wkl-picking .wkl-tile.free,body.wkl-dragging .wkl-tile.free{cursor:pointer;
         <select id="dt-heim-sel">
           <option value="">– wählen –</option>
         </select>
-        <button type="button" class="btn-new" style="margin-top:6px;font-size:.72rem;padding:4px 10px" onclick="quickCreateTeam('heim')">+ Neue Mannschaft</button>
+        <div style="display:flex;gap:6px;margin-top:6px">
+          <button type="button" class="btn-new" style="font-size:.72rem;padding:4px 10px" onclick="quickCreateTeam('heim')">+ Neue Mannschaft</button>
+          <button type="button" class="btn-new" style="font-size:.72rem;padding:4px 10px" onclick="editSelectedTeam('heim')" title="Gewählte Mannschaft und ihre Mitglieder bearbeiten">✎ Bearbeiten</button>
+        </div>
       </div>
       <div>
         <label style="display:block;font-size:.75rem;color:var(--dim);margin-bottom:4px">Gast-Mannschaft</label>
         <select id="dt-gast-sel">
           <option value="">– wählen –</option>
         </select>
-        <button type="button" class="btn-new" style="margin-top:6px;font-size:.72rem;padding:4px 10px" onclick="quickCreateTeam('gast')">+ Neue Mannschaft</button>
+        <div style="display:flex;gap:6px;margin-top:6px">
+          <button type="button" class="btn-new" style="font-size:.72rem;padding:4px 10px" onclick="quickCreateTeam('gast')">+ Neue Mannschaft</button>
+          <button type="button" class="btn-new" style="font-size:.72rem;padding:4px 10px" onclick="editSelectedTeam('gast')" title="Gewählte Mannschaft und ihre Mitglieder bearbeiten">✎ Bearbeiten</button>
+        </div>
       </div>
     </div>
-    <button class="btn-new" id="dt-runde-save" style="margin-top:10px" onclick="saveRundeParticipants()">Mannschaften festlegen</button>
+    <button class="btn-new" id="dt-runde-save" style="margin-top:10px" onclick="saveRundeParticipants()">Mannschaften übernehmen</button>
     <button class="btn-import" id="dt-runde-import" style="display:none;margin-top:10px;padding:6px 14px" onclick="importBothTeams()"
             title="Alle Mitglieder beider Mannschaften als Starter eintragen (bereits eingetragene bleiben unverändert)">⬇ Starter beider Mannschaften übernehmen</button>
     <div id="dt-runde-msg" class="msg"></div>
@@ -327,7 +341,7 @@ body.wkl-picking .wkl-tile.free,body.wkl-dragging .wkl-tile.free{cursor:pointer;
       </div>
     </div>
     <p id="dt-starter-runde-hint" class="hint" style="display:none;margin-bottom:10px">
-      Bitte zuerst oben Heim- und Gast-Mannschaft festlegen - bei einem Rundenwettkampf muss jeder Starter
+      Bitte zuerst oben Heim- und Gast-Mannschaft wählen und übernehmen - bei einem Rundenwettkampf muss jeder Starter
       einer der beiden Mannschaften zugeordnet sein.
     </p>
     <div id="dt-starter-results" class="search-results" style="display:none"></div>
@@ -342,6 +356,10 @@ body.wkl-picking .wkl-tile.free,body.wkl-dragging .wkl-tile.free{cursor:pointer;
   <div class="hd"><b>Stände</b><button onclick="wklRefresh()" title="Aktualisieren">⟳</button><button onclick="wklSetOpen(false)" title="Leiste ausblenden">✕</button></div>
   <div class="act">
     <button id="wkl-dist" onclick="wklDistributeAll()">⇉ Alle verteilen</button>
+    <div style="display:flex;gap:6px">
+      <button id="wkl-sb-on" class="sb" onclick="wklSBAll(true)" title="Alle freien Stände für diesen Wettkampf auf Selbstbedienung schalten – die Starter wählen sich am Stand selbst aus">Alle → Selbstbed.</button>
+      <button id="wkl-sb-off" class="sb" onclick="wklSBAll(false)" title="Selbstbedienung an allen Ständen dieses Wettkampfs beenden – laufende Scheiben werden nicht abgebrochen">Selbstbed. beenden</button>
+    </div>
     <small id="wkl-info"></small>
     <div id="wkl-msg"></div>
   </div>
@@ -365,6 +383,50 @@ body.wkl-picking .wkl-tile.free,body.wkl-dragging .wkl-tile.free{cursor:pointer;
     <div style="display:flex;gap:10px;margin-top:16px">
       <button type="button" class="btn-save" id="mr-save" onclick="saveManualResult()">Speichern</button>
       <button type="button" class="btn-cancel" onclick="closeManualResult()">Abbrechen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Mannschaft anlegen / bearbeiten (Stammdaten + Mitglieder), ohne die
+     Wettkampf-Bearbeitung zu verlassen. Gleiche Felder wie Stammdaten →
+     Mannschaften. -->
+<div id="to-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center">
+  <div class="card" style="width:min(640px,94vw);max-height:90vh;overflow:auto;margin:0">
+    <h2>Mannschaft <span id="to-title">anlegen</span></h2>
+    <form id="to-form" onsubmit="saveTeamOverlay(event)">
+      <label for="to-name">Name *</label>
+      <input type="text" id="to-name" required placeholder="z.B. LG Mannschaft 1">
+      <div class="form-row2">
+        <div><label for="to-club">Verein</label>
+          <select id="to-club" onchange="if(this.value) document.getElementById('to-gau').value=''"></select></div>
+        <div><label for="to-gau">Gau <small>(alternativ zu Verein)</small></label>
+          <select id="to-gau" onchange="if(this.value) document.getElementById('to-club').value=''"></select></div>
+      </div>
+      <label for="to-notes">Notizen</label>
+      <input type="text" id="to-notes">
+      <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer">
+        <input type="checkbox" id="to-active" checked style="width:auto"> <span>Aktiv</span>
+      </label>
+      <div class="form-actions">
+        <button type="submit" class="btn-save" id="to-save">Speichern</button>
+        <button type="button" class="btn-cancel" onclick="closeTeamOverlay()">Schließen</button>
+      </div>
+      <div id="to-msg" class="msg"></div>
+    </form>
+
+    <div id="to-members" style="display:none;margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
+      <h2 style="margin-bottom:10px">Mitglieder <span id="to-mcount"></span></h2>
+      <div class="add-search" style="margin-bottom:4px">
+        <input type="search" id="to-msearch" placeholder="Schütze suchen und hinzufügen (Name oder Passnr.)…" oninput="searchTeamOverlayMember()">
+      </div>
+      <label id="to-onlyclub-wrap" style="display:flex;align-items:center;gap:6px;margin-top:0;margin-bottom:6px;cursor:pointer">
+        <input type="checkbox" id="to-onlyclub" checked style="width:auto" onchange="searchTeamOverlayMember()"> Nur Vereinsmitglieder anzeigen
+      </label>
+      <div id="to-mresults" class="search-results" style="display:none;margin-bottom:10px"></div>
+      <table>
+        <thead><tr><th>Pos.</th><th>Name</th><th>Verein</th><th>Passnr.</th><th></th></tr></thead>
+        <tbody id="to-mtbody"></tbody>
+      </table>
     </div>
   </div>
 </div>
@@ -535,39 +597,187 @@ function showDetailSections() {
 }
 
 // ── Runde: Heim/Gast-Dropdowns ────────────────────────────────────────────
-// Schnellanlage einer Mannschaft direkt aus der Wettkampf-Bearbeitung heraus
-// (ohne Umweg über Stammdaten) - name-only, Verein/Gau/Saison etc. lassen
-// sich bei Bedarf spaeter dort nachtragen.
-async function quickCreateTeam(which) {
-  const name = prompt('Name der neuen Mannschaft:');
-  if (!name || !name.trim()) return;
-  try {
-    const res = await api('/teams', {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({name: name.trim()}),
-    });
-    teams = await api('/teams') || [];
-    const heimVal = document.getElementById('dt-heim-sel').value;
-    const gastVal = document.getElementById('dt-gast-sel').value;
-    fillRundeSelects();
-    document.getElementById('dt-heim-sel').value = which === 'heim' ? res.id : heimVal;
-    document.getElementById('dt-gast-sel').value = which === 'gast' ? res.id : gastVal;
-    showMsg('dt-runde-msg', `Mannschaft "${name.trim()}" angelegt.`, 'ok');
-  } catch(err) { showMsg('dt-runde-msg', 'Fehler: '+err.message, 'err'); }
+// Neue Mannschaft im Overlay anlegen und gleich als Heim bzw. Gast auswaehlen
+function quickCreateTeam(which) {
+  openTeamOverlay(null, {
+    onCreated: id => { document.getElementById(`dt-${which}-sel`).value = id; },
+  });
+}
+function editSelectedTeam(which) {
+  const id = document.getElementById(`dt-${which}-sel`).value;
+  if (!id) { showMsg('dt-runde-msg', 'Bitte zuerst eine Mannschaft wählen.', 'err'); return; }
+  openTeamOverlay(id);
 }
 
 function fillRundeSelects() {
+  const heimSel = document.getElementById('dt-heim-sel');
+  const gastSel = document.getElementById('dt-gast-sel');
+  const heimVal = heimSel.value, gastVal = gastSel.value;
   if (!teams.length) {
-    const hint = '<option value="">Keine Mannschaften vorhanden – zuerst unter Stammdaten anlegen</option>';
-    document.getElementById('dt-heim-sel').innerHTML = hint;
-    document.getElementById('dt-gast-sel').innerHTML = hint;
+    const hint = '<option value="">Keine Mannschaften vorhanden – mit „+ Neue Mannschaft“ anlegen</option>';
+    heimSel.innerHTML = hint;
+    gastSel.innerHTML = hint;
     return;
   }
   const opts = '<option value="">– wählen –</option>' +
     teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
-  document.getElementById('dt-heim-sel').innerHTML = opts;
-  document.getElementById('dt-gast-sel').innerHTML = opts;
+  heimSel.innerHTML = opts;
+  gastSel.innerHTML = opts;
+  heimSel.value = heimVal;
+  gastSel.value = gastVal;
 }
+
+// ── Mannschafts-Overlay (anlegen / bearbeiten inkl. Mitglieder) ───────────
+let toTeamID = null;     // null = neue Mannschaft, noch nicht gespeichert
+let toOpts = {};
+let toChanged = false;   // beim Schliessen Listen/Teilnehmer neu laden
+
+function fillTeamOverlaySelects(clubID, gauID) {
+  const o = (list, sel) => '<option value="">– kein –</option>' +
+    list.map(x => `<option value="${x.id}"${x.id === sel ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
+  document.getElementById('to-club').innerHTML = o(clubs, clubID || '');
+  document.getElementById('to-gau').innerHTML  = o(gaue, gauID || '');
+}
+
+// openTeamOverlay(teamID|null, {name, onCreated(id, name)}) - onCreated
+// wird nur beim ersten Speichern einer neuen Mannschaft aufgerufen.
+function openTeamOverlay(teamID, opts) {
+  toOpts = opts || {};
+  toTeamID = teamID || null;
+  toChanged = false;
+  const t = teamID ? teams.find(x => x.id === teamID) : null;
+  if (teamID && !t) { alert('Mannschaft nicht gefunden – bitte Seite neu laden.'); return; }
+  document.getElementById('to-form').reset();
+  document.getElementById('to-title').textContent = t ? 'bearbeiten' : 'anlegen';
+  document.getElementById('to-name').value   = t ? t.name : (toOpts.name || '');
+  document.getElementById('to-notes').value  = t?.notes || '';
+  document.getElementById('to-active').checked = t ? !!t.active : true;
+  fillTeamOverlaySelects(t?.club_id, t?.gau_id);
+  document.getElementById('to-msg').style.display = 'none';
+  document.getElementById('to-save').textContent = t ? 'Speichern' : 'Anlegen';
+  document.getElementById('to-overlay').style.display = 'flex';
+  showTeamOverlayMembers();
+  document.getElementById('to-name').focus();
+}
+
+async function closeTeamOverlay() {
+  document.getElementById('to-overlay').style.display = 'none';
+  if (!toChanged) return;
+  try {
+    teams = await api('/teams') || [];
+    if (activeComp?.type === 'runde') fillRundeSelects();
+    await loadParticipants(); // Namen in Chips / Mannschafts-Abschnitten
+  } catch (e) { /* Anzeige wird spaetestens beim Neuladen aktuell */ }
+}
+
+async function saveTeamOverlay(e) {
+  e.preventDefault();
+  const body = {
+    name:       document.getElementById('to-name').value.trim(),
+    club_id:    document.getElementById('to-club').value,
+    gau_id:     document.getElementById('to-gau').value,
+    notes:      document.getElementById('to-notes').value.trim(),
+    active:     document.getElementById('to-active').checked,
+  };
+  if (!body.name) return;
+  const isNew = !toTeamID;
+  try {
+    if (isNew) {
+      const res = await api('/teams', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+      toTeamID = res.id;
+    } else {
+      await api(`/teams/${toTeamID}`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    }
+    toChanged = true;
+    teams = await api('/teams') || [];
+    if (activeComp?.type === 'runde') fillRundeSelects();
+    if (isNew && toOpts.onCreated) await toOpts.onCreated(toTeamID, body.name);
+    document.getElementById('to-title').textContent = 'bearbeiten';
+    document.getElementById('to-save').textContent = 'Speichern';
+    showMsg('to-msg', isNew ? 'Mannschaft angelegt – jetzt können Mitglieder hinzugefügt werden.' : 'Gespeichert.', 'ok');
+    showTeamOverlayMembers();
+    if (isNew) document.getElementById('to-msearch').focus();
+  } catch (err) { showMsg('to-msg', 'Fehler: ' + err.message, 'err'); }
+}
+
+function showTeamOverlayMembers() {
+  const box = document.getElementById('to-members');
+  document.getElementById('to-msearch').value = '';
+  document.getElementById('to-mresults').style.display = 'none';
+  if (!toTeamID) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const t = teams.find(x => x.id === toTeamID);
+  document.getElementById('to-onlyclub-wrap').style.display = t?.club_id ? 'flex' : 'none';
+  loadTeamOverlayMembers();
+}
+
+async function loadTeamOverlayMembers() {
+  const tbody = document.getElementById('to-mtbody');
+  let list = [];
+  try { list = await api(`/teams/${toTeamID}/members`) || []; }
+  catch (err) { showMsg('to-msg', 'Fehler: ' + err.message, 'err'); }
+  document.getElementById('to-mcount').textContent = list.length ? `(${list.length})` : '';
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="hint" style="text-align:center">Noch keine Mitglieder</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(m => `<tr>
+      <td style="text-align:center;color:var(--dim)">${m.position ?? '–'}</td>
+      <td><strong>${esc(m.last_name)}</strong>, ${esc(m.first_name)}</td>
+      <td style="font-size:.8rem">${esc(m.club_name)}</td>
+      <td style="font-size:.8rem;color:var(--dim)">${esc(m.pass_no)}</td>
+      <td class="row-actions"><button type="button" class="btn-del" data-sid="${esc(m.shooter_id)}"
+          data-name="${esc(m.last_name + ', ' + m.first_name)}" onclick="removeTeamOverlayMember(this)">Entfernen</button></td>
+    </tr>`).join('');
+}
+
+let toSearchTimer = null;
+function searchTeamOverlayMember() {
+  clearTimeout(toSearchTimer);
+  toSearchTimer = setTimeout(async () => {
+    const res = document.getElementById('to-mresults');
+    const q = document.getElementById('to-msearch').value.trim();
+    if (q.length < 2) { res.style.display = 'none'; return; }
+    const t = teams.find(x => x.id === toTeamID);
+    let url = `/shooters/list?q=${encodeURIComponent(q)}&page=1&page_size=20`;
+    if (t?.club_id && document.getElementById('to-onlyclub').checked) url += `&club_id=${encodeURIComponent(t.club_id)}`;
+    try {
+      const list = (await api(url)).shooters || [];
+      res.style.display = 'block';
+      if (!list.length) { res.innerHTML = '<div class="search-result-item" style="color:var(--dim)">Keine Treffer</div>'; return; }
+      res.innerHTML = list.map(s => `
+        <div class="search-result-item" data-sid="${esc(s.id)}" onclick="addTeamOverlayMember(this)">
+          <span><strong>${esc(s.last_name)}</strong>, ${esc(s.first_name)}${s.birth_date && s.birth_date.length >= 4 ? ` <span style="color:var(--dim)">(${esc(s.birth_date.slice(0,4))})</span>` : ''}</span>
+          <span style="color:var(--dim);font-size:.75rem">${esc(s.club_name)}${s.pass_no ? ' · ' + esc(s.pass_no) : ''}</span>
+        </div>`).join('');
+    } catch (err) { showMsg('to-msg', 'Fehler: ' + err.message, 'err'); }
+  }, 250);
+}
+
+async function addTeamOverlayMember(el) {
+  try {
+    await api(`/teams/${toTeamID}/members`, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({shooter_id: el.dataset.sid})});
+    toChanged = true;
+    document.getElementById('to-msearch').value = '';
+    document.getElementById('to-mresults').style.display = 'none';
+    document.getElementById('to-msearch').focus();
+    await loadTeamOverlayMembers();
+  } catch (err) { showMsg('to-msg', 'Fehler: ' + err.message, 'err'); }
+}
+
+async function removeTeamOverlayMember(btn) {
+  if (!confirm(`"${btn.dataset.name}" aus der Mannschaft entfernen?`)) return;
+  try {
+    await api(`/teams/${toTeamID}/members/${encodeURIComponent(btn.dataset.sid)}`, {method:'DELETE'});
+    toChanged = true;
+    await loadTeamOverlayMembers();
+  } catch (err) { showMsg('to-msg', 'Fehler: ' + err.message, 'err'); }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('to-overlay').style.display === 'flex') closeTeamOverlay();
+});
 
 async function loadParticipants() {
   if (!activeComp || activeComp.type === 'einzel') { participants = []; return; }
@@ -588,8 +798,10 @@ function renderRundeParticipants() {
   chips.innerHTML = '';
   const heim = participants[0] || null;
   const gast = participants[1] || null;
-  document.getElementById('dt-heim-sel').value = heim?.team_id || '';
-  document.getElementById('dt-gast-sel').value = gast?.team_id || '';
+  // nur festgelegte Mannschaften uebernehmen - eine im Overlay neu angelegte,
+  // noch nicht festgelegte Auswahl bleibt so beim Neuladen erhalten
+  if (heim) document.getElementById('dt-heim-sel').value = heim.team_id || '';
+  if (gast) document.getElementById('dt-gast-sel').value = gast.team_id || '';
 
   if (heim || gast) {
     const makeChip = (p, label) => {
@@ -597,6 +809,7 @@ function renderRundeParticipants() {
       div.className = 'entity-chip';
       div.innerHTML = `<span style="font-size:.7rem;color:var(--dim)">${label}</span>
         <strong>${esc(p.label)}</strong>
+        ${teamEditIcon(p.team_id)}
         <span class="remove" onclick="removeParticipant('${p.id}','${esc(p.label)}')" title="Entfernen">×</span>`;
       chips.appendChild(div);
     };
@@ -650,10 +863,15 @@ async function saveRundeParticipants() {
     await loadParticipants();
     await loadCompetition();
     // gleich anbieten, die Starter aus beiden Mannschaften zu uebernehmen
-    if (!starters.length && confirm('Mannschaften festgelegt. Sollen gleich alle Mitglieder beider Mannschaften als Starter übernommen werden?')) {
+    if (!starters.length && confirm('Mannschaften übernommen. Sollen gleich alle Mitglieder beider Mannschaften als Starter übernommen werden?')) {
       await importBothTeams();
     }
   } catch(err) { showMsg('dt-runde-msg', 'Fehler: '+err.message, 'err'); }
+}
+
+// ✎ in Teilnehmer-Chips: Mannschaft im Overlay bearbeiten
+function teamEditIcon(teamID) {
+  return teamID ? `<span class="edit" onclick="openTeamOverlay('${esc(teamID)}')" title="Mannschaft und Mitglieder bearbeiten">✎</span>` : '';
 }
 
 // ── Gruppe: Freitext-Suche ─────────────────────────────────────────────────
@@ -667,6 +885,7 @@ function renderGruppeParticipants() {
     chip.innerHTML = `
       <span style="font-size:.7rem;color:var(--dim)">${typeLabel}</span>
       <strong>${esc(p.label)}</strong>
+      ${p.entity_type === 'team' ? teamEditIcon(p.team_id) : ''}
       <span class="remove" onclick="removeParticipant('${p.id}','${esc(p.label)}')" title="Entfernen">×</span>`;
     wrap.appendChild(chip);
   }
@@ -694,7 +913,7 @@ function searchParticipant() {
     // ueber Stammdaten (Verein/Gau lassen sich dort spaeter nachtragen).
     const exactMatch = type === 'team' && list.some(x => x.name.toLowerCase() === q.toLowerCase());
     const createRow = (type === 'team' && !exactMatch)
-      ? `<div class="search-result-item" style="color:var(--acc)" onclick="quickCreateTeamAndAdd('${esc(q)}')">
+      ? `<div class="search-result-item" style="color:var(--acc)" onclick="quickCreateTeamAndAdd()">
            <span>+ Neue Mannschaft „${esc(q)}" anlegen</span>
          </div>`
       : '';
@@ -712,15 +931,12 @@ function searchParticipant() {
   }, 200);
 }
 
-async function quickCreateTeamAndAdd(name) {
-  try {
-    const res = await api('/teams', {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({name}),
-    });
-    teams = await api('/teams') || [];
-    await addParticipant('team', res.id, name);
-  } catch(err) { showMsg('dt-gruppe-msg', 'Fehler: '+err.message, 'err'); }
+// Neue Mannschaft im Overlay anlegen (Name aus der Suche vorbelegt) und
+// nach dem Anlegen gleich als Teilnehmer hinzufuegen
+function quickCreateTeamAndAdd() {
+  const name = document.getElementById('dt-gruppe-search').value.trim();
+  document.getElementById('dt-gruppe-results').style.display = 'none';
+  openTeamOverlay(null, { name, onCreated: (id, n) => addParticipant('team', id, n) });
 }
 
 async function addParticipant(type, entityID, name) {
@@ -789,6 +1005,7 @@ function renderStarters() {
             <small>${teamStarters.filter(s=>s.role==='S').length} Stamm ·
                    ${teamStarters.filter(s=>s.role==='E').length} Ersatz ·
                    ${teamStarters.filter(s=>s.role==='AK').length} AK</small>
+            <button class="btn-import" onclick="openTeamOverlay('${p.team_id}')" title="Mannschaft und Mitglieder bearbeiten">✎</button>
             <button class="btn-import" onclick="importTeam('${p.team_id}','${esc(p.label)}')">
               ⬇ Mannschaft übernehmen
             </button>
@@ -961,7 +1178,7 @@ function wklName(s) { return `${s.last_name}, ${s.first_name}`; }
 function wklLaneOf(s) { return wklLanes.find(l => l.session_id && l.shooter_id && l.shooter_id === s.shooter_id) || null; }
 function wklRangeLanes() {
   const { laneFrom, laneTo } = getSettings();
-  return wklLanes.filter(l => !l.virtual && l.lane_no >= laneFrom && l.lane_no <= laneTo)
+  return wklLanes.filter(l => !l.virtual && l.lane_no >= laneFrom && l.lane_no <= laneTo && !laneHiddenNoFrame(l))
     .sort((a, b) => a.lane_no - b.lane_no);
 }
 function wklLaneByNo(no) { return wklRangeLanes().find(l => l.lane_no === no) || null; }
@@ -1015,15 +1232,28 @@ function wklRender() {
       if (cls === 'other' && l.event_name) st += ' · ' + esc(l.event_name);
       if (cls === 'mine' && l.session_state === 'assigned' && !l.shot_count)
         x = `<button class="x" title="Zuweisung aufheben" onclick="wklUnassign(${l.lane_no},event)">✕</button>`;
+    } else if (l.selfservice_kind === 'wk' && l.selfservice_event_id === activeComp.id) {
+      cls = 'self'; st = 'Selbstbedienung';
+      who = '<div class="t2" style="color:var(--dim)">wartet auf Starterwahl</div>';
+      x = `<button class="sbk" title="Selbstbedienung an diesem Stand beenden" onclick="wklSB(${l.lane_no},false,event)">beenden</button>`;
     } else if (l.ps_selfservice_name || wklPsPending.has(l.lane_no)) {
-      cls = 'other'; st = 'Preisschießen';
+      cls = 'other'; st = l.selfservice_kind === 'wk' ? 'Selbstbedienung · ' + esc(l.ps_selfservice_name) : 'Preisschießen';
+    } else {
+      x = `<button class="sbk" title="Stand für diesen Wettkampf auf Selbstbedienung schalten" onclick="wklSB(${l.lane_no},true,event)">Selbstbed.</button>`;
     }
+    if (l.session_id && l.selfservice_event_id === activeComp.id) who += '<div class="t2" style="color:#9a7ad0;font-size:.7rem">Selbstbedienung</div>';
     return `<div class="wkl-tile ${cls}" data-wkl-lane="${l.lane_no}" onclick="wklTileClick(${l.lane_no})">
-      <div class="t1"><b>Stand ${l.lane_no}</b><span>${st}</span></div>${who}${x}</div>`;
+      <div class="t1"><b>Stand ${l.lane_no}</b><span>${st}</span></div>${who}<div>${laneFrameBadge(l)}</div>${x}</div>`;
   }).join('') : '<p class="hint">Keine Stände im eingestellten Bereich (Einstellungen → Standbereich).</p>';
   const pend = starters.filter(s => !wklLaneOf(s)).length;
   const free = tiles.filter(wklIsFree).length;
   document.getElementById('wkl-dist').disabled = !pend || !free || wklBusy;
+  const sbOwn = wklLanes.filter(l => l.selfservice_kind === 'wk' && l.selfservice_event_id === activeComp.id).length;
+  const sbOn = document.getElementById('wkl-sb-on'), sbOff = document.getElementById('wkl-sb-off');
+  sbOn.textContent = `Alle → Selbstbed. (${free})`;
+  sbOff.textContent = `Selbstbed. beenden (${sbOwn})`;
+  sbOn.disabled = !free || wklBusy;
+  sbOff.disabled = !sbOwn || wklBusy;
   document.getElementById('wkl-info').textContent =
     `${pend} Starter offen · ${free} Stände frei. Starter (⠿) auf einen freien Stand ziehen` +
     (wklIsPaarung() ? '; eine Paarung belegt zwei nebeneinanderliegende Stände, Heim links.' : '.');
@@ -1062,6 +1292,40 @@ function wklDecorate() {
     if (w) w.innerHTML = (lh && lg && lg.lane_no !== lh.lane_no + 1)
       ? ' <span title="Heim und Gast stehen nicht nebeneinander" style="color:var(--warn)">⚠</span>' : '';
   });
+}
+
+// ── Selbstbedienung: Starter wählen sich am Stand-PC selbst aus ───────────
+// (nur Starter ohne Ergebnis, siehe server/wk_selfservice.go)
+async function wklSB(laneNo, on, ev) {
+  ev?.stopPropagation();
+  try {
+    if (on) await api(`/competitions/${activeComp.id}/selbstbedienung`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({lane_no: laneNo})});
+    else await api(`/competitions/${activeComp.id}/selbstbedienung/${laneNo}`, {method:'DELETE'});
+  } catch (e) { wklMsg('Fehler: ' + e.message, 'err'); }
+  await wklRefresh();
+}
+async function wklSBAll(on) {
+  const lanes = on ? wklRangeLanes().filter(wklIsFree).map(l => l.lane_no) : [];
+  if (on) {
+    if (!lanes.length) return;
+    if (!confirm(`${lanes.length} freie Stände (${lanes.join(', ')}) auf Selbstbedienung schalten?\nDie Starter wählen sich dann am Stand selbst aus (nur wer noch kein Ergebnis hat).`)) return;
+  } else {
+    const own = wklLanes.filter(l => l.selfservice_kind === 'wk' && l.selfservice_event_id === activeComp.id);
+    const busy = own.filter(l => l.session_id);
+    let q = `Selbstbedienung an ${own.length} Ständen (${own.map(l => l.lane_no).join(', ')}) beenden?`;
+    if (busy.length) q += `\n\nAn Stand ${busy.map(l => l.lane_no).join(', ')} wird gerade geschossen – die laufende Scheibe bleibt, danach ist der Stand frei.`;
+    if (!confirm(q)) return;
+  }
+  try {
+    const r = await api(`/competitions/${activeComp.id}/selbstbedienung-alle`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({aktiv: on, lanes})});
+    const parts = [];
+    if (r.ok?.length) parts.push(on ? `Selbstbedienung an Stand ${r.ok.join(', ')}` : `Selbstbedienung beendet an Stand ${r.ok.join(', ')}`);
+    if (r.laufend?.length) parts.push(`nach der laufenden Scheibe frei: Stand ${r.laufend.join(', ')}`);
+    if (r.belegt?.length) parts.push(`inzwischen belegt: Stand ${r.belegt.join(', ')}`);
+    if (r.fehler?.length) parts.push(r.fehler.join('; '));
+    wklMsg(parts.join(' · ') || 'Keine Änderung.', r.fehler?.length ? 'err' : 'ok');
+  } catch (e) { wklMsg('Fehler: ' + e.message, 'err'); }
+  await wklRefresh();
 }
 
 function wklMsg(text, type) {

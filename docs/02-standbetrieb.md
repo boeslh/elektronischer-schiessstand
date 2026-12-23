@@ -4,7 +4,17 @@
 
 Die Standsteuerung ist die Übersicht für die Aufsicht: Jeder Stand ist eine
 Karte mit Schütze, Disziplin bzw. Scheibe, aktuellem Ergebnis und Status.
-Der Punkt oben rechts zeigt, ob der Stand-PC erreichbar ist.
+Der Punkt oben rechts zeigt, ob der Stand-PC erreichbar ist. Darunter steht,
+ob am Stand-PC ein Messrahmen verbunden ist: **◉ Messrahmen** (grün),
+**○ kein Messrahmen** (rot) oder **○ Stand-PC offline**. Bei Anbindung über
+WLAN oder USB gilt der Messrahmen als verbunden, solange die Verbindung
+steht. Beim Serial-to-Ethernet-Adapter genügt die Verbindung zum Adapter
+nicht: Die Platine muss auch ihre Lebenszeichen schicken (alle 30 s, ab
+Firmware 4.23). Dieselbe Kennzeichnung erscheint in den Stand-Leisten bei
+Wettkämpfen und beim Preisschießen; in der Standauswahl der Spiele steht
+„(kein Messrahmen)“ bzw. „(Stand-PC offline)“ hinter der Standnummer. Stände
+ohne Messrahmen lassen sich in den
+[Einstellungen](08-verwaltung.md#einstellungen) ausblenden.
 
 ![Standsteuerung](bilder/standsteuerung.png)
 
@@ -21,7 +31,10 @@ Funktionen:
 - **Sitzung steuern:** Probe/Wertung, Pause, Beenden bzw. Freigeben.
 - **Live-Übersicht:** Ergebnisse und Schusszahlen aktualisieren sich laufend.
 - **Preisschießen-Stände** werden gekennzeichnet (z. B. „wartet auf
-  Teilnehmerwahl am Stand“ bei Selbstbedienung).
+  Teilnehmerwahl am Stand“ bei Selbstbedienung), ebenso Stände in
+  **Wettkampf-Selbstbedienung** („Selbstbedienung“, „wartet auf Starterwahl
+  am Stand“). Schießt dort ein Starter, zeigt die Karte ihn wie bei jeder
+  Wettkampf-Belegung.
 - **Wettkampf-Schnellbelegung:** Starter eines Wettkampfs direkt auf die
   Stände verteilen, siehe [unten](#wettkampf-schnellbelegung).
 - **Wartungs-Schütze** (nur Admin): Stand ohne echten Schützen belegen, z. B.
@@ -30,7 +43,8 @@ Funktionen:
   nicht in der normalen Ergebnisliste.
 - **Preisschießmodus beenden:** Ein Stand im Preisschießen (Selbstbedienung)
   lässt sich über seine Karte wieder freigeben; eine laufende Scheibe wird
-  dabei beendet.
+  dabei beendet. Bei Wettkampf-Selbstbedienung heißt der Knopf
+  **Selbstbedienung beenden**.
 
 Ein Klick auf eine Karte öffnet die Detailansicht des Stands mit allen
 Schüssen und den Knöpfen zum Steuern, darunter **⏱ Zeit starten** und
@@ -185,6 +199,18 @@ weitere Scheiben oder Sets buchen und den Stand freigeben. Ist ein Stand für
 ![Preisschießen-Menü am Stand](bilder/standpc-preisschiessen.png)
 
 *Die Zahlen hinter den Scheiben bedeuten gekauft/beendet.*
+
+### Wettkampf-Selbstbedienung am Stand
+
+Ist ein Stand für einen Wettkampf auf Selbstbedienung geschaltet (siehe
+[Stand-Leiste](06-ergebnisse.md#selbstbedienung)), zeigt die Anzeige
+„Starter wählen…“ und öffnet die Starterliste automatisch (sonst über
+**📋**). Angezeigt werden nur Starter ohne Ergebnis, mit Verein,
+Mannschaft, Startnummer bzw. Paarung; das Suchfeld filtert nach Name,
+Verein oder Mannschaft. Nach der Bestätigung „Als … starten?“ ist der Stand
+belegt und es geht wie gewohnt mit Probe und Wertung weiter. Nach **Stand
+freigeben** erscheint wieder die Starterliste. Die
+[Standanzeige-App](09-apps.md#standanzeige-app) bietet dieselbe Auswahl.
 
 ## Standaktion
 
