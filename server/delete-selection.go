@@ -17,6 +17,11 @@
 // Fehlermeldung statt der rohen Postgres-Meldung. Vor dem Löschen wird wie
 // beim Restore automatisch ein Sicherheits-Backup angelegt.
 //
+// meisterschaften loescht alle Meisterschaften (events.type='meister') mit
+// Angaben, Disziplinen, Durchgaengen, Starts, Mannschaften und Ergebnissen;
+// Wettkaempfe/Ergebnisse/Stammdaten-Mannschaften lassen Meisterschaften
+// unangetastet. Urkunden-Vorlagen und Schriften bleiben (gelten allgemein).
+//
 // disziplinen loescht NUR die disciplines-Zeilen selbst (Kaskade auf
 // discipline_positions) - targets/target_rings/shooter_classes sind
 // geteilte Referenzdaten (Scheiben-Typen, DSB-Klassen), keine Disziplin-
@@ -54,13 +59,20 @@ func (a *APIServer) deleteSelection(ctx context.Context, sel CategorySelection) 
 	defer tx.Rollback(ctx)
 
 	var psIDs []string
-	if sel.Ergebnisse {
+	if sel.Ergebnisse || sel.Meisterschaften {
 		if _, err := tx.Exec(ctx, `ALTER TABLE shots DISABLE TRIGGER trg_shots_no_delete`); err != nil {
 			return summary, err
 		}
 		if psIDs, err = detachResults(ctx, tx, sel, &summary); err != nil {
 			return summary, err
 		}
+	}
+
+	// delCat: Zeilen (Spalte = Event-ID) der gewaehlten Kategorien
+	// Wettkaempfe (ohne Meisterschaften) bzw. Meisterschaften
+	delCat := func(col string) string {
+		ms := col + " IN (SELECT id FROM events WHERE type = 'meister')"
+		return fmt.Sprintf("((%s AND %t) OR (NOT %s AND %t))", ms, sel.Meisterschaften, ms, sel.Wettkaempfe)
 	}
 
 	type step struct {
@@ -79,13 +91,17 @@ func (a *APIServer) deleteSelection(ctx context.Context, sel CategorySelection) 
 		// Wettkaempfen an genau dieser Session blockieren. Ausnahme: eine
 		// gerade an einem Stand wartende Session bleibt. Auswahl: del_sessions
 		// (detachResults).
-		{"shots", sel.Ergebnisse, `DELETE FROM shots WHERE session_id IN (SELECT id FROM del_sessions)`,
+		{"shots", sel.Ergebnisse || sel.Meisterschaften, `DELETE FROM shots WHERE session_id IN (SELECT id FROM del_sessions)`,
 			nil, func(n int) { summary.Shots = &n }},
-		{"sessions", sel.Ergebnisse, `DELETE FROM sessions WHERE id IN (SELECT id FROM del_sessions)`,
+		{"sessions", sel.Ergebnisse || sel.Meisterschaften, `DELETE FROM sessions WHERE id IN (SELECT id FROM del_sessions)`,
 			nil, func(n int) { summary.Sessions = &n }},
-		{"starters", sel.Wettkaempfe, `DELETE FROM starters`, nil, nil},
-		{"teams", sel.Stammdaten, `DELETE FROM teams`, nil, func(n int) { summary.Teams = &n }},
-		{"events", sel.Wettkaempfe, `DELETE FROM events`, nil, func(n int) { summary.Events = &n }},
+		{"starters", sel.Wettkaempfe || sel.Meisterschaften, `DELETE FROM starters WHERE ` + delCat("event_id"), nil, nil},
+		{"teams", sel.Stammdaten, `DELETE FROM teams WHERE ms_disziplin_id IS NULL`, nil, func(n int) { summary.Teams = &n }},
+		// Meisterschafts-Mannschaften verweisen auch direkt auf das Event
+		{"Meisterschafts-Mannschaften", sel.Meisterschaften, `DELETE FROM teams
+			WHERE event_id IN (SELECT id FROM events WHERE type = 'meister')`, nil, nil},
+		// Meisterschafts-Angaben/-Disziplinen/-Durchgaenge/-Mannschaften per CASCADE
+		{"events", sel.Wettkaempfe || sel.Meisterschaften, `DELETE FROM events WHERE ` + delCat("id"), nil, func(n int) { summary.Events = &n }},
 		{"shooters", sel.Stammdaten, `DELETE FROM shooters`, nil, func(n int) { summary.Shooters = &n }},
 		{"clubs", sel.Stammdaten, `DELETE FROM clubs`, nil, func(n int) { summary.Clubs = &n }},
 		{"gaue", sel.Stammdaten, `DELETE FROM gaue`, nil, nil},
@@ -105,7 +121,7 @@ func (a *APIServer) deleteSelection(ctx context.Context, sel CategorySelection) 
 		}
 	}
 
-	if sel.Ergebnisse {
+	if sel.Ergebnisse || sel.Meisterschaften {
 		if _, err := tx.Exec(ctx, `ALTER TABLE shots ENABLE TRIGGER trg_shots_no_delete`); err != nil {
 			return summary, err
 		}
@@ -113,7 +129,8 @@ func (a *APIServer) deleteSelection(ctx context.Context, sel CategorySelection) 
 
 	// Protokoll (bleibt selbst erhalten, Migration 106)
 	details := map[string]any{"stammdaten": sel.Stammdaten, "disziplinen": sel.Disziplinen,
-		"wettkaempfe": sel.Wettkaempfe, "ergebnisse": sel.Ergebnisse, "anzahl": summary}
+		"wettkaempfe": sel.Wettkaempfe, "ergebnisse": sel.Ergebnisse, "meisterschaften": sel.Meisterschaften,
+		"anzahl": summary}
 	if sel.Ergebnisse {
 		details["von"] = sel.DateFrom.Format("2006-01-02")
 		details["bis"] = sel.DateTo.AddDate(0, 0, -1).Format("2006-01-02")
@@ -150,14 +167,19 @@ func (a *APIServer) deleteSelection(ctx context.Context, sel CategorySelection) 
 //     Stechen, "gewertet fuer") werden geleert
 //   - Fotos/Bandfotos: ON DELETE CASCADE; Protokoll bleibt (Migration 106)
 func detachResults(ctx context.Context, tx pgx.Tx, sel CategorySelection, summary *TransferSummary) ([]string, error) {
+	// Ergebnisse: ohne Meisterschaften; Meisterschaften: alle ihre Sessions
+	// (laufende brechen in detachSessions mit Meldung ab)
 	if _, err := tx.Exec(ctx, `
 		CREATE TEMP TABLE del_sessions ON COMMIT DROP AS
+		WITH ms AS (SELECT id FROM events WHERE type = 'meister')
 		SELECT id FROM sessions
-		WHERE (started_at >= $1 AND started_at < $2)
-		   -- ohne Startzeit (nie beschossen): immer mit weg, ausser sie wartet
-		   -- gerade an einem Stand
-		   OR (started_at IS NULL AND status NOT IN ('assigned','sighting','match','paused'))`,
-		sel.DateFrom, sel.DateTo); err != nil {
+		WHERE ($3 AND COALESCE(event_id NOT IN (SELECT id FROM ms), TRUE) AND (
+		       (started_at >= $1 AND started_at < $2)
+		       -- ohne Startzeit (nie beschossen): immer mit weg, ausser sie
+		       -- wartet gerade an einem Stand
+		       OR (started_at IS NULL AND status NOT IN ('assigned','sighting','match','paused'))))
+		   OR ($4 AND event_id IN (SELECT id FROM ms))`,
+		sel.DateFrom, sel.DateTo, sel.Ergebnisse, sel.Meisterschaften); err != nil {
 		return nil, deleteLiveError("Auswahl", err)
 	}
 	return detachSessions(ctx, tx, summary)

@@ -56,6 +56,9 @@
   #summary .total .tl { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; }
   #summary .sub { font-size: 12px; color: var(--dim); margin-top: 4px; }
 
+  /* ── Teile (mehrteilige Disziplin) ── */
+  #partBar { display: flex; gap: 4px; padding: 8px 12px 0; flex-shrink: 0; }
+  #partBar .zoom-btn { font-size: 12px; }
   /* ── Zoom-Leiste ── */
   #zoomBar {
     display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px;
@@ -144,6 +147,8 @@
     <div class="sub" id="totSub"></div>
   </div>
 
+  <!-- mehrteilige Disziplin (Mehrkampf): Scheibe je Teil -->
+  <div id="partBar" style="display:none"></div>
   <div id="zoomBar"></div>
 
   <div id="origToggleBar" style="display:none">
@@ -276,8 +281,32 @@ async function init() {
     return;
   }
 
-  buildTarget(geo);
+  targetGeo = geo;
+  curPart = 1;
+  buildTarget(partGeo());
+  renderPartBar();
   processShots(shots);
+}
+
+// ── Mehrteilige Disziplin (Mehrkampf): je Teil eigene Scheibe ────────────
+let targetGeo = null, curPart = 1;
+const hasParts = () => !!(targetGeo && targetGeo.parts && targetGeo.parts.length > 1);
+const partOf = s => s.part_no || 1;
+function partGeo() { return hasParts() ? targetGeo.parts[curPart - 1] : targetGeo; }
+function renderPartBar() {
+  const bar = document.getElementById('partBar');
+  if (!hasParts()) { bar.style.display = 'none'; return; }
+  bar.style.display = '';
+  bar.innerHTML = targetGeo.parts.map((p, i) =>
+    `<button class="zoom-btn${i + 1 === curPart ? ' active' : ''}" onclick="setPart(${i + 1})">${esc(p.part_name || 'Teil ' + (i + 1))}</button>`).join('');
+}
+function setPart(p) {
+  if (!hasParts() || p === curPart) return;
+  curPart = p;
+  buildTarget(partGeo());
+  renderPartBar();
+  renderShots(getVisibleShots());
+  updateZoom();
 }
 
 // Baut aus der rohen Schussliste die Gruppierung (Probe/Serien) und rendert
@@ -677,12 +706,17 @@ function renderShots(list) {
 }
 
 // ── Auswahl ──────────────────────────────────────────────────────────────────
-function getVisibleShots() {
+function scopeShots() {
   if (!selection) return allShots;
   if (selection.type === 'sighting') return sightingShots;
   if (selection.type === 'series')   return seriesGroups[selection.no] || [];
   if (selection.type === 'shot')     return allShots.filter(s => s.shot_no === selection.shotNo);
   return allShots;
+}
+// sichtbar: Auswahl, bei mehrteiliger Disziplin nur der angezeigte Teil
+function getVisibleShots() {
+  const list = scopeShots();
+  return hasParts() ? list.filter(s => partOf(s) === curPart) : list;
 }
 
 function scopeEquals(a, b) {
@@ -695,6 +729,11 @@ function scopeEquals(a, b) {
 
 function selectScope(scope) {
   selection = scopeEquals(selection, scope) ? null : scope;
+  // Serie/Schuss eines anderen Teils gewaehlt: auf dessen Scheibe wechseln
+  if (hasParts() && selection) {
+    const first = scopeShots().find(s => s.part_no);
+    if (first && partOf(first) !== curPart) { curPart = partOf(first); buildTarget(partGeo()); renderPartBar(); }
+  }
   renderList();
   renderShots(getVisibleShots());
   updateZoom();

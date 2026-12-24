@@ -24,6 +24,22 @@ import (
 // Einzelergebnis-PDF (pdf_einzelergebnis.go), damit dort exakt dieselbe
 // "echte" Scheibe (gefuellter Spiegel, Ringfarben) gezeichnet wird.
 func (s *Store) resolveTargetGeometry(ctx context.Context, sessionID string) (TargetGeometry, error) {
+	// Mehrteilige Disziplin: Scheibe je Teil, Hauptgeometrie = Teil 1
+	if parts := s.sessionPartTargets(ctx, sessionID); len(parts) > 0 {
+		var list []TargetGeometry
+		for i, p := range parts {
+			g, err := s.targetGeometryByID(ctx, p.TargetID)
+			if err != nil {
+				return TargetGeometry{}, err
+			}
+			g.PartNo, g.PartName = i+1, p.Name
+			list = append(list, g)
+		}
+		geo := list[0]
+		geo.PartNo, geo.PartName = 0, ""
+		geo.Parts = list
+		return geo, nil
+	}
 	targetID, _, _, standpcTargetNo, err := s.SessionTargets(ctx, sessionID)
 	if err != nil {
 		return TargetGeometry{}, err
@@ -76,6 +92,20 @@ type TargetGeometry struct {
 	Rings          []RingGeom `json:"rings"`
 	// Glücksscheibe: Zeichnung und Werte (web/glueck.js drawGlueck), Rings leer
 	Glueck *GlueckTarget `json:"glueck,omitempty"`
+	// Mehrteilige Disziplin (discipline_parts.go): Scheibe je Teil (Index =
+	// Teil-1, Schuesse ueber shots.part_no); die Geometrie selbst ist die des
+	// ersten Teils. PartNo/PartName nur in den Eintraegen von Parts.
+	Parts    []TargetGeometry `json:"parts,omitempty"`
+	PartNo   int              `json:"part_no,omitempty"`
+	PartName string           `json:"part_name,omitempty"`
+}
+
+// ForPart: Scheibe eines Teils (partNo 0 bzw. einteilig = diese Geometrie).
+func (g TargetGeometry) ForPart(partNo int) TargetGeometry {
+	if partNo >= 1 && partNo <= len(g.Parts) {
+		return g.Parts[partNo-1]
+	}
+	return g
 }
 
 type RingGeom struct {
@@ -126,12 +156,21 @@ var targetGeometries = map[int]TargetGeometry{
 			{V: 2, D: 139.5, Filled: false}, {V: 1, D: 155.5, Filled: false},
 		},
 	},
+	8: {
+		// Scheibe Nr. 8: 10 m Pistole Schnellfeuerteil (Ringe 5..10, ganz schwarz)
+		Name: "SF", InnerTenD: 11,
+		Rings: []RingGeom{
+			{V: 10, D: 22, Filled: true}, {V: 9, D: 48.5, Filled: true},
+			{V: 8, D: 75, Filled: true}, {V: 7, D: 101.5, Filled: true},
+			{V: 6, D: 128, Filled: true}, {V: 5, D: 154.5, Filled: true},
+		},
+	},
 }
 
 // nameToTargetNo bildet die kurzen StandPC-Scheibenkuerzel (wie sie oft als
 // Wortbestandteil im DB-Namen auftauchen, z.B. "LP 10m ISSF") auf die
 // jeweilige Nummer in targetGeometries ab.
-var nameToTargetNo = map[string]int{"LG": 1, "ZS": 2, "SP": 4, "LP": 7}
+var nameToTargetNo = map[string]int{"LG": 1, "ZS": 2, "SP": 4, "LP": 7, "SF": 8}
 
 // matchTargetNoByName sucht eines der bekannten Scheibenkuerzel als
 // eigenstaendiges Wort im Scheibennamen (Gross-/Kleinschreibung egal) - die

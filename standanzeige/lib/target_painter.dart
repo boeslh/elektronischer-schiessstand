@@ -41,6 +41,7 @@ double computeViewR(TargetGeom? t, String zoomMode, List<Shot> shots, int perSer
   if (series.isEmpty) return outerR;
   var maxR = 0.0;
   for (final s in series) {
+    if (s.missed) continue;
     maxR = max(maxR, sqrt(s.xMm * s.xMm + s.yMm * s.yMm));
   }
   final fixed = zoomOptions.where((o) => o.fraction != null).toList()
@@ -168,6 +169,7 @@ class TargetPainter extends CustomPainter {
       final series = shots.sublist(serStart);
       for (var i = 0; i < series.length; i++) {
         final s = series[i];
+        if (s.missed) continue; // Fehlschuss: keine Lage
         final isLast = i == series.length - 1;
         final fill = s.overcount
             ? const Color(0xFFFFA500)

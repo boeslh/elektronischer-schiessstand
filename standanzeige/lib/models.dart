@@ -18,6 +18,11 @@ class Discipline {
   /// "" / "voll" | "teilverdeckt" | "verdeckt" (siehe standpc maskShot)
   final String anzeige;
 
+  /// Mehrteilige Disziplin (standpc/series.go): Teil n von m
+  final int partNo;
+  final int partCount;
+  final String partName;
+
   Discipline.fromJson(Map<String, dynamic> j)
       : name = _s(j['name']),
         targetNo = _i(j['target_no']),
@@ -25,10 +30,43 @@ class Discipline {
         scoringShots = _i(j['scoring_shots']),
         shotsPerSeries = _i(j['shots_per_series']) > 0 ? _i(j['shots_per_series']) : 10,
         decimalScoring = j['decimal_scoring'] == true,
-        anzeige = _s(j['anzeige']);
+        anzeige = _s(j['anzeige']),
+        partNo = _i(j['part_no']),
+        partCount = _i(j['part_count']),
+        partName = _s(j['part_name']);
 
   bool get masked => anzeige.isNotEmpty && anzeige != 'voll';
   bool get fullyHidden => anzeige == 'verdeckt';
+}
+
+/// Serien-Takt einer mehrteiligen Disziplin (standpc/series.go SeriesInfo).
+class SeriesInfo {
+  final String mode; // praezision | schnellfeuer
+  final int no;
+  final bool probe;
+  final int len;
+  final int startMs;
+  final int shots;
+  final int timeS;
+  final int pauseS;
+  final int windowS;
+  final bool canStart;
+  final bool finished;
+  final String partLabel;
+
+  SeriesInfo.fromJson(Map<String, dynamic> j)
+      : mode = _s(j['mode']),
+        no = _i(j['no']),
+        probe = j['probe'] == true,
+        len = _i(j['len']),
+        startMs = _i(j['start_ms']),
+        shots = _i(j['shots']),
+        timeS = _i(j['time_s']),
+        pauseS = _i(j['pause_s']),
+        windowS = _i(j['window_s']),
+        canStart = j['can_start'] == true,
+        finished = j['finished'] == true,
+        partLabel = _s(j['part_label']);
 }
 
 /// Schiesszeit (standpc/timing.go TimerInfo) - Zeitpunkte in Stand-PC-Zeit.
@@ -37,30 +75,36 @@ class TimerInfo {
   final String switchMode; // individuell | zentral | automatisch
   final bool separate;
   final bool started;
+  final int prepDeadlineMs; // Ende der Vorbereitungszeit (Stechen)
   final int probeDeadlineMs;
   final int deadlineMs;
   final int probeS;
   final int totalS;
+  final SeriesInfo? series;
 
   TimerInfo.fromJson(Map<String, dynamic> j)
       : mode = _s(j['mode']).isEmpty ? 'uhrzeit' : _s(j['mode']),
         switchMode = _s(j['switch']).isEmpty ? 'individuell' : _s(j['switch']),
         separate = j['separate'] == true,
         started = j['started'] == true,
+        prepDeadlineMs = _i(j['prep_deadline_ms']),
         probeDeadlineMs = _i(j['probe_deadline_ms']),
         deadlineMs = _i(j['deadline_ms']),
         probeS = _i(j['probe_s']),
-        totalS = _i(j['total_s']);
+        totalS = _i(j['total_s']),
+        series = j['series'] is Map<String, dynamic> ? SeriesInfo.fromJson(j['series']) : null;
 
   const TimerInfo.none()
       : mode = 'uhrzeit',
         switchMode = 'individuell',
         separate = false,
         started = false,
+        prepDeadlineMs = 0,
         probeDeadlineMs = 0,
         deadlineMs = 0,
         probeS = 0,
-        totalS = 0;
+        totalS = 0,
+        series = null;
 }
 
 class LaneStatus {
@@ -112,6 +156,7 @@ class Shot {
   final bool rejected;
   final bool overcount;
   final String glueckZiel; // getroffenes Ziel bei Glücksscheiben
+  final bool missed; // Fehlschuss 0: verpasstes Schnellfeuer-Fenster, ohne Lage (standpc/series.go)
 
   Shot.fromJson(Map<String, dynamic> j)
       : xMm = _d(j['x_mm']),
@@ -123,7 +168,8 @@ class Shot {
         mode = _s(j['mode']),
         rejected = j['rejected'] == true,
         overcount = j['overcount'] == true,
-        glueckZiel = _s(j['glueck_ziel']);
+        glueckZiel = _s(j['glueck_ziel']),
+        missed = j['missed'] == true;
 }
 
 class RingGeom {

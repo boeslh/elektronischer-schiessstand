@@ -30,6 +30,7 @@ type standParams struct {
 // (dortiges displayNo) und pdf_einzelergebnis.go.
 type standShot struct {
 	No      int      `json:"no"`
+	part    int      // Teil einer mehrteiligen Disziplin (0 = einteilig)
 	XMM     *float64 `json:"x_mm"`
 	YMM     *float64 `json:"y_mm"`
 	Ring    *int     `json:"ring"`
@@ -63,9 +64,12 @@ type standTile struct {
 	StechenNo int
 }
 
-// lastDecimal: letzter Schuss in Zehntel - bei Stechschuss (ab dem 4. Durchgang immer).
+// lastDecimal: letzter Schuss in Zehntel - Stechschuss 1-3 volle Ringe, ab dem 4. Zehntel.
 func (t standTile) lastDecimal() bool {
-	return t.DecimalScoring || t.StechenNo > 3
+	if t.StechenNo > 0 {
+		return t.StechenNo > 3
+	}
+	return t.DecimalScoring
 }
 
 // maxDisplayedSeries: mehr Serien werden von vorne (aelteste zuerst) verworfen.
@@ -277,6 +281,14 @@ func loadSessionTile(ctx context.Context, pool *pgxpool.Pool, sessionID string) 
 		loadTileGeo(ctx, pool, &t, targetID, targetName, innerTenD)
 		return t
 	}
+	// Mehrteilige Disziplin (server/discipline_parts.go): Scheibe und
+	// Schuesse des laufenden Teils (Teil des letzten Schusses)
+	allMatch := match // Serienwerte ueber alle Teile
+	if pTarget, pSighting, pMatch, ok := tilePart(ctx, pool, sessionID, sighting, match); ok {
+		sighting, match = pSighting, pMatch
+		_ = pool.QueryRow(ctx, `SELECT id::text, name, COALESCE(inner_ten_d_mm,0) FROM targets WHERE id = $1::uuid`,
+			pTarget).Scan(&targetID, &targetName, &innerTenD)
+	}
 	t.ProbeMode = len(match) == 0
 
 	// Kachel zeigt die aktuelle (letzte, ggf. noch unvollstaendige) Serie -
@@ -288,7 +300,7 @@ func loadSessionTile(ctx context.Context, pool *pgxpool.Pool, sessionID string) 
 		}
 		seriesStart := ((len(match) - 1) / spS) * spS
 		t.Shots = match[seriesStart:]
-		t.Series = seriesSums(match, spS)
+		t.Series = seriesSums(allMatch, spS)
 	} else {
 		t.Shots = sighting
 	}
@@ -308,14 +320,15 @@ func loadTileShots(ctx context.Context, pool *pgxpool.Pool, sessionID string) (s
 	srows, err := pool.Query(ctx, `
 		SELECT kind::text,
 		       COALESCE(corrected_x_mm,x_mm), COALESCE(corrected_y_mm,y_mm),
-		       COALESCE(corrected_ring,ring), COALESCE(corrected_decimal_value,decimal_value)
+		       COALESCE(corrected_ring,ring), COALESCE(corrected_decimal_value,decimal_value),
+		       COALESCE(part_no, 0)
 		FROM shots WHERE session_id=$1 AND status IN ('valid','annulled','cross_shot_in')
 		ORDER BY shot_no`, sessionID)
 	if err == nil {
 		for srows.Next() {
 			var kind string
 			var s standShot
-			if srows.Scan(&kind, &s.XMM, &s.YMM, &s.Ring, &s.Decimal) == nil {
+			if srows.Scan(&kind, &s.XMM, &s.YMM, &s.Ring, &s.Decimal, &s.part) == nil {
 				if kind == "sighting" {
 					s.No = len(sighting) + 1
 					sighting = append(sighting, s)
@@ -667,3 +680,41 @@ if (sections.length > 1) {
 setTimeout(() => location.reload(), %d * 1000);
 </script>
 </body></html>`
+
+// tilePart: bei einer mehrteiligen Disziplin (disciplines.parts) Scheibe des
+// laufenden Teils und nur dessen Probe-/Wertungsschuesse; ok=false =
+// einteilig. Laufender Teil = Teil des letzten Schusses (sonst Teil 1).
+func tilePart(ctx context.Context, pool *pgxpool.Pool, sessionID string, sighting, match []standShot) (string, []standShot, []standShot, bool) {
+	var raw []byte
+	if err := pool.QueryRow(ctx, `SELECT d.parts FROM sessions se JOIN disciplines d ON d.id = se.discipline_id
+		WHERE se.id = $1::uuid`, sessionID).Scan(&raw); err != nil || len(raw) == 0 {
+		return "", nil, nil, false
+	}
+	var parts []struct {
+		TargetID string `json:"target_id"`
+	}
+	if json.Unmarshal(raw, &parts) != nil || len(parts) < 2 {
+		return "", nil, nil, false
+	}
+	cur := 1
+	_ = pool.QueryRow(ctx, `SELECT COALESCE(part_no, 1) FROM shots WHERE session_id = $1::uuid
+		AND status IN ('valid','annulled','cross_shot_in') ORDER BY shot_no DESC LIMIT 1`, sessionID).Scan(&cur)
+	if cur < 1 || cur > len(parts) {
+		cur = 1
+	}
+	filter := func(list []standShot) []standShot {
+		var out []standShot
+		for _, s := range list {
+			p := s.part
+			if p == 0 {
+				p = 1
+			}
+			if p == cur {
+				s.No = len(out) + 1
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return parts[cur-1].TargetID, filter(sighting), filter(match), true
+}

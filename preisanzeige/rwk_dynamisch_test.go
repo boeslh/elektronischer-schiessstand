@@ -152,13 +152,16 @@ func TestDecideRundeStechen(t *testing.T) {
 	}
 	h := []rundeStechen{sh(1, 10, 10.1), sh(2, 9, 9.9), sh(3, 10, 10.0), sh(4, 10, 10.6)}
 	g := []rundeStechen{sh(1, 10, 10.8), sh(2, 9, 9.2), sh(3, 10, 10.9), sh(4, 10, 10.2)}
-	if w := decideRundeStechen(h, g, false); w != 0 {
+	if w := decideRundeStechen(h, g); w != 0 {
 		t.Fatalf("ab 4 Zehntel: %d", w)
 	}
-	if w := decideRundeStechen(h[:1], g[:1], true); w != 1 {
-		t.Fatalf("Zehntelwertung: %d", w)
+	if w := decideRundeStechen(h[:1], g[:1]); w != -1 {
+		t.Fatalf("1-3 volle Ringe: %d", w)
 	}
-	if w := decideRundeStechen(h[:2], g[:2], false); w != -1 {
+	if w := decideRundeStechen(h[:1], []rundeStechen{{No: 1, Missed: true}}); w != 0 {
+		t.Fatalf("keine Abgabe: %d", w)
+	}
+	if w := decideRundeStechen(h[:2], g[:2]); w != -1 {
 		t.Fatalf("offen: %d", w)
 	}
 }

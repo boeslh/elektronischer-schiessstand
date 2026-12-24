@@ -336,7 +336,11 @@ func (a *APIServer) exportSimulation(w http.ResponseWriter, r *http.Request) (an
 			return nil, err
 		}
 	}
-	scorerMatch, scorerSighting := NewScorer(matchTarget), NewScorer(sightingTarget)
+	// Scheibe je Schuss: Probe/Wertung bzw. Teil (mehrteilige Disziplin)
+	scorers, err := a.store.loadShotScorers(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
 
 	shots, err := a.store.SessionShotsRaw(ctx, sessionID)
 	if err != nil {
@@ -358,10 +362,7 @@ func (a *APIServer) exportSimulation(w http.ResponseWriter, r *http.Request) (an
 	var sumDist, maxDist float64
 	outShots := make([]simExportShot, 0, len(shots))
 	for _, sh := range shots {
-		sc := scorerMatch
-		if sh.Kind == "sighting" {
-			sc = scorerSighting
-		}
+		sc := scorers.For(sh.Kind, sh.PartNo)
 		es := buildSimExportShot(sh, p)
 		es.Device = simExportDevice{
 			SimExportShotMeta: metas[sh.ShotNo],

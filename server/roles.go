@@ -42,7 +42,7 @@ var ErrUnknownRole = errors.New("unbekannte Rolle")
 var knownTileKeys = []string{
 	"lanes", "stammdaten", "disciplines", "wettkampf", "standaktion",
 	"ergebnisse", "simulator", "auswertung", "settings", "archiv",
-	"preisschiessen", "anzeigen", "spiele", "protokoll",
+	"preisschiessen", "anzeigen", "spiele", "protokoll", "meisterschaft",
 }
 
 func isKnownTile(t string) bool { return containsStr(knownTileKeys, t) }
@@ -454,19 +454,12 @@ func (s *Store) CorrectShotValue(ctx context.Context, sessionID string, shotNo i
 		effX, effY, effDecimal, effRing = prevCX, prevCY, prevCDecimal, prevCRing
 	}
 
-	targetID, sightingTargetID, _, _, err := s.SessionTargets(ctx, sessionID)
+	// Scheibe des Schusses: Probe/Wertung bzw. Teil (mehrteilige Disziplin)
+	scorers, err := s.loadShotScorers(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	useTargetID := targetID
-	if kind == "sighting" && sightingTargetID != "" {
-		useTargetID = sightingTargetID
-	}
-	target, err := s.LoadSessionTargetDef(ctx, sessionID, useTargetID)
-	if err != nil {
-		return nil, err
-	}
-	res := NewScorer(target).Score(xmm, ymm)
+	res := scorers.For(kind, s.shotPartNos(ctx, sessionID)[shotNo]).Score(xmm, ymm)
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -561,22 +554,9 @@ func (s *Store) RevertShotCorrection(ctx context.Context, sessionID string, shot
 func (s *Store) ApplySessionRecalibration(ctx context.Context, sessionID string,
 	params SimParams, actor string) (int, error) {
 
-	targetID, sightingTargetID, _, _, err := s.SessionTargets(ctx, sessionID)
+	scorers, err := s.loadShotScorers(ctx, sessionID)
 	if err != nil {
 		return 0, err
-	}
-	matchTarget, err := s.LoadSessionTargetDef(ctx, sessionID, targetID)
-	if err != nil {
-		return 0, err
-	}
-	scorerMatch := NewScorer(matchTarget)
-	scorerSighting := scorerMatch
-	if sightingTargetID != "" {
-		sightingTarget, err := s.LoadSessionTargetDef(ctx, sessionID, sightingTargetID)
-		if err != nil {
-			return 0, err
-		}
-		scorerSighting = NewScorer(sightingTarget)
 	}
 
 	shots, err := s.SessionShotsRaw(ctx, sessionID)
@@ -622,11 +602,7 @@ func (s *Store) ApplySessionRecalibration(ctx context.Context, sessionID string,
 		}
 		xmm := float64(sim.XUm) / 1000.0
 		ymm := float64(sim.YUm) / 1000.0
-		sc := scorerMatch
-		if sh.Kind == "sighting" {
-			sc = scorerSighting
-		}
-		res := sc.Score(xmm, ymm)
+		res := scorers.For(sh.Kind, sh.PartNo).Score(xmm, ymm)
 		if _, err := tx.Exec(ctx, `
 			UPDATE shots SET corrected_x_mm=$3, corrected_y_mm=$4, corrected_ring=$5,
 			  corrected_decimal_value=$6, corrected_is_inner_ten=$7, corrected_center_distance=$8,

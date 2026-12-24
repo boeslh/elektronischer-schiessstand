@@ -6,8 +6,8 @@
 // Mannschaft einen Punkt. Es gewinnt die Mannschaft mit den meisten Punkten.
 // Bei gerader Paarungszahl (4 Schuetzen) und Punktgleichstand zaehlt das
 // Mannschaftsergebnis (Summe der gepaarten Schuetzen) als weiterer Punkt.
-// Gleichstand in einer Paarung wird durch Stechschuesse entschieden - die
-// sind noch nicht umgesetzt, die Paarung wird nur als "Stechen" markiert.
+// Gleichstand in einer Paarung wird durch Stechschuesse entschieden
+// (rwk_stechen.go).
 //
 // Die Live-Anzeigen (preisanzeige/rundenanzeige.go) rechnen dieselbe Logik
 // mit der Hochrechnung statt des Ergebnisses.
@@ -140,7 +140,7 @@ func computePaarung(entries []RundenwettkampfEntry, hr bool) paarungResult {
 			if p.Gast != nil {
 				gst = p.Gast.Stechen
 			}
-			w, done := decideStechen(hst, gst, res.IsDecimal)
+			w, done := decideStechen(hst, gst)
 			p.StechenDone = done
 			if w >= 0 {
 				p.Winner, p.ByStechen = w, true

@@ -158,6 +158,13 @@ Nur für Admin. Datensicherung und Datenpflege:
   deshalb nicht mehr mit ihrem Durchgang verknüpft. Bezüge von Ergebnissen
   auf Durchgänge außerhalb des Zeitraums (Fortsetzung, Stechen) entfallen im
   Export.
+- **Meisterschaften** sind eine eigene Kategorie: alle Meisterschaften
+  komplett mit Angaben, Disziplinen, Durchgängen, Starts, Mannschaften und
+  Ergebnissen (ohne Zeitraum) sowie Urkunden-Vorlagen, Schriften und die
+  Mannschaftsklassen-Zuordnung. Die
+  Kategorien Wettkämpfe und Ergebnisse enthalten keine Meisterschaften. Beim
+  Löschen bleiben die Urkunden-Vorlagen erhalten. Siehe
+  [Meisterschaften](14-meisterschaften.md).
 - **Daten löschen:** gezielt Bereiche leeren. Vorher wird automatisch ein
   Backup angelegt. Beim Löschen von **Ergebnissen** eines Zeitraums bleibt
   nichts Verwaistes zurück, Stammdaten und Disziplinen bleiben unberührt:
@@ -247,6 +254,9 @@ der Datenbank löschen (wie beim Löschen von Ergebnissen: Preisschießen-Scheib
 gelten wieder als nicht geschossen, Spiele werden gelöscht, laufende
 Durchgänge verhindern das Löschen) (optional auch nicht mehr benötigte Schützen und
 Vereine). Archivdateien lassen sich später wieder importieren.
+Archivierte Meisterschaften kommen mit Angaben, Disziplinen, Durchgängen,
+Mannschaften und den zugeordneten Urkunden-Vorlagen samt Schriften ins
+Archiv; beim Löschen bleiben die Vorlagen in der Datenbank.
 
 ![Archiv-Verwaltung](bilder/archiv.png)
 

@@ -69,6 +69,15 @@ var builtinTargets = map[string]TargetGeometry{
 			{V: 2, D: 139.5, Filled: false}, {V: 1, D: 155.5, Filled: false},
 		},
 	},
+	"8": {
+		// Scheibe Nr. 8: 10 m Pistole Schnellfeuerteil (Ringe 5..10, ganz schwarz)
+		Name: "SF", InnerTenD: 11,
+		Rings: []RingGeom{
+			{V: 10, D: 22, Filled: true}, {V: 9, D: 48.5, Filled: true},
+			{V: 8, D: 75, Filled: true}, {V: 7, D: 101.5, Filled: true},
+			{V: 6, D: 128, Filled: true}, {V: 5, D: 154.5, Filled: true},
+		},
+	},
 }
 
 // TargetGeomToTargetDef konvertiert eine visuelle Scheibenbeschreibung in eine

@@ -244,6 +244,19 @@
 
   /* ── Schussliste ── */
   #list { flex: 1; overflow-y: auto; font-size: var(--fs-ergebnis); }
+  /* Serien-Takt mehrteiliger Disziplinen (series.go): Präzision 150 s,
+     Schnellfeuer 7 s Pause (ACHTUNG, rot) / 3 s Feuer (FEUER, grün) */
+  #seriesBox { flex-shrink: 0; border-top: 1px solid var(--line); padding: 8px 12px; text-align: center; display: none; }
+  #seriesBox .sh { font-size: 12px; color: var(--dim); }
+  #seriesBox .ss { font-size: 34px; font-weight: 800; letter-spacing: 2px; line-height: 1.15; margin: 4px 0; border-radius: 6px; padding: 4px 0; }
+  #seriesBox .ss.wait  { color: #9aa0b0; }
+  #seriesBox .ss.run   { color: #3dcc6e; }
+  #seriesBox .ss.pause { background: #a51d1d; color: #fff; }
+  #seriesBox .ss.fire  { background: #1f8a3c; color: #fff; }
+  #seriesBox .ss.over  { color: #e05c5c; font-size: 22px; }
+  #seriesBox button { font-size: 15px; padding: 6px 16px; margin-top: 2px; }
+  body.sf-pause #targetWrap { box-shadow: inset 0 0 0 8px #c62828; }
+  body.sf-fire  #targetWrap { box-shadow: inset 0 0 0 8px #2e9e4a; }
   #clockBox { flex-shrink: 0; border-top: 1px solid var(--line); padding: 6px 12px 8px; text-align: right; }
   #clockLabel { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; min-height: 13px; }
   #clockTime { font-size: calc(var(--fs-ergebnis) + 22px); font-weight: 700; line-height: 1.05;
@@ -460,6 +473,14 @@ body.spiel #spielBanner { display: flex; }
     </table>
   </div>
 
+  <!-- Serien-Takt (series.go) -->
+  <div id="seriesBox">
+    <div class="sh" id="seriesHead"></div>
+    <div class="ss wait" id="seriesState"></div>
+    <div class="sh" id="seriesSub"></div>
+    <button type="button" id="seriesBtn" onclick="startSeries()" style="display:none">Serie starten</button>
+  </div>
+
   <!-- Schießzeit (timing.go): Uhrzeit weiß, Soft grün, Hard rot -->
   <div id="clockBox" class="uhrzeit">
     <div id="clockLabel"></div>
@@ -546,7 +567,7 @@ function computeViewR() {
   // Schusses der aktuellen Serie noch im Bild ist (der Rand des Geschoss-
   // kreises darf dabei über den Sichtbereich hinausragen). Schüsse außerhalb
   // des kleinsten Zoom-Bereichs erzwingen keinen Rücksprung.
-  const series = getSeriesShots().filter(s => !s.rejected);
+  const series = getSeriesShots().filter(s => !s.rejected && !s.missed);
   if (series.length === 0) return currentOuterR; // keine Schüsse → ganze Scheibe
 
   let maxR = 0;
@@ -865,6 +886,7 @@ function renderShots() {
 
   series.forEach((s, i) => {
     if (isFullyHidden()) return; // "verdeckt": kein Trefferbild
+    if (s.missed) return;        // Fehlschuss (verpasstes Schnellfeuer-Fenster): keine Lage
     const isLast    = (i === series.length - 1);
     const fillColor = s.overcount
       ? '#FFA500'
@@ -914,7 +936,9 @@ function addShot(s, isNew) {
   const ringDisplay = masked ? '–' : (showDec ? s.decimal.toFixed(1) : String(s.ring));
 
   document.getElementById('lastRing').textContent = ringDisplay;
-  document.getElementById('lastInfo').textContent = masked
+  document.getElementById('lastInfo').textContent = s.missed
+    ? `Schuss ${shots.length} · Fehlschuss (Feuerfenster verpasst)`
+    : masked
     ? `Schuss ${shots.length}`
     : `Schuss ${shots.length}` + (isGlueck()
         ? (s.glueck_ziel ? ` · ${s.glueck_ziel}` : ' · kein Ziel getroffen')
@@ -929,7 +953,7 @@ function addShot(s, isNew) {
     : `<td>${shots.length}</td>` +
       `<td>${s.ring}</td>` +
       (isGlueck() ? `<td>${escHtml(s.glueck_ziel || '–')}</td>` : `<td>${s.decimal.toFixed(1)}</td>`) +
-      `<td>${s.center_distance.toFixed(1)}</td>`;
+      `<td>${s.missed ? 'Fehler' : s.center_distance.toFixed(1)}</td>`;
   const rows = document.getElementById('rows');
   rows.insertBefore(tr, rows.firstChild);
 }
@@ -981,6 +1005,13 @@ function tickClock() {
     return;
   }
   let label, left;
+  if (timer.prep_deadline_ms && now < timer.prep_deadline_ms) {
+    // Stechschuss: Vorbereitungszeit, nur Trockenschüsse
+    box.classList.add('waiting');
+    lbl.textContent = 'Vorbereitung · nur Trockenschüsse';
+    tim.textContent = fmtDur(timer.prep_deadline_ms - now);
+    return;
+  }
   if (inProbe && now < timer.probe_deadline_ms) {
     label = 'Probezeit'; left = timer.probe_deadline_ms - now;
   } else {
@@ -996,11 +1027,62 @@ function tickClock() {
 }
 setInterval(tickClock, 250);
 
+// Serien-Takt (series.go): Anzeige aus timer.series, laeuft im 100-ms-Takt
+function tickSeries() {
+  const box = document.getElementById('seriesBox');
+  const s = timer && timer.series;
+  document.body.classList.remove('sf-pause', 'sf-fire');
+  if (!s || s.finished) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const st = document.getElementById('seriesState'), sub = document.getElementById('seriesSub');
+  const btn = document.getElementById('seriesBtn');
+  const now = Date.now() + clockSkew;
+  const modeName = s.mode === 'schnellfeuer' ? 'Schnellfeuer' : 'Präzision';
+  document.getElementById('seriesHead').textContent = [s.part_label || modeName, s.probe ? 'Probeserie' : 'Serie ' + s.no,
+    (s.part_label || '').toLowerCase() === modeName.toLowerCase() ? '' : modeName].filter(Boolean).join(' · ');
+  const locked = document.body.classList.contains('ui-locked');
+  let running = s.start_ms > 0;
+  const el = now - s.start_ms;
+  const dur = s.mode === 'schnellfeuer' ? s.len * (s.pause_s + s.window_s) * 1000 : s.time_s * 1000;
+  if (running && (s.shots >= s.len || el > dur)) running = false;
+  btn.style.display = !running && s.can_start && !locked ? '' : 'none';
+  if (!running) {
+    st.className = 'ss ' + (s.start_ms > 0 ? 'over' : 'wait');
+    st.textContent = s.start_ms > 0 ? 'Serie beendet' : 'BEREIT';
+    sub.textContent = s.can_start ? (locked ? 'Bedienung gesperrt' : '') : 'warten auf Start (Standsteuerung)';
+    return;
+  }
+  if (s.mode === 'praezision') {
+    st.className = 'ss run';
+    st.textContent = fmtDur(dur - el);
+    sub.textContent = `Schuss ${s.shots} / ${s.len}`;
+    return;
+  }
+  const cycle = (s.pause_s + s.window_s) * 1000, j = Math.floor(el / cycle), inC = el - j * cycle;
+  const pause = inC < s.pause_s * 1000;
+  st.className = 'ss ' + (pause ? 'pause' : 'fire');
+  st.textContent = (pause ? 'ACHTUNG ' : 'FEUER ') + Math.ceil(((pause ? s.pause_s * 1000 : cycle) - inC) / 1000);
+  document.body.classList.add(pause ? 'sf-pause' : 'sf-fire');
+  sub.textContent = `Schuss ${j + 1} / ${s.len}`;
+}
+setInterval(tickSeries, 100);
+
+function startSeries() {
+  const btn = document.getElementById('seriesBtn');
+  btn.disabled = true;
+  fetch('/series/start', {method: 'POST'})
+    .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
+    .then(st => applyOrReloadOnHistoryChange(st))
+    .catch(err => showNotification(err.message))
+    .finally(() => { btn.disabled = false; });
+}
+
 function applyStatus(st) {
   timer = st.timer || { mode: 'uhrzeit' };
   timerMode = st.mode || 'probe';
   if (st.now_ms) clockSkew = st.now_ms - Date.now();
   tickClock();
+  tickSeries();
 
   currentMode       = st.mode || 'probe';
   currentHistoryGen = st.history_gen;
@@ -1037,7 +1119,7 @@ function applyStatus(st) {
   document.getElementById('totalLine').style.display = stechen ? 'none' : '';
   document.getElementById('seriesGrid').style.display = stechen ? 'none' : '';
   if (stechen) {
-    stEl.innerHTML = `<span class="sl">Stechschuss ${st.stechen_no}${st.stechen_no > 3 || (discipline && discipline.decimal_scoring) ? ' · Zehntelwertung' : ''}</span>` +
+    stEl.innerHTML = `<span class="sl">Stechschuss ${st.stechen_no}${st.stechen_no > 3 ? ' · Zehntelwertung' : ' · volle Ringe'}</span>` +
       `<span class="sb">Gesamtergebnis <b>${st.base_total || '–'}</b></span>`;
   }
 
@@ -1082,8 +1164,9 @@ function updateDisciplineHeader() {
   if (psInfo && !psInfo.pending && psInfo.current_scheibe_name) {
     discEl.textContent = psInfo.current_scheibe_name;
   } else if (discipline) {
-    discEl.textContent =
-      `${discipline.name} · ${discipline.trial_shots} Probe / ${discipline.scoring_shots} Wertung`;
+    discEl.textContent = discipline.part_count > 1
+      ? `${discipline.name} · Teil ${discipline.part_no}/${discipline.part_count} ${discipline.part_name} · ${discipline.trial_shots} Probe / ${discipline.scoring_shots} Wertung`
+      : `${discipline.name} · ${discipline.trial_shots} Probe / ${discipline.scoring_shots} Wertung`;
   } else {
     discEl.textContent = '';
   }

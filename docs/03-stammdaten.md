@@ -29,8 +29,10 @@ Eine Disziplin legt fest, wie geschossen und gewertet wird.
 
 Je Disziplin:
 
-- **Scheibe** (z. B. LG 10 m ISSF, LP 10 m ISSF oder eine
-  [Glücksscheibe](#glücksscheiben)); der Knopf mit dem Scheibensymbol neben der
+- **Scheibe** (z. B. LG 10 m ISSF, LP 10 m ISSF, SF 10m Pistole Schnellfeuer
+  oder eine [Glücksscheibe](#glücksscheiben)). Die Schnellfeuerscheibe
+  (Scheibe Nr. 8) hat nur die Ringe 5 bis 10, Treffer außerhalb des 5ers
+  zählen 0. Der Knopf mit dem Scheibensymbol neben der
   Auswahlliste öffnet eine grafische Auswahl aller Scheiben mit Filter (die
   Seite bleibt dabei geöffnet, Esc oder „Schließen“ beendet ohne Änderung)
 - **Wertungsmethode** (nur bei Glücksscheiben, siehe unten)
@@ -47,6 +49,44 @@ Je Disziplin:
 - **Papierscheibe** (Kennzeichen **P**): wird nicht elektronisch, sondern über
   die [Wertmaschine](07-technik.md#wertmaschine) ausgewertet
 - aktiv/inaktiv
+- **Mehrteilige Disziplin** (z. B. 2.17 LP-Mehrkampf), siehe unten
+
+### Mehrteilige Disziplin
+
+Eine Disziplin kann aus mehreren Teilen bestehen, die nacheinander auf
+eigenen Scheiben geschossen werden. Beispiel 2.17 LP-Mehrkampf (Knopf
+**Vorlage LP-Mehrkampf**):
+
+| Teil | Scheibe | Probe | Wertung | Serien-Takt |
+|---|---|---|---|---|
+| Präzision | LP 10m ISSF | 5 | 4 × 5 | Präzision: 150 s je Serie |
+| Schnellfeuer | SF 10m Pistole Schnellfeuer (Nr. 8) | 5 | 4 × 5 | Schnellfeuer: je Schuss 7 s Pause, dann 3 s Feuer |
+
+Je Teil werden Name, Scheibe, Probe- und Wertungsschüsse, Schüsse je Serie
+und der Serien-Takt eingestellt. Scheibe, Wertungsschüsse und Serienlänge der
+Disziplin ergeben sich aus den Teilen (im Beispiel 40 Schuss).
+
+Ein Start bleibt ein Ergebnis: Der Stand schießt Teil 1 (Probe, Wertung),
+wechselt danach Scheibe und Anzeige und beginnt Teil 2 mit der Probe. Die
+Seriennummern laufen über alle Teile durch (Mehrkampf: Serien 1–4 Präzision,
+5–8 Schnellfeuer), das Gesamtergebnis ist die Summe. Am Schuss ist
+vermerkt, zu welchem Teil er gehört. Danach richtet sich überall die Scheibe: Die
+Ergebnisansicht hat einen Umschalter je Teil (Auswahl einer Serie wechselt
+zum passenden Teil), das Einzelergebnis-PDF zeigt oben je Teil eine
+Gesamtgrafik und jede Serie auf der Scheibe ihres Teils, die Live-Anzeige
+und die Online-Anzeige zeigen den laufenden Teil. Korrekturen, die
+Neuberechnung im Simulator, die Bandkontrolle und der Simulator-Export
+werten jeden Schuss mit der Scheibe seines Teils.
+
+Serien-Takt: Jede Serie wird gestartet – vom Schützen mit **Serie starten**
+an der Anzeige oder, bei zentralem Umschalten, über **▶ Serie starten** in der
+[Standsteuerung](02-standbetrieb.md#gemeinsame-standaktionen). Bei Zeitmodus
+**Hard** des Wettkampfs werden Schüsse ohne laufende Serie, nach der
+Serienzeit, in der Schnellfeuer-Pause oder ein zweiter Schuss im selben
+Feuerfenster nicht gewertet; jedes Schnellfeuer-Fenster ohne Schuss zählt
+nach Ablauf der Serie als **Fehlschuss 0** (ohne Trefferlage, in der Liste
+„Fehler“). Bei Soft und Uhrzeit zeigt die Anzeige nur die Signale. Die Wertungsfreigabe der Standsteuerung (**Wertung**) gilt beim
+zentralen Umschalten jeweils für den laufenden Teil.
 
 ## Glücksscheiben
 

@@ -205,7 +205,8 @@ sofort an den Server.
 | Stand belegen | Standsteuerung, Wettkampf-Schnellbelegung | Server legt Sitzung an → Stand-PC übernimmt sie beim nächsten Poll (Schütze, Disziplin, Kalibrierung) |
 | Probe/Wertung zentral, Zeit starten | Standsteuerung | Sitzungsstatus bzw. Startzeit in der Datenbank → Poll |
 | Bedienung sperren | Standsteuerung | `lanes.ui_locked` → Poll `ui-lock` |
-| Stechschuss | Standsteuerung | Server beendet die Sitzungen und legt je Stand eine Stechschuss-Sitzung an → Poll |
+| Stechschuss | Standsteuerung (Paarung + zwei Stände) | Server beendet laufende Sitzungen der beiden Schützen und legt je gewähltem Stand eine Stechschuss-Sitzung an (Vorbereitungs- und Schießzeit in `timing.prep_s`/`match_time_s`) → Poll |
+| Serie starten (mehrteilige Disziplin) | Standsteuerung bzw. Schütze am Stand-PC | Server erhöht `series_seq` der Sitzung (`series_start_ms`) → Poll; am Stand-PC lokal `POST /series/start`. Teile kommen in `parts`, der laufende Teil in `part_no`, der Stand-PC schreibt `shots.part_no` |
 | Stand freigeben | Standsteuerung | Sitzung beendet → Poll liefert „frei“ |
 | Stand freigeben | Schütze am Stand (🚪) | Stand-PC → `POST /api/sessions/{id}/status` |
 | Probe/Wertung umschalten | Schütze am Stand | bleibt im Stand-PC; der Server sieht es im Live-Status und an der Art der Schüsse |

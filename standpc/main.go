@@ -163,6 +163,14 @@ type DisciplineDef struct {
 	// web.go maskShot. Leer wird wie "voll" behandelt (aeltere/lokale
 	// Disziplindefinitionen ohne dieses Feld).
 	Anzeige string `json:"anzeige,omitempty"`
+	// Mehrteilige Disziplin (series.go): Parts = alle Teile (nur in der
+	// ganzen Disziplin), PartNo/PartCount/PartName/SeriesMode = der Teil, aus
+	// dem diese (abgeleitete) Disziplin stammt.
+	Parts      []PartDef `json:"parts,omitempty"`
+	PartNo     int       `json:"part_no,omitempty"`
+	PartCount  int       `json:"part_count,omitempty"`
+	PartName   string    `json:"part_name,omitempty"`
+	SeriesMode string    `json:"series_mode,omitempty"`
 }
 
 // FontSizes: konfigurierbare Schriftgroessen der Anzeige (px), vom Server
@@ -459,6 +467,11 @@ type Shot struct {
 	// bzw. Probe->Wertung) seit dem vorigen Schuss, siehe targetchange.go.
 	PaperFeedsBefore int  `json:"paper_feeds_before,omitempty"`
 	SeriesNo         *int `json:"series_no,omitempty"` // nil bei nicht zaehlenden Schuessen (Reject/pos_invalid)
+	// PartNo: Teil einer mehrteiligen Disziplin (series.go), 0 = einteilig
+	PartNo int `json:"part_no,omitempty"`
+	// Missed: Fehlschuss 0 fuer ein verpasstes Schnellfeuer-Fenster (kein
+	// Treffer, keine Lage - series.go fillMissed)
+	Missed bool `json:"missed,omitempty"`
 }
 
 // ----------------------------------------------------------------------------
@@ -668,11 +681,36 @@ func main() {
 	go web.Run(ctx)
 	go sessions.Run(ctx)
 
+	// Fehlschuesse 0 fuer verpasste Schnellfeuer-Fenster (series.go): wie ein
+	// gewerteter Schuss gespeichert, protokolliert und angezeigt, ohne Lage
+	sessions.emitMissed = func() {
+		partNo := sessions.CurrentPartNo()
+		histGen := web.HistoryGen()
+		sid, no, mode, overcount, seriesNo := sessions.nextShot(true, false)
+		shot := Shot{FiredAt: nowRFC3339(), Missed: true, PartNo: partNo, Mode: mode, SessionID: sid,
+			Overcount: overcount, SeriesNo: seriesNo, RejectMsg: ""}
+		if sid != "" {
+			shot.Discipline = sessions.CurrentDisciplineName()
+		}
+		if db != nil && sid != "" {
+			db.Enqueue(&shot, sid, no)
+		}
+		if err := shotLog.Append(&shot); err != nil {
+			log.Printf("FEHLER Schussprotokoll: %v", err)
+		}
+		sessions.SaveState()
+		web.Broadcast(&shot, histGen)
+		log.Printf("Fehlschuss 0 (Schnellfeuer-Fenster verpasst), Schuss %d", no)
+	}
+
 	go func() {
 		for raw := range pairedCh {
 			// Scorer zur aktuellen Disziplin waehlen; Fallback = config.json-Target
+			// (mehrteilige Disziplin: Scheibe des laufenden Teils, series.go)
 			sc := scorerFor(sessions.CurrentDiscipline())
+			partNo := sessions.CurrentPartNo()
 			shot := processShot(raw, sc)
+			shot.PartNo = partNo
 			shot.PaperFeedsBefore = web.ConsumeTargetChange()
 
 			// histGen VOR NextShot merken: NextShot kann ResetHistory ausloesen

@@ -17,8 +17,14 @@
 //	disziplinen     disciplines, targets, target_rings,
 //	                discipline_positions, shooter_classes
 //	wettkaempfe     events, competition_participants, saved_auswertungen,
-//	                starters
-//	ergebnisse      sessions, shots (gefiltert auf started_at im Zeitraum)
+//	                starters (ohne Meisterschaften)
+//	ergebnisse      sessions, shots (gefiltert auf started_at im Zeitraum,
+//	                ohne Meisterschaften)
+//	meisterschaften Meisterschaften komplett (events.type='meister'):
+//	                events, ms_settings, ms_disziplinen, ms_durchgaenge,
+//	                starters, teams, sessions, shots (ohne Zeitraum) sowie
+//	                Urkunden-Vorlagen und Schriften (ms_vorlagen, ms_fonts),
+//	                Mannschaftsklassen-Zuordnung (ms_klassen_map)
 //	konfigurationen lanes, devices, calibrations, simulator_configs
 //
 // Konsistenz: shooters/teams/events/starters werden auch OHNE eigene
@@ -54,13 +60,14 @@ type CategorySelection struct {
 	Wettkaempfe     bool
 	Ergebnisse      bool
 	Konfigurationen bool
+	Meisterschaften bool
 	DateFrom        time.Time
 	DateTo          time.Time // exklusiv (naechster Tag nach dem gewaehlten 'Bis')
 }
 
 func (sel CategorySelection) empty() bool {
 	return !sel.Stammdaten && !sel.Disziplinen && !sel.Wettkaempfe &&
-		!sel.Ergebnisse && !sel.Konfigurationen
+		!sel.Ergebnisse && !sel.Konfigurationen && !sel.Meisterschaften
 }
 
 // Abgeleitete "wird uebertragen"-Flags fuer die zusammenhaengenden Tabellen -
@@ -71,22 +78,21 @@ type transferPlan struct {
 	events, compParticipants     bool
 	savedAuswertungen, starters  bool
 	sessionsShots                bool
-	pruneStarters, pruneEvents   bool // referenzierte Teilmenge statt alles
+	ms                           bool // Meisterschaften komplett
 	pruneTeams, pruneShooters    bool
 }
 
 func planFor(sel CategorySelection) transferPlan {
 	var p transferPlan
-	p.sessionsShots = sel.Ergebnisse
-	p.starters = sel.Wettkaempfe || sel.Ergebnisse
-	p.events = sel.Wettkaempfe || sel.Ergebnisse
+	p.ms = sel.Meisterschaften
+	p.sessionsShots = sel.Ergebnisse || p.ms
+	p.starters = sel.Wettkaempfe || sel.Ergebnisse || p.ms
+	p.events = p.starters
 	p.teams = sel.Stammdaten || p.starters
 	p.shooters = sel.Stammdaten || p.starters || p.sessionsShots
 	p.teamMembers = p.teams || p.shooters
 	p.compParticipants = p.events
 	p.savedAuswertungen = p.events
-	p.pruneStarters = p.starters && !sel.Wettkaempfe
-	p.pruneEvents = p.events && !sel.Wettkaempfe
 	p.pruneTeams = p.teams && !sel.Stammdaten
 	p.pruneShooters = p.shooters && !sel.Stammdaten
 	return p
@@ -115,6 +121,12 @@ func tablesForSelection(sel CategorySelection) []string {
 	}
 	if p.savedAuswertungen {
 		t = append(t, "saved_auswertungen")
+	}
+	if p.ms {
+		// Angaben/Disziplinen/Durchgaenge haengen an den Meisterschaften
+		// (Starts verweisen darauf), Urkunden-Vorlagen und Schriften gelten
+		// fuer alle Meisterschaften
+		t = append(t, "ms_fonts", "ms_vorlagen", "ms_settings", "ms_disziplinen", "ms_durchgaenge", "ms_klassen_map")
 	}
 	if p.starters {
 		t = append(t, "starters")
@@ -285,7 +297,7 @@ func (a *APIServer) stagedSetup(ctx context.Context, sourcePath string, sel Cate
 	if err != nil {
 		return nil, "", cleanup, summary, err
 	}
-	if sel.Ergebnisse && (summary.Sessions == nil || *summary.Sessions == 0) {
+	if sel.Ergebnisse && !sel.Meisterschaften && (summary.Sessions == nil || *summary.Sessions == 0) {
 		return nil, "", cleanup, summary, fmt.Errorf("keine Sessions im gewaehlten Zeitraum gefunden")
 	}
 
@@ -350,6 +362,10 @@ func (a *APIServer) skipExistingInStaging(ctx context.Context, stage *pgx.Conn, 
 	for _, t := range tables {
 		if t == "sessions" || t == "shots" {
 			continue
+		}
+		var exists bool
+		if err := stage.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, t).Scan(&exists); err != nil || !exists {
+			continue // aelteres Backup ohne diese Tabelle
 		}
 		var cols []string
 		if err := stage.QueryRow(ctx, `SELECT COALESCE(array_agg(quote_ident(a.attname) ORDER BY k.ord), '{}')
@@ -639,8 +655,76 @@ func pruneStagingDB(ctx context.Context, conn *pgx.Conn, sel CategorySelection) 
 		return err
 	}
 
+	// Meisterschafts-Tabellen gibt es erst ab Migration 111 - aeltere Backups
+	// enthalten keine Meisterschaften
+	var hasMS bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass('ms_settings') IS NOT NULL`).Scan(&hasMS); err != nil {
+		return err
+	}
+	// isMS(alias): gehoert die Zeile (Spalte event_id) zu einer Meisterschaft?
+	isMS := func(col string) string {
+		if !hasMS {
+			return "FALSE"
+		}
+		return "COALESCE(" + col + " IN (SELECT id FROM events WHERE type = 'meister'), FALSE)"
+	}
+	// Meisterschaften nicht gewaehlt: komplett entfernen (auch wenn andere
+	// Kategorien wie Wettkaempfe die Tabellen events/starters uebertragen)
+	if hasMS && !p.ms {
+		const msSess = `(SELECT id FROM sessions WHERE event_id IN (SELECT id FROM events WHERE type = 'meister'))`
+		for _, q := range []struct{ label, sql string }{
+			{"Fortsetzung", `UPDATE sessions SET continued_from = NULL WHERE continued_from IN ` + msSess},
+			{"Stechen", `UPDATE sessions SET stechen_of = NULL WHERE stechen_of IN ` + msSess},
+			{"gewertet für", `UPDATE shots SET scored_for_session = NULL WHERE scored_for_session IN ` + msSess},
+			{"audit_log", `DELETE FROM audit_log WHERE session_id IN ` + msSess + `
+				OR shot_id IN (SELECT id FROM shots WHERE session_id IN ` + msSess + `)`},
+			{"shots", `DELETE FROM shots WHERE session_id IN ` + msSess},
+			{"sessions", `DELETE FROM sessions WHERE id IN ` + msSess},
+			{"starters", `DELETE FROM starters WHERE event_id IN (SELECT id FROM events WHERE type = 'meister')`},
+			{"teams", `DELETE FROM teams WHERE event_id IN (SELECT id FROM events WHERE type = 'meister')
+				OR ms_disziplin_id IS NOT NULL`},
+			{"events", `DELETE FROM events WHERE type = 'meister'`},
+		} {
+			if _, err := tx.Exec(ctx, q.sql); err != nil {
+				return fmt.Errorf("Zuschneiden (Meisterschaften %s): %w", q.label, err)
+			}
+		}
+	}
+	// Zu behaltende Sessions: Ergebnisse im Zeitraum (ohne Meisterschaften)
+	// und/oder alle Sessions der Meisterschaften
+	if p.sessionsShots {
+		keep := []string{}
+		if sel.Ergebnisse {
+			keep = append(keep, "(started_at >= $1 AND started_at < $2 AND NOT "+isMS("event_id")+")")
+		}
+		if p.ms {
+			keep = append(keep, isMS("event_id"))
+		}
+		var args []any
+		if sel.Ergebnisse {
+			args = []any{sel.DateFrom, sel.DateTo}
+		}
+		if _, err := tx.Exec(ctx, `CREATE TEMP TABLE keep_sessions ON COMMIT DROP AS
+			SELECT id FROM sessions WHERE `+strings.Join(keep, " OR "), args...); err != nil {
+			return fmt.Errorf("Zuschneiden (Auswahl Sessions): %w", err)
+		}
+		if _, err := tx.Exec(ctx, `CREATE UNIQUE INDEX ON keep_sessions (id)`); err != nil {
+			return err
+		}
+	}
+
 	if err := detachStagingDB(ctx, tx, p, sel); err != nil {
 		return err
+	}
+
+	// Kategorie einer Zeile: Meisterschaften gehoeren nur zur Kategorie
+	// Meisterschaften, alle anderen Events zu Wettkaempfe
+	dropCat := func(col string) string {
+		return fmt.Sprintf("((%s AND NOT %t) OR (NOT %s AND NOT %t))", isMS(col), p.ms, isMS(col), sel.Wettkaempfe)
+	}
+	msTeams := "FALSE"
+	if hasMS {
+		msTeams = "ms_disziplin_id IS NOT NULL"
 	}
 
 	type step struct {
@@ -653,31 +737,27 @@ func pruneStagingDB(ctx context.Context, conn *pgx.Conn, sel CategorySelection) 
 		// audit_log ist nie Teil des Transfers, blockiert in der Staging-DB
 		// aber sonst das Loeschen von sessions/shots (Fremdschluessel).
 		{"audit_log", p.sessionsShots, `DELETE FROM audit_log WHERE
-			(session_id IS NOT NULL AND session_id NOT IN (
-				SELECT id FROM sessions WHERE started_at >= $1 AND started_at < $2))
+			(session_id IS NOT NULL AND session_id NOT IN (SELECT id FROM keep_sessions))
 			OR (shot_id IS NOT NULL AND shot_id NOT IN (
-				SELECT id FROM shots WHERE session_id IN (
-					SELECT id FROM sessions WHERE started_at >= $1 AND started_at < $2)))`,
-			[]any{sel.DateFrom, sel.DateTo}},
-		{"shots", p.sessionsShots, `DELETE FROM shots WHERE session_id NOT IN (
-			SELECT id FROM sessions WHERE started_at >= $1 AND started_at < $2)`,
-			[]any{sel.DateFrom, sel.DateTo}},
-		// "NOT (started_at >= $1 AND started_at < $2)" allein wuerde Sessions
-		// mit started_at IS NULL (noch keine Schuesse erfasst) NIE loeschen -
-		// unter SQL-Dreiwertlogik ist NOT NULL wieder NULL, nie TRUE. Solche
-		// Sessions gehoeren zu keinem Zeitraum und muessen explizit mit raus.
-		{"sessions", p.sessionsShots, `DELETE FROM sessions WHERE
-			started_at IS NULL OR NOT (started_at >= $1 AND started_at < $2)`,
-			[]any{sel.DateFrom, sel.DateTo}},
-		{"starters", p.pruneStarters, `DELETE FROM starters WHERE
-			id NOT IN (SELECT starter_id FROM sessions WHERE starter_id IS NOT NULL)
+				SELECT id FROM shots WHERE session_id IN (SELECT id FROM keep_sessions)))`, nil},
+		{"shots", p.sessionsShots, `DELETE FROM shots WHERE session_id NOT IN (SELECT id FROM keep_sessions)`, nil},
+		// Sessions ohne started_at (noch keine Schuesse) gehoeren zu keinem
+		// Zeitraum - sie bleiben nur als Teil einer Meisterschaft.
+		{"sessions", p.sessionsShots, `DELETE FROM sessions WHERE id NOT IN (SELECT id FROM keep_sessions)`, nil},
+		// Starts/Events der gewaehlten Kategorie komplett, sonst nur die
+		// von den Ergebnissen referenzierte Teilmenge
+		{"starters", p.starters, `DELETE FROM starters WHERE ` + dropCat("event_id") + `
+			AND id NOT IN (SELECT starter_id FROM sessions WHERE starter_id IS NOT NULL)
 			AND event_id NOT IN (SELECT event_id FROM sessions WHERE event_id IS NOT NULL)`, nil},
 		{"teams", p.pruneTeams, `DELETE FROM teams WHERE
-			id NOT IN (SELECT team_id FROM starters WHERE team_id IS NOT NULL)`, nil},
+			id NOT IN (SELECT team_id FROM starters WHERE team_id IS NOT NULL)
+			AND NOT (` + msTeams + ` AND ` + fmt.Sprint(p.ms) + `)`, nil},
 		{"shooters", p.pruneShooters, `DELETE FROM shooters WHERE id NOT IN (
 			SELECT shooter_id FROM sessions WHERE shooter_id IS NOT NULL
 			UNION SELECT shooter_id FROM starters)`, nil},
-		{"events", p.pruneEvents, `DELETE FROM events WHERE id NOT IN (
+		// (Meisterschafts-Angaben, -Disziplinen, -Durchgaenge und deren
+		// Mannschaften folgen per CASCADE)
+		{"events", p.events, `DELETE FROM events WHERE ` + dropCat("id") + ` AND id NOT IN (
 			SELECT event_id FROM sessions WHERE event_id IS NOT NULL
 			UNION SELECT event_id FROM starters
 			UNION SELECT event_id FROM teams WHERE event_id IS NOT NULL)`, nil},
@@ -727,7 +807,7 @@ func detachStagingDB(ctx context.Context, tx pgx.Tx, p transferPlan, sel Categor
 	if !p.sessionsShots {
 		return nil
 	}
-	const imZeitraum = `(SELECT id FROM sessions WHERE started_at >= $1 AND started_at < $2)`
+	const imZeitraum = `(SELECT id FROM keep_sessions)`
 	for _, q := range []struct{ label, sql string }{
 		{"sessions.continued_from", `UPDATE sessions SET continued_from = NULL
 			WHERE continued_from IS NOT NULL AND continued_from NOT IN ` + imZeitraum},
@@ -736,7 +816,7 @@ func detachStagingDB(ctx context.Context, tx pgx.Tx, p transferPlan, sel Categor
 		{"shots.scored_for_session", `UPDATE shots SET scored_for_session = NULL
 			WHERE scored_for_session IS NOT NULL AND scored_for_session NOT IN ` + imZeitraum},
 	} {
-		if _, err := tx.Exec(ctx, q.sql, sel.DateFrom, sel.DateTo); err != nil {
+		if _, err := tx.Exec(ctx, q.sql); err != nil {
 			return fmt.Errorf("Zuschneiden (%s): %w", q.label, err)
 		}
 	}
@@ -761,6 +841,8 @@ func parseCategorySelection(categories []string, dateFrom, dateTo string) (Categ
 			sel.Ergebnisse = true
 		case "konfigurationen":
 			sel.Konfigurationen = true
+		case "meisterschaften":
+			sel.Meisterschaften = true
 		default:
 			return sel, errBadRequest("unbekannte Kategorie: " + c)
 		}

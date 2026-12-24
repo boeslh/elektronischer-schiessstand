@@ -147,6 +147,7 @@ func (ws *WebServer) Run(ctx context.Context) {
 	mux.HandleFunc("GET /status", ws.handleStatus)
 	mux.HandleFunc("GET /device", ws.handleDevice) // Firmware-Abgleich der Update-Kachel (server/update.go)
 	mux.HandleFunc("POST /mode", ws.lockable(ws.handleSetMode))
+	mux.HandleFunc("POST /series/start", ws.lockable(ws.handleStartSeries))
 	mux.HandleFunc("POST /dev/shot", ws.handleDevShot)
 	mux.HandleFunc("GET /disciplines", ws.handleDisciplines)
 	mux.HandleFunc("POST /discipline", ws.lockable(ws.handleSetDiscipline))
@@ -536,6 +537,20 @@ func (ws *WebServer) handleSetMode(w http.ResponseWriter, r *http.Request) {
 	}
 	if ok, reason := ws.sessions.SetMode(body.Mode); !ok {
 		http.Error(w, "Umschalten nicht moeglich: "+reason, http.StatusConflict)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(ws.sessions.Status())
+}
+
+// handleStartSeries: "Serie starten" durch den Schuetzen (series.go).
+func (ws *WebServer) handleStartSeries(w http.ResponseWriter, r *http.Request) {
+	if ws.sessions == nil {
+		http.Error(w, "nicht bereit", http.StatusServiceUnavailable)
+		return
+	}
+	if ok, reason := ws.sessions.StartSeries(); !ok {
+		http.Error(w, reason, http.StatusConflict)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -218,32 +218,18 @@ func (a *APIServer) postStripMatch(w http.ResponseWriter, r *http.Request) (any,
 // ausmacht.
 func (a *APIServer) stripBandDecimals(r *http.Request, sessionID string, res *stripMatchResult) {
 	ctx := r.Context()
-	targetID, sightingID, _, _, err := a.store.SessionTargets(ctx, sessionID)
+	// Scheibe je Schuss: Probe/Wertung bzw. Teil (mehrteilige Disziplin)
+	scorers, err := a.store.loadShotScorers(ctx, sessionID)
 	if err != nil {
 		return
 	}
-	scorers := map[string]*Scorer{}
-	scorerFor := func(id string) *Scorer {
-		if sc, ok := scorers[id]; ok {
-			return sc
-		}
-		var sc *Scorer
-		if t, err := a.store.LoadSessionTargetDef(ctx, sessionID, id); err == nil && t != nil {
-			sc = NewScorer(t)
-		}
-		scorers[id] = sc
-		return sc
-	}
+	partOf := a.store.shotPartNos(ctx, sessionID)
 	for i := range res.Shots {
 		s := &res.Shots[i]
 		if s.BandX == nil || s.BandY == nil {
 			continue
 		}
-		id := targetID
-		if s.Kind == "sighting" && sightingID != "" {
-			id = sightingID
-		}
-		if sc := scorerFor(id); sc != nil {
+		if sc := scorers.For(s.Kind, partOf[s.ShotNo]); sc != nil {
 			d := sc.Score(*s.BandX, *s.BandY).Decimal
 			s.BandDecimal = &d
 		}

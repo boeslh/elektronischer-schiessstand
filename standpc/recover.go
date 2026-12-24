@@ -33,6 +33,7 @@ type RecoverState struct {
 	ProbeCount        int       `json:"probe_count"`
 	WertungCount      int       `json:"wertung_count"`
 	WertungShotsFired int       `json:"wertung_shots_fired"`
+	PartIdx           int       `json:"part_idx,omitempty"` // mehrteilige Disziplin (series.go)
 	SavedAt           time.Time `json:"saved_at"`
 }
 

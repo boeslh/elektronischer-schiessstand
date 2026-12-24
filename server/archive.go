@@ -26,6 +26,13 @@ type ArchiveBundle struct {
 	SavedAuswertungen       json.RawMessage `json:"saved_auswertungen"`
 	Shooters                json.RawMessage `json:"shooters,omitempty"`
 	Clubs                   json.RawMessage `json:"clubs,omitempty"`
+	// Meisterschaften (migrations/111): Angaben, Disziplinen und Durchgaenge
+	// je Meisterschaft sowie die verwendeten Urkunden-Vorlagen und Schriften.
+	MSSettings    json.RawMessage `json:"ms_settings,omitempty"`
+	MSDisziplinen json.RawMessage `json:"ms_disziplinen,omitempty"`
+	MSDurchgaenge json.RawMessage `json:"ms_durchgaenge,omitempty"`
+	MSVorlagen    json.RawMessage `json:"ms_vorlagen,omitempty"`
+	MSFonts       json.RawMessage `json:"ms_fonts,omitempty"`
 }
 
 // ImportResult gibt zurück, wie viele Zeilen je Tabelle importiert wurden.
@@ -39,6 +46,9 @@ type ImportResult struct {
 	SavedAuswertungen       int64    `json:"saved_auswertungen"`
 	Shooters                int64    `json:"shooters"`
 	Clubs                   int64    `json:"clubs"`
+	MSDisziplinen           int64    `json:"ms_disziplinen"`
+	MSDurchgaenge           int64    `json:"ms_durchgaenge"`
+	MSVorlagen              int64    `json:"ms_vorlagen"`
 	Warnings                []string `json:"warnings,omitempty"`
 }
 
@@ -101,6 +111,27 @@ func (s *Store) ExportArchivedEvents(ctx context.Context, eventIDs []string, inc
 		return nil, fmt.Errorf("saved_auswertungen: %w", err)
 	}
 
+	for _, t := range []struct {
+		dst   *json.RawMessage
+		label string
+		sql   string
+	}{
+		{&bundle.MSSettings, "ms_settings", `SELECT * FROM ms_settings WHERE event_id = ANY($1::uuid[])`},
+		{&bundle.MSDisziplinen, "ms_disziplinen", `SELECT * FROM ms_disziplinen WHERE event_id = ANY($1::uuid[])`},
+		{&bundle.MSDurchgaenge, "ms_durchgaenge", `SELECT * FROM ms_durchgaenge WHERE event_id = ANY($1::uuid[])`},
+		{&bundle.MSVorlagen, "ms_vorlagen", `SELECT * FROM ms_vorlagen WHERE id IN (
+			SELECT vorlage_einzel FROM ms_settings WHERE event_id = ANY($1::uuid[])
+			UNION SELECT vorlage_mannschaft FROM ms_settings WHERE event_id = ANY($1::uuid[]))`},
+		{&bundle.MSFonts, "ms_fonts", `SELECT * FROM ms_fonts WHERE name IN (
+			SELECT font FROM ms_vorlagen WHERE id IN (
+				SELECT vorlage_einzel FROM ms_settings WHERE event_id = ANY($1::uuid[])
+				UNION SELECT vorlage_mannschaft FROM ms_settings WHERE event_id = ANY($1::uuid[])))`},
+	} {
+		if *t.dst, err = q(t.sql); err != nil {
+			return nil, fmt.Errorf("%s: %w", t.label, err)
+		}
+	}
+
 	if includeOrphans {
 		// Schützen, die ausschließlich in diesen Events als Starter/Session vorkommen
 		bundle.Shooters, err = tableToJSON(ctx, s.pool, `
@@ -137,11 +168,19 @@ func (s *Store) ExportArchivedEvents(ctx context.Context, eventIDs []string, inc
 			    SELECT DISTINCT club_id FROM teams
 			    WHERE club_id IS NOT NULL AND (event_id IS NULL OR event_id != ALL($1::uuid[]))
 			)
+			AND cl.id NOT IN (
+			    -- Verein eines Meisterschafts-Starts in anderen Events
+			    SELECT DISTINCT club_id FROM starters
+			    WHERE club_id IS NOT NULL AND event_id != ALL($1::uuid[])
+			)
 			AND cl.id IN (
 			    -- nur Vereine, die überhaupt in diesen Events vorkommen
 			    SELECT DISTINCT sh.club_id FROM shooters sh
 			    JOIN starters st ON st.shooter_id = sh.id
 			    WHERE st.event_id = ANY($1::uuid[]) AND sh.club_id IS NOT NULL
+			    UNION
+			    SELECT DISTINCT club_id FROM starters
+			    WHERE event_id = ANY($1::uuid[]) AND club_id IS NOT NULL
 			)`, eventIDs)
 		if err != nil {
 			return nil, fmt.Errorf("clubs: %w", err)
@@ -187,7 +226,9 @@ func (s *Store) DeleteArchivedEvents(ctx context.Context, eventIDs []string, pur
 		{"sessions", `DELETE FROM sessions WHERE id IN (SELECT id FROM del_sessions)`},
 		{"starters", `DELETE FROM starters WHERE event_id = ANY($1::uuid[])`},
 		{"teams", `DELETE FROM teams WHERE event_id = ANY($1::uuid[])`},
-		// competition_participants und saved_auswertungen werden durch CASCADE gelöscht
+		// competition_participants, saved_auswertungen und ms_settings/
+		// ms_disziplinen/ms_durchgaenge werden durch CASCADE gelöscht (die
+		// Urkunden-Vorlagen gelten für alle Meisterschaften und bleiben)
 		{"events", `DELETE FROM events WHERE id = ANY($1::uuid[])`},
 	}
 	for _, step := range steps {
@@ -218,7 +259,8 @@ func (s *Store) DeleteArchivedEvents(ctx context.Context, eventIDs []string, pur
 			DELETE FROM clubs
 			WHERE id NOT IN (SELECT DISTINCT club_id FROM shooters WHERE club_id IS NOT NULL)
 			  AND id NOT IN (SELECT DISTINCT club_id FROM competition_participants WHERE club_id IS NOT NULL)
-			  AND id NOT IN (SELECT DISTINCT club_id FROM teams WHERE club_id IS NOT NULL)`); err != nil {
+			  AND id NOT IN (SELECT DISTINCT club_id FROM teams WHERE club_id IS NOT NULL)
+			  AND id NOT IN (SELECT DISTINCT club_id FROM starters WHERE club_id IS NOT NULL)`); err != nil {
 			return nil, fmt.Errorf("delete orphan clubs: %w", err)
 		}
 	}
@@ -238,7 +280,9 @@ func (s *Store) ImportArchiveBundle(ctx context.Context, bundle *ArchiveBundle) 
 	result := &ImportResult{}
 
 	// Hilfsfunktion: INSERT via json_populate_recordset, gibt Anzahl eingefügter Zeilen zurück.
-	ins := func(table string, data json.RawMessage, extraWhere string) (int64, error) {
+	// Jede Tabelle in einem Savepoint: ein Fehler (z. B. fehlender Verweis)
+	// ueberspringt nur diese Tabelle statt die ganze Transaktion abzubrechen.
+	insOn := func(table string, data json.RawMessage, extraWhere, conflict string) (int64, error) {
 		if len(data) == 0 || string(data) == "[]" || string(data) == "null" {
 			return 0, nil
 		}
@@ -251,14 +295,22 @@ func (s *Store) ImportArchiveBundle(ctx context.Context, bundle *ArchiveBundle) 
 				INSERT INTO %s
 				SELECT * FROM json_populate_recordset(null::%s, $1::json) r
 				%s
-				ON CONFLICT (id) DO NOTHING
-				RETURNING id
-			) SELECT COUNT(*) FROM ins`, table, table, where)
-		var count int64
-		if err := tx.QueryRow(ctx, sql, data).Scan(&count); err != nil {
+				ON CONFLICT %s DO NOTHING
+				RETURNING 1
+			) SELECT COUNT(*) FROM ins`, table, table, where, conflict)
+		if _, err := tx.Exec(ctx, "SAVEPOINT archiv_ins"); err != nil {
 			return 0, err
 		}
-		return count, nil
+		var count int64
+		if err := tx.QueryRow(ctx, sql, data).Scan(&count); err != nil {
+			_, _ = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT archiv_ins")
+			return 0, err
+		}
+		_, err := tx.Exec(ctx, "RELEASE SAVEPOINT archiv_ins")
+		return count, err
+	}
+	ins := func(table string, data json.RawMessage, extraWhere string) (int64, error) {
+		return insOn(table, data, extraWhere, "(id)")
 	}
 
 	warn := func(msg string) { result.Warnings = append(result.Warnings, msg) }
@@ -280,6 +332,28 @@ func (s *Store) ImportArchiveBundle(ctx context.Context, bundle *ArchiveBundle) 
 	result.Events, err = ins("events", bundle.Events, "")
 	if err != nil {
 		return nil, fmt.Errorf("events: %w", err)
+	}
+
+	// Meisterschaften: Schriften/Vorlagen (global, gleiche ID oder gleicher
+	// Schriftname = vorhanden), dann Angaben, Disziplinen, Durchgaenge
+	if _, err = insOn("ms_fonts", bundle.MSFonts, "", ""); err != nil {
+		warn(fmt.Sprintf("ms_fonts übersprungen: %v", err))
+	}
+	result.MSVorlagen, err = ins("ms_vorlagen", bundle.MSVorlagen, "")
+	if err != nil {
+		warn(fmt.Sprintf("ms_vorlagen übersprungen: %v", err))
+	}
+	if _, err = insOn("ms_settings", bundle.MSSettings, `r.event_id IN (SELECT id FROM events)`, "(event_id)"); err != nil {
+		warn(fmt.Sprintf("ms_settings übersprungen: %v", err))
+	}
+	result.MSDisziplinen, err = insOn("ms_disziplinen", bundle.MSDisziplinen,
+		`r.discipline_id IN (SELECT id FROM disciplines)`, "")
+	if err != nil {
+		warn(fmt.Sprintf("ms_disziplinen übersprungen: %v", err))
+	}
+	result.MSDurchgaenge, err = ins("ms_durchgaenge", bundle.MSDurchgaenge, "")
+	if err != nil {
+		warn(fmt.Sprintf("ms_durchgaenge übersprungen: %v", err))
 	}
 
 	result.Teams, err = ins("teams", bundle.Teams, "")

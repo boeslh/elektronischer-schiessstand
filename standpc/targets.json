@@ -67,5 +67,18 @@
       {"v":  2, "d": 139.5, "filled": false},
       {"v":  1, "d": 155.5, "filled": false}
     ]
+  },
+  "8": {
+    "name": "SF",
+    "inner10_d": 11,
+    "inner10_dashed": false,
+    "rings": [
+      {"v": 10, "d":  22.0, "filled": true},
+      {"v":  9, "d":  48.5, "filled": true},
+      {"v":  8, "d":  75.0, "filled": true},
+      {"v":  7, "d": 101.5, "filled": true},
+      {"v":  6, "d": 128.0, "filled": true},
+      {"v":  5, "d": 154.5, "filled": true}
+    ]
   }
 }

@@ -95,6 +95,11 @@ func (s *Scorer) Score(xMM, yMM float64) ScoreResult {
 
 	// Zehntelwert: basiert auf Teiler (r, nicht rEff) – Formel: 11 - Teiler/Nenner
 	res.Decimal = s.decimalValue(r)
+	// ausserhalb des aeussersten Wertungsrings zaehlt der Schuss 0 (z. B.
+	// Schnellfeuerscheibe mit Ringen nur bis 5: sonst Zehntel um 5,x)
+	if res.Ring == 0 && len(s.rings) > 0 {
+		res.Decimal = 0
+	}
 	return res
 }
 

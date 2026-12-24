@@ -376,7 +376,9 @@ class _Sidebar extends StatelessWidget {
     String lastInfo = 'Warte auf ersten Schuss';
     if (last != null) {
       lastRing = masked ? '–' : (st.decimal ? last.decimal.toStringAsFixed(1) : '${last.ring}');
-      lastInfo = masked
+      lastInfo = last.missed
+          ? 'Schuss ${shots.length} · Fehlschuss (Feuerfenster verpasst)'
+          : masked
           ? 'Schuss ${shots.length}'
           : glueck
               ? 'Schuss ${shots.length} · ${last.glueckZiel.isEmpty ? 'kein Ziel getroffen' : last.glueckZiel}'
@@ -426,7 +428,7 @@ class _Sidebar extends StatelessWidget {
       final vals = masked
           ? ['${i + 1}', '–', '–', '–']
           : ['${i + 1}', '${s.ring}', glueck ? (s.glueckZiel.isEmpty ? '–' : s.glueckZiel) : s.decimal.toStringAsFixed(1),
-              s.centerDistance.toStringAsFixed(1)];
+              s.missed ? 'Fehler' : s.centerDistance.toStringAsFixed(1)];
       rows.add(TableRow(
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.line))),
         children: [
@@ -473,7 +475,7 @@ class _Sidebar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text('STECHSCHUSS $stechenNo',
+              Text('STECHSCHUSS $stechenNo · ${stechenNo > 3 ? 'ZEHNTEL' : 'VOLLE RINGE'}',
                   style: TextStyle(fontSize: 13 * ui.k, fontWeight: FontWeight.w800, color: const Color(0xFFFF9A9A), letterSpacing: 1)),
               Text.rich(TextSpan(children: [
                 TextSpan(text: 'Gesamtergebnis ', style: TextStyle(fontSize: 12 * ui.k, color: C.dim)),
@@ -530,6 +532,9 @@ class _Sidebar extends StatelessWidget {
           child: Table(columnWidths: const {0: FlexColumnWidth(0.7)}, children: rows),
         ),
       ),
+      // Serien-Takt (standpc/series.go, wie standpc/web/index.html #seriesBox)
+      if (st.status?.timer.series != null && !st.status!.timer.series!.finished)
+        _SeriesBox(st: st, ui: ui),
       // Schießzeit rechts unten (wie standpc/web/index.html #clockBox)
       if (st.status != null) _ShotClock(status: st.status!, ui: ui),
     ]);
@@ -598,6 +603,11 @@ class _ShotClockState extends State<_ShotClock> {
         label = '${t.separate ? (inProbe ? 'PROBEZEIT' : 'WERTUNGSZEIT') : 'SCHIESSZEIT'} · '
             '${zentral ? 'WARTEN AUF START' : 'NICHT GESTARTET'}';
         text = _fmt((inProbe ? t.probeS : t.totalS) * 1000);
+      } else if (t.prepDeadlineMs > 0 && now < t.prepDeadlineMs) {
+        // Stechschuss: Vorbereitungszeit, nur Trockenschüsse
+        opacity = 0.75;
+        label = 'VORBEREITUNG · NUR TROCKENSCHÜSSE';
+        text = _fmt(t.prepDeadlineMs - now);
       } else if (zentral && (inProbe ? now >= t.probeDeadlineMs : t.deadlineMs == 0)) {
         // Probezeit vorbei, Wertung noch nicht freigegeben
         opacity = 0.45;
@@ -640,6 +650,114 @@ class _ShotClockState extends State<_ShotClock> {
   }
 }
 
+
+/// Serien-Takt einer mehrteiligen Disziplin (Mehrkampf): BEREIT / Serienzeit
+/// (Praezision) bzw. ACHTUNG (rot, Pause) / FEUER (gruen) im Schnellfeuer -
+/// Logik wie standpc/web/index.html tickSeries().
+class _SeriesBox extends StatefulWidget {
+  final DisplayState st;
+  final Ui ui;
+  const _SeriesBox({required this.st, required this.ui});
+
+  @override
+  State<_SeriesBox> createState() => _SeriesBoxState();
+}
+
+class _SeriesBoxState extends State<_SeriesBox> {
+  Timer? _t;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _t = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _start() async {
+    setState(() => _busy = true);
+    try {
+      final res = await widget.st.api.postJson('/series/start');
+      widget.st.applyStatusFromAction(res);
+    } catch (e) {
+      if (mounted) await alert(context, 'Serie starten nicht möglich:\n$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = widget.st.status!, s = status.timer.series!, k = widget.ui.k;
+    final now = DateTime.now().millisecondsSinceEpoch + status.clockSkewMs;
+    final sf = s.mode == 'schnellfeuer';
+    final modeName = sf ? 'Schnellfeuer' : 'Präzision';
+    final el = now - s.startMs;
+    final dur = sf ? s.len * (s.pauseS + s.windowS) * 1000 : s.timeS * 1000;
+    var running = s.startMs > 0 && s.shots < s.len && el <= dur;
+    String big, sub = '';
+    Color fg = const Color(0xFF9AA0B0), bg = Colors.transparent;
+    if (!running) {
+      big = s.startMs > 0 ? 'SERIE BEENDET' : 'BEREIT';
+      if (s.startMs > 0) fg = const Color(0xFFE05C5C);
+      if (!s.canStart) sub = 'warten auf Start (Standsteuerung)';
+    } else if (!sf) {
+      big = _ShotClockState._fmt(dur - el);
+      fg = const Color(0xFF3DCC6E);
+      sub = 'Schuss ${s.shots} / ${s.len}';
+    } else {
+      final cycle = (s.pauseS + s.windowS) * 1000, j = el ~/ cycle, inC = el - j * cycle;
+      final pause = inC < s.pauseS * 1000;
+      final left = ((pause ? s.pauseS * 1000 : cycle) - inC) / 1000;
+      big = '${pause ? 'ACHTUNG' : 'FEUER'} ${left.ceil()}';
+      fg = Colors.white;
+      bg = pause ? const Color(0xFFA51D1D) : const Color(0xFF1F8A3C);
+      sub = 'Schuss ${j + 1} / ${s.len}';
+    }
+    final locked = status.uiLocked;
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(12 * k, 8 * k, 12 * k, 8 * k),
+      decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.line))),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(
+            [
+              s.partLabel.isEmpty ? modeName : s.partLabel,
+              s.probe ? 'Probeserie' : 'Serie ${s.no}',
+              if (s.partLabel.toLowerCase() != modeName.toLowerCase()) modeName,
+            ].join(' · '),
+            style: TextStyle(fontSize: 12 * k, color: C.dim)),
+        Container(
+          width: double.infinity,
+          margin: EdgeInsets.symmetric(vertical: 4 * k),
+          padding: EdgeInsets.symmetric(vertical: 4 * k),
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6 * k)),
+          child: Text(big,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 34 * k,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 2,
+                  color: fg,
+                  fontFeatures: const [FontFeature.tabularFigures()])),
+        ),
+        if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 12 * k, color: C.dim)),
+        if (!running && s.canStart && !locked)
+          Padding(
+            padding: EdgeInsets.only(top: 4 * k),
+            child: ElevatedButton(onPressed: _busy ? null : _start, child: const Text('Serie starten')),
+          ),
+      ]),
+    );
+  }
+}
 
 /// Banner "Du bist dran" fuer Spiele der Kachel Spiele (wie standpc/web/index.html renderSpiel).
 class _SpielBanner extends StatelessWidget {

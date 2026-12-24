@@ -318,7 +318,8 @@
   <div class="pane" id="pane-meister">
     <div class="soon-box">
       <strong>Meisterschaft</strong>
-      Auswertung für Kreis-, Bezirks- und Landesmeisterschaften – in Entwicklung.
+      Ergebnislisten, PDF, XML-Export und Urkunden der Meisterschaften stehen in der Kachel
+      <a href="/meisterschaften" style="color:var(--acc)">Meisterschaften</a> (Reiter Ergebnisse und Urkunden).
     </div>
   </div>
 
@@ -669,7 +670,9 @@ async function auswerten() {
 
     const paar = await fetch(`/api/auswertung/rundenwettkampf/paarung?event_id=${eventID}`)
       .then(r => r.ok ? r.json() : null).catch(() => null);
-    area.innerHTML = (paar && paar.modus === 'paarung' ? renderPaarung(paar) : '') + renderRunde(entries, bestOf);
+    // nur die beim Wettkampf eingestellte Wertungsart (wie im PDF)
+    const isPaar = !!(paar && paar.modus === 'paarung');
+    area.innerHTML = (isPaar ? renderPaarung(paar) : '') + renderRunde(entries, bestOf, isPaar);
     document.getElementById('btn-pdf').disabled = false;
   } catch(e) {
     area.innerHTML = `<div class="msg-err">Fehler: ${esc(e.message)}</div>`;
@@ -685,7 +688,7 @@ function oeffnePDF() {
   window.open(`/api/auswertung/rundenwettkampf/pdf?event_id=${eventID}&best_of=${bestOf}`, '_blank');
 }
 
-function renderRunde(entries, bestOf) {
+function renderRunde(entries, bestOf, paarung) {
   // Zehntelwertung anhand der Daten erkennen
   const isDecimal = entries.some(e => e.decimal_scoring);
 
@@ -751,7 +754,8 @@ function renderRunde(entries, bestOf) {
   // Gesamtranking
   let rankHTML = '';
   const rankedTeams = teamList.filter(t => t.id !== '__none__' && t.countable.length > 0);
-  if (rankedTeams.length > 1) {
+  // Paarungswettkampf: das Mannschaftsergebnis steht in der Paarungswertung
+  if (rankedTeams.length > 1 && !paarung) {
     rankHTML = `<div id="team-ranking">
       <h3>Mannschaftswertung (${wertungLabel})</h3>
       <table class="rank-table">` +
@@ -776,13 +780,10 @@ function renderRunde(entries, bestOf) {
                       :                  `<span class="role-badge role-ak">AK</span>`;
       const rankCell = counts ? `<span class="rank">${idx+1}.</span>` : '<span style="color:var(--dim)">—</span>';
 
-      // Bei Zehntelwertung: Zehntel prominent, Ganzring als Info daneben
+      // nur die Wertung der Disziplin (Zehntel oder Ringe)
       const ringsCell = isDecimal
         ? (hasResult ? `<span class="rings-val">${e.total_decimal.toFixed(1)}</span>` : '<span class="no-result">—</span>')
         : (hasResult ? `<span class="rings-val">${e.total_rings}</span>` : '<span class="no-result">—</span>');
-      const subCell = isDecimal
-        ? (hasResult ? `<span style="color:var(--dim);font-size:11px">(${ringsOrDash(e)})</span>` : '')
-        : (hasResult && e.total_decimal > 0 ? `<span style="color:var(--dim);font-size:11px">${e.total_decimal.toFixed(1)}</span>` : '');
 
       return `<tr class="${isAK ? 'ak' : ''}">
         <td>${rankCell}</td>
@@ -790,10 +791,9 @@ function renderRunde(entries, bestOf) {
         <td>${esc(e.club_name)}</td>
         <td>${roleBadge}</td>
         <td>${ringsCell}</td>
-        <td>${subCell}</td>
         <td>${hasResult ? e.inner_tens : ''}</td>
         <td>${esc(STATUS_DE[e.session_status] || e.session_status)}</td>
-        <td>${counts ? '&#10003;' : (isAK ? '<span style="color:var(--warn)">AK</span>' : '<span style="color:var(--dim)">—</span>')}</td>
+        ${paarung ? '' : `<td>${counts ? '&#10003;' : (isAK ? '<span style="color:var(--warn)">AK</span>' : '<span style="color:var(--dim)">—</span>')}</td>`}
       </tr>`;
     }).join('');
 
@@ -804,14 +804,14 @@ function renderRunde(entries, bestOf) {
     return `<div class="team-section">
       <div class="team-header">
         <span class="team-name">${esc(team.name)}</span>
-        <span class="team-total">Mannschaftswertung: <strong>${fmtTeamTotal(team)}</strong> ${wertungLabel} (${totalLabel})</span>
+        ${paarung ? '' : `<span class="team-total">Mannschaftswertung: <strong>${fmtTeamTotal(team)}</strong> ${wertungLabel} (${totalLabel})</span>`}
       </div>
       <table>
         <thead>
           <tr>
             <th>Platz</th><th>Schütze</th><th>Verein</th><th>Klasse</th>
-            <th>${wertungLabel}</th><th>${isDecimal ? 'Ganzring' : 'Zehntel'}</th>
-            <th>10er</th><th>Status</th><th>Zählt</th>
+            <th>${wertungLabel}</th>
+            <th>10er</th><th>Status</th>${paarung ? '' : '<th>Zählt</th>'}
           </tr>
         </thead>
         <tbody>${rows}</tbody>
@@ -833,17 +833,13 @@ function renderPaarung(p) {
   const nm = e => e ? `${esc(e.last_name)}, ${esc(e.first_name)}` : '<span style="color:var(--dim)">—</span>';
   const pt = (pr, side) => pr.stechen ? '<span style="color:var(--warn)" title="Gleichstand – Stechschüsse">St.</span>'
     : pr.winner === side ? `<strong>1</strong>${pr.by_stechen ? '<sup title="durch Stechschuss">St</sup>' : ''}` : pr.winner >= 0 ? '0' : '';
-  // Stechschüsse je Schütze: ab dem 4. (bei Zehntelwertung immer) Zehntel
-  const stv = (e) => !e || !e.stechen || !e.stechen.length ? '' :
-    `<div style="color:var(--dim);font-size:11px">Stechen: ${e.stechen.map(s => !s.shot ? '…'
-      : (p.is_decimal || s.no > 3) ? s.decimal.toFixed(1) : String(s.ring)).join(' · ')}</div>`;
   const ft = v => p.is_decimal ? v.toFixed(1) : String(Math.round(v));
   const tp = side => p.total_point === side ? '<strong>1</strong>' : p.total_point >= 0 ? '0' : '';
   const rows = p.pairs.map(pr => `<tr>
       <td style="text-align:center">${pr.no}</td>
-      <td>${nm(pr.heim)}</td><td style="text-align:right"><span class="rings-val">${fv(pr.heim)}</span>${stv(pr.heim)}</td>
+      <td>${nm(pr.heim)}</td><td style="text-align:right"><span class="rings-val">${fv(pr.heim)}</span></td>
       <td style="text-align:center">${pt(pr,0)}</td><td style="text-align:center">${pt(pr,1)}</td>
-      <td style="text-align:right"><span class="rings-val">${fv(pr.gast)}</span>${stv(pr.gast)}</td><td>${nm(pr.gast)}</td>
+      <td style="text-align:right"><span class="rings-val">${fv(pr.gast)}</span></td><td>${nm(pr.gast)}</td>
     </tr>`).join('');
   const winner = p.winner === 0 ? `Sieger: ${esc(p.heim_name)}` : p.winner === 1 ? `Sieger: ${esc(p.gast_name)}` : 'noch nicht entschieden';
   const hint = (p.pairs.length % 2 === 0) ? '<div style="color:var(--dim);font-size:12px">Bei Punktgleichstand zählt das Mannschaftsergebnis als weiterer Punkt.</div>' : '';
@@ -860,6 +856,47 @@ function renderPaarung(p) {
           <td style="text-align:center">${tp(0)}</td><td style="text-align:center">${tp(1)}</td><td style="text-align:right">${ft(p.gast_total)}</td><td></td></tr>
       </tbody>
     </table>${hint}${unp}
+  </div>${renderStechen(p)}`;
+}
+
+// Stechschüsse separat (wie im PDF): je Paarung und Durchgang beide Schützen,
+// 1–3 volle Ringe, ab dem 4. Zehntel, keine Abgabe = 0.
+function renderStechen(p) {
+  const pairs = (p.pairs || []).filter(pr => pr.heim && pr.gast &&
+    ((pr.heim.stechen || []).length || (pr.gast.stechen || []).length));
+  if (!pairs.length) return '';
+  const val = (list, no) => {
+    const s = (list || []).find(x => x.no === no);
+    if (!s) return '';
+    if (s.missed) return '0 <small>(k. A.)</small>';
+    if (!s.shot) return '…';
+    return s.no > 3 ? s.decimal.toFixed(1) : String(s.ring);
+  };
+  const nm = e => `${esc(e.last_name)}, ${esc(e.first_name)}`;
+  const rows = pairs.map(pr => {
+    const max = Math.max(0, ...[...(pr.heim.stechen || []), ...(pr.gast.stechen || [])].map(s => s.no));
+    let out = '';
+    for (let no = 1; no <= max; no++) {
+      const dec = pr.by_stechen && no === pr.stechen_done;
+      const b = (side, v) => dec && pr.winner === side ? `<strong>${v}</strong>` : v;
+      out += `<tr>
+        <td style="text-align:center">${pr.no}</td><td style="text-align:center">${no}</td>
+        <td style="text-align:center">${no > 3 ? 'Zehntel' : 'Ringe'}</td>
+        <td>${no === 1 ? nm(pr.heim) : ''}</td><td style="text-align:right">${b(0, val(pr.heim.stechen, no))}</td>
+        <td style="text-align:right">${b(1, val(pr.gast.stechen, no))}</td><td>${no === 1 ? nm(pr.gast) : ''}</td>
+      </tr>`;
+    }
+    const res = !pr.by_stechen ? 'noch nicht entschieden'
+      : `Punkt für ${nm(pr.winner === 0 ? pr.heim : pr.gast)} (${esc(pr.winner === 0 ? p.heim_name : p.gast_name)})`;
+    return out + `<tr><td colspan="7" style="font-style:italic;color:var(--dim);font-size:12px">Paarung ${pr.no}: ${res}</td></tr>`;
+  }).join('');
+  return `<div class="team-section">
+    <div class="team-header"><span class="team-name">Stechen</span>
+      <span class="team-total">Stechschuss 1–3 volle Ringe, ab dem 4. Zehntel · k. A. = keine Abgabe (0)</span></div>
+    <table>
+      <thead><tr><th>Paarung</th><th>Stechschuss</th><th>Wertung</th><th>${esc(p.heim_name)}</th><th></th><th></th><th>${esc(p.gast_name)}</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
   </div>`;
 }
 

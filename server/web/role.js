@@ -19,7 +19,7 @@
     '/preisschiessen': 'preisschiessen', '/preisschiessen-liste': 'preisschiessen',
     '/preisschiessen-bearbeiten': 'preisschiessen',
     '/vereinsabende': 'preisschiessen', '/vereinsabende-liste': 'preisschiessen',
-    '/anzeigen': 'anzeigen', '/spiele': 'spiele', '/protokoll': 'protokoll',
+    '/anzeigen': 'anzeigen', '/spiele': 'spiele', '/protokoll': 'protokoll', '/meisterschaften': 'meisterschaft',
   };
 
   window.SCHIESSSTAND_ROLE = { role_key: null, tiles: [], can_correct_results: false };

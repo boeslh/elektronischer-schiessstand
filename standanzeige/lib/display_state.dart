@@ -105,6 +105,9 @@ class DisplayState extends ChangeNotifier {
     if (ps != null && !ps!.pending && ps!.currentScheibeName.isNotEmpty) return ps!.currentScheibeName;
     final d = discipline;
     if (d == null) return '';
+    if (d.partCount > 1) {
+      return '${d.name} · Teil ${d.partNo}/${d.partCount} ${d.partName} · ${d.trialShots} Probe / ${d.scoringShots} Wertung';
+    }
     return '${d.name} · ${d.trialShots} Probe / ${d.scoringShots} Wertung';
   }
 

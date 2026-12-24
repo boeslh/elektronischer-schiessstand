@@ -69,6 +69,7 @@
   .st-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:5px 0;border-top:1px solid #3a2626;font-size:13px}
   .st-row:first-of-type{border-top:none}
   .st-row .who{flex:1;min-width:220px}
+  .st-row select{font-size:12px;padding:1px 4px;margin:0 4px}
   .st-row small{color:var(--dim)}
   .lane.ps-locked:hover{border-color:var(--line)}
 
@@ -209,6 +210,7 @@
 <div id="actionBar">
   <span class="cnt" id="markCount"></span>
   <button onclick="bulkTimeStart()" title="Schießzeit auf allen markierten Ständen jetzt starten">⏱ Zeit starten</button>
+  <button onclick="bulkSeriesStart()" title="Nächste Serie auf allen markierten Ständen starten (mehrteilige Disziplin mit Serien-Takt, z. B. Mehrkampf)">▶ Serie starten</button>
   <button onclick="bulkStatus('sighting')">Probe</button>
   <button onclick="bulkStatus('match')">Wertung</button>
   <button class="warn" onclick="bulkStatus('finished')">Stände freigeben</button>
@@ -295,6 +297,7 @@
       „Wartungs-Schütze" auswählbar.</div>
     <div class="row">
       <button onclick="timeStart([current.lane_no])" title="Schießzeit jetzt starten (sonst ab Beginn der Probe)">⏱ Zeit starten</button>
+      <button onclick="seriesStart([current.lane_no])" title="Nächste Serie starten (mehrteilige Disziplin mit Serien-Takt)">▶ Serie starten</button>
       <button onclick="setStatus('sighting')">Probe</button>
       <button onclick="setStatus('match')">Wertung</button>
       <button class="warn" onclick="setStatus('finished')" title="Session beenden, Stand wird frei. Bereits geschossene Schüsse bleiben gespeichert.">Stand freigeben</button>
@@ -537,6 +540,23 @@ async function timeStart(nos) {
   refreshLanes();
 }
 
+// Serie starten (mehrteilige Disziplin, Serien-Takt am Stand-PC)
+async function seriesStart(nos) {
+  const errs = [];
+  for (const no of nos) {
+    try { await api(`/lanes/${no}/series-start`, {method:'POST'}); }
+    catch (e) { errs.push(e.message); }
+  }
+  if (errs.length) alert(errs.join('\n'));
+  else ticker(`Serie gestartet: Stand ${nos.join(', ')}`, true);
+}
+
+function bulkSeriesStart() {
+  const nos = lanes.filter(l => marked.has(l.lane_no) && l.session_id).map(l => l.lane_no);
+  if (!nos.length) { alert('Keiner der markierten Stände ist belegt.'); return; }
+  seriesStart(nos);
+}
+
 function bulkTimeStart() {
   const nos = lanes.filter(l => marked.has(l.lane_no) && l.session_id).map(l => l.lane_no);
   if (!nos.length) { alert('Keiner der markierten Stände ist belegt.'); return; }
@@ -554,24 +574,79 @@ async function startStechen(laneNos) {
   refreshLanes();
 }
 
-// Offene Stechen (unentschiedene Paarungen nach allen Wertungsschüssen)
+// Offene Stechen (unentschiedene Paarungen nach allen Wertungsschüssen).
+// Ablauf: Stand räumen (Hinweis) → Paarung aufrufen (Stände wählen) → Stechschuss
+// starten (vor dem 1. Stechschuss 2 min Vorbereitung, dann 50 s je Schuss).
+// Mehrere Stechen von hinten nach vorne – der Server liefert die Liste so.
+const stSel = {};   // gewählte Stände je Paarung: key -> {h, g}
+const stKey = o => o.event_id + ':' + o.pair_no;
+
+// Stände, an die eine Paarung aufgerufen werden kann: echte, freie Stände
+// sowie die Stände, an denen die beiden Schützen noch sitzen.
+function stechenLaneOptions(o) {
+  return lanes.filter(l => !l.virtual && l.active !== false && !laneHiddenNoFrame(l) &&
+      (!laneOccupied(l) || l.lane_no === o.heim_lane || l.lane_no === o.gast_lane))
+    .map(l => l.lane_no);
+}
+
+function stechenDefault(o, opts) {
+  const cur = stSel[stKey(o)];
+  if (cur && opts.includes(cur.h) && opts.includes(cur.g) && cur.h !== cur.g) return cur;
+  let h = o.heim_lane && opts.includes(o.heim_lane) ? o.heim_lane : 0;
+  let g = o.gast_lane && opts.includes(o.gast_lane) ? o.gast_lane : 0;
+  // freie, nebeneinander liegende Stände vorschlagen
+  const free = opts.filter(n => n !== h && n !== g);
+  if (!h) h = free.shift() || 0;
+  if (!g) g = free.find(n => n !== h) || 0;
+  return {h, g};
+}
+
 async function refreshStechen() {
   let list = [];
   try { list = await api('/stechen/offen') || []; } catch (e) { /* ohne Hinweis weiter */ }
   const panel = document.getElementById('stechenPanel');
   panel.style.display = list.length ? 'block' : 'none';
-  document.getElementById('stechenRows').innerHTML = list.map(o => {
-    const lanesOk = o.heim_lane && o.gast_lane;
-    const lane = n => n ? `Stand ${n}` : '<span style="color:var(--warn)">nicht am Stand</span>';
+  // Auswahl nicht überschreiben, während ein Auswahlfeld bedient wird
+  if (panel.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
+  // Stand räumen ist ein Hinweis: die anderen Schützen bleiben angemeldet,
+  // ihr Ergebnis bleibt am Stand stehen.
+  const clear = `<div style="font-size:12px;color:var(--dim);margin-bottom:4px"><strong>Stand räumen:</strong> Vor dem Aufruf zum Stechen
+    verlassen alle Schützen den Stand. Die Ergebnisse an den Ständen bleiben stehen; aufgerufen wird an freie Stände
+    oder an die Stände der beiden Schützen.</div>`;
+  const rows = list.map((o, i) => {
+    const opts = stechenLaneOptions(o);
+    const sel = stechenDefault(o, opts);
+    stSel[stKey(o)] = sel;
+    const lane = n => n ? `sitzt an Stand ${n}` : 'nicht am Stand';
     const state = o.running ? `Stechschuss ${o.running} läuft`
-      : `${o.done ? o.done + ' Stechschuss' + (o.done > 1 ? 'e' : '') + ' gleich – ' : ''}als Nächstes Stechschuss ${o.next_round}${o.decimal ? ' (Zehntel)' : ''}`;
+      : `${o.done ? o.done + ' Stechschuss' + (o.done > 1 ? 'e' : '') + ' gleich – ' : ''}als Nächstes Stechschuss ${o.next_round}` +
+        (o.next_round === 1 ? ' (2 min Vorbereitung, 50 s, volle Ringe)' : o.decimal ? ' (50 s, Zehntel)' : ' (50 s, volle Ringe)');
+    const select = side => `<select onchange="stSel['${stKey(o)}'].${side} = +this.value" ${o.running ? 'disabled' : ''}>
+        <option value="0">Stand …</option>
+        ${opts.map(n => `<option value="${n}" ${sel[side] === n ? 'selected' : ''}>Stand ${n}</option>`).join('')}
+      </select>`;
+    const ok = sel.h && sel.g && sel.h !== sel.g && !o.running;
     return `<div class="st-row">
-      <div class="who"><strong>Paarung ${o.pair_no}</strong>: ${esc(o.heim)} (${lane(o.heim_lane)}) – ${esc(o.gast)} (${lane(o.gast_lane)})
+      <div class="who">${i === 0 && list.length > 1 ? '<span style="color:var(--warn)">als Nächstes ▸</span> ' : ''}<strong>Paarung ${o.pair_no}</strong>:
+        ${esc(o.heim)} <small>(${lane(o.heim_lane)})</small> ${select('h')} –
+        ${esc(o.gast)} <small>(${lane(o.gast_lane)})</small> ${select('g')}
         <br><small>${esc(o.event_name)} · ${state}</small></div>
-      <button class="sec" ${lanesOk ? '' : 'disabled'} onclick="markLanes([${o.heim_lane},${o.gast_lane}])">Stände markieren</button>
-      <button class="err" ${lanesOk && !o.running ? '' : 'disabled'} onclick="startStechen([${o.heim_lane},${o.gast_lane}])">⚔ Stechschuss ${o.next_round} starten</button>
+      <button class="err" ${ok ? '' : 'disabled'} onclick="startStechenPair('${o.event_id}', ${o.pair_no})">⚔ Stechschuss ${o.next_round} starten</button>
     </div>`;
   }).join('');
+  const hint = list.length > 1 ? '<div style="font-size:12px;color:var(--dim);margin-bottom:4px">Mehrere Stechen: von hinten nach vorne (höchste Paarung zuerst).</div>' : '';
+  document.getElementById('stechenRows').innerHTML = clear + hint + rows;
+}
+
+async function startStechenPair(eventID, pairNo) {
+  const sel = stSel[eventID + ':' + pairNo];
+  if (!sel || !sel.h || !sel.g || sel.h === sel.g) { alert('Bitte zwei verschiedene Stände wählen.'); return; }
+  try {
+    const r = await api('/lanes/stechen', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({event_id: eventID, pair_no: pairNo, heim_lane: sel.h, gast_lane: sel.g})});
+    ticker(`Paarung ${pairNo}: Stechschuss ${r.stechen_no} gestartet (Stand ${sel.h} / ${sel.g})`, true);
+  } catch (e) { alert(e.message); }
+  refreshLanes();
 }
 
 function markLanes(nos) {

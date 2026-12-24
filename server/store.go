@@ -116,6 +116,9 @@ type Discipline struct {
 	// Glueck: Disziplin auf einer Gluecksscheibe (targets.glueck_no gesetzt) -
 	// fuer die Kalibrierung per Wartungs-Schuetze ungeeignet
 	Glueck bool `json:"glueck,omitempty"`
+	// Teile: Zahl der Teile einer mehrteiligen Disziplin (0 = einteilig,
+	// discipline_parts.go)
+	Teile int `json:"teile,omitempty"`
 }
 
 type SessionInfo struct {
@@ -351,7 +354,8 @@ func (s *Store) CreateShooter(ctx context.Context, last, first, passNo string) (
 func (s *Store) ListDisciplines(ctx context.Context) ([]Discipline, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT d.id, d.name, COALESCE(d.rule_no,''), d.match_shot_count,
-		       COALESCE(t.name,''), d.scoring_mode, t.glueck_no IS NOT NULL
+		       COALESCE(t.name,''), d.scoring_mode, t.glueck_no IS NOT NULL,
+		       COALESCE(jsonb_array_length(d.parts), 0)
 		FROM disciplines d
 		LEFT JOIN targets t ON t.id = d.target_id
 		WHERE d.active ORDER BY d.name`)
@@ -363,7 +367,7 @@ func (s *Store) ListDisciplines(ctx context.Context) ([]Discipline, error) {
 	for rows.Next() {
 		var d Discipline
 		if err := rows.Scan(&d.ID, &d.Name, &d.RuleNo, &d.MatchShotCount,
-			&d.TargetName, &d.ScoringMode, &d.Glueck); err != nil {
+			&d.TargetName, &d.ScoringMode, &d.Glueck, &d.Teile); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -430,6 +434,9 @@ type DisciplineFull struct {
 	// der Scheibe).
 	TargetGlueckNo *int   `json:"target_glueck_no"`
 	GlueckWertung  string `json:"glueck_wertung"`
+	// Parts: Teile einer mehrteiligen Disziplin (leer = einteilig), siehe
+	// discipline_parts.go
+	Parts []DisciplinePart `json:"parts"`
 }
 
 // TargetRef wird fuer Auswahlfelder in der Disziplin-Verwaltung benoetigt.
@@ -481,7 +488,7 @@ func (s *Store) ListDisciplinesFull(ctx context.Context) ([]DisciplineFull, erro
 		       d.standpc_target_no, d.anzeige,
 		       d.scoring_mode, d.wertmaschine_caliber_mm,
 		       COALESCE(d.rmiii_config_override,''), COALESCE(d.rmiv_config_override,''),
-		       t.glueck_no, COALESCE(d.glueck_wertung,'')
+		       t.glueck_no, COALESCE(d.glueck_wertung,''), d.parts
 		FROM disciplines d
 		LEFT JOIN targets t ON t.id = d.target_id
 		ORDER BY d.active DESC, d.name`)
@@ -492,6 +499,7 @@ func (s *Store) ListDisciplinesFull(ctx context.Context) ([]DisciplineFull, erro
 	var out []DisciplineFull
 	for rows.Next() {
 		var d DisciplineFull
+		var parts []byte
 		if err := rows.Scan(
 			&d.ID, &d.Name, &d.RuleNo,
 			&d.DistanceM, &d.TargetID, &d.TargetName,
@@ -501,9 +509,12 @@ func (s *Store) ListDisciplinesFull(ctx context.Context) ([]DisciplineFull, erro
 			&d.StandPCTargetNo, &d.Anzeige,
 			&d.ScoringMode, &d.WertmaschineCaliberMM,
 			&d.RMIIIConfigOverride, &d.RMIVConfigOverride,
-			&d.TargetGlueckNo, &d.GlueckWertung,
+			&d.TargetGlueckNo, &d.GlueckWertung, &parts,
 		); err != nil {
 			return nil, err
+		}
+		if len(parts) > 0 {
+			_ = json.Unmarshal(parts, &d.Parts)
 		}
 		out = append(out, d)
 	}
@@ -511,6 +522,9 @@ func (s *Store) ListDisciplinesFull(ctx context.Context) ([]DisciplineFull, erro
 }
 
 func (s *Store) CreateDiscipline(ctx context.Context, d DisciplineFull) (string, error) {
+	if err := normalizeParts(&d); err != nil {
+		return "", err
+	}
 	anzeige := d.Anzeige
 	if anzeige == "" {
 		anzeige = "voll"
@@ -526,21 +540,24 @@ func (s *Store) CreateDiscipline(ctx context.Context, d DisciplineFull) (string,
 		   match_shot_count, max_sighting_shots, shots_per_series,
 		   decimal_scoring, match_time_s, active, notes, anzeige,
 		   scoring_mode, wertmaschine_caliber_mm, rmiii_config_override, rmiv_config_override,
-		   combined_time, sighting_time_s, glueck_wertung)
+		   combined_time, sighting_time_s, glueck_wertung, parts)
 		VALUES ($1, NULLIF($2,''), $3, $4,
 		        $5, $6, $7, $8, $9, $10, NULLIF($11,''), $12, $13, $14, NULLIF($15,''), NULLIF($16,''),
-		        COALESCE($17, TRUE), $18, NULLIF($19,''))
+		        COALESCE($17, TRUE), $18, NULLIF($19,''), $20::jsonb)
 		RETURNING id`,
 		d.Name, d.RuleNo, d.DistanceM, d.TargetID,
 		d.MatchShotCount, d.MaxSightingShots, d.ShotsPerSeries,
 		d.DecimalScoring, d.MatchTimeS, d.Active, d.Notes, anzeige,
 		scoringMode, d.WertmaschineCaliberMM, d.RMIIIConfigOverride, d.RMIVConfigOverride,
-		d.CombinedTime, d.SightingTimeS, d.GlueckWertung,
+		d.CombinedTime, d.SightingTimeS, d.GlueckWertung, partsJSON(d.Parts),
 	).Scan(&id)
 	return id, err
 }
 
 func (s *Store) UpdateDiscipline(ctx context.Context, d DisciplineFull) error {
+	if err := normalizeParts(&d); err != nil {
+		return err
+	}
 	anzeige := d.Anzeige
 	if anzeige == "" {
 		anzeige = "voll"
@@ -570,13 +587,14 @@ func (s *Store) UpdateDiscipline(ctx context.Context, d DisciplineFull) error {
 		  rmiv_config_override    = NULLIF($18,''),
 		  combined_time           = COALESCE($19, combined_time),
 		  sighting_time_s         = CASE WHEN $19::bool IS NULL THEN sighting_time_s ELSE $20 END,
-		  glueck_wertung          = NULLIF($21,'')
+		  glueck_wertung          = NULLIF($21,''),
+		  parts                   = $22::jsonb
 		WHERE id = $12`,
 		d.Name, d.RuleNo, d.DistanceM, d.TargetID,
 		d.MatchShotCount, d.MaxSightingShots, d.ShotsPerSeries,
 		d.DecimalScoring, d.MatchTimeS, d.Active, d.Notes, d.ID, d.StandPCTargetNo, anzeige,
 		scoringMode, d.WertmaschineCaliberMM, d.RMIIIConfigOverride, d.RMIVConfigOverride,
-		d.CombinedTime, d.SightingTimeS, d.GlueckWertung,
+		d.CombinedTime, d.SightingTimeS, d.GlueckWertung, partsJSON(d.Parts),
 	)
 	return err
 }
@@ -761,6 +779,9 @@ func (s *Store) SetSessionStatus(ctx context.Context, sessionID, status string) 
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("Session %s nicht gefunden", sessionID)
 	}
+	if status == "match" {
+		s.setMatchPart(ctx, sessionID)
+	}
 	if status == "finished" || status == "aborted" {
 		_ = writeAudit(ctx, s.pool, auditEntry{Action: "session_finished", SessionID: &sessionID,
 			Details: map[string]any{"status": status}})
@@ -787,7 +808,12 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 	var maintenance bool
 	var stechenNo, baseRings int
 	var baseDecimal float64
+	var stechenStart *time.Time
 	var tm sessionTiming
+	var partsRaw []byte
+	var seriesStart *time.Time
+	var seriesSeq int
+	var matchPart *int
 	err := s.pool.QueryRow(ctx, `
 		SELECT COALESCE(ev.time_mode, (SELECT default_time_mode FROM app_settings WHERE id=1), 'soft'),
 		       COALESCE(ev.switch_mode, 'individuell'), d.combined_time,
@@ -795,7 +821,7 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 		       -- zentral: Zeit laeuft nur ab "Zeit starten"
 		       CASE WHEN ev.switch_mode = 'zentral' AND NOT d.combined_time AND COALESCE(d.sighting_time_s,0) > 0
 		            THEN se.time_started_at ELSE COALESCE(se.time_started_at, se.started_at) END,
-		       se.match_started_at,
+		       se.match_started_at, COALESCE(se.time_started_at, se.started_at),
 		       COALESCE(se.stechen_no, 0),
 		       COALESCE((SELECT total_rings   FROM v_session_results WHERE session_id = se.stechen_of), 0),
 		       COALESCE((SELECT total_decimal FROM v_session_results WHERE session_id = se.stechen_of), 0),
@@ -815,7 +841,8 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 		       COALESCE((SELECT COUNT(*) FROM shots
 		                 WHERE session_id=se.id AND kind='sighting' AND status='valid'), 0),
 		       COALESCE((SELECT COUNT(*) FROM shots
-		                 WHERE session_id=se.id AND kind='match' AND status='valid'), 0)
+		                 WHERE session_id=se.id AND kind='match' AND status='valid'), 0),
+		       d.parts, se.series_start_at, se.series_seq, se.match_part
 		FROM sessions se
 		JOIN lanes l        ON l.id  = se.lane_id
 		JOIN disciplines d  ON d.id  = se.discipline_id
@@ -827,12 +854,13 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 		  AND se.status IN ('assigned','sighting','match','paused')
 		ORDER BY se.started_at DESC NULLS LAST LIMIT 1`,
 		laneNo, MaintenanceShooterName).Scan(&tm.Mode, &tm.Switch, &tm.Combined, &tm.SightingS, &tm.MatchS, &tm.BonusS,
-		&tm.Start, &tm.MatchStart, &stechenNo, &baseRings, &baseDecimal, &sessionID, &status, &discipline, &maintenance, &shooterName,
+		&tm.Start, &tm.MatchStart, &stechenStart, &stechenNo, &baseRings, &baseDecimal, &sessionID, &status, &discipline, &maintenance, &shooterName,
 		&sensorPos, &plateAngle, &soundSpeed, &offX, &offY,
 		&eventName, &eventType,
 		&trialShots, &scoringShots, &shotsPerSeries, &decimalScoring, &targetName, &anzeige,
 		&glueckNo, &glueckWertung,
-		&lastShotNo, &probeCount, &wertungShotsFired)
+		&lastShotNo, &probeCount, &wertungShotsFired,
+		&partsRaw, &seriesStart, &seriesSeq, &matchPart)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil // Stand frei -> Stand-PC arbeitet ohne Session
 	}
@@ -860,9 +888,11 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 	if status == "match" {
 		mode = "wertung"
 	}
-	// Stechschuss (rwk_stechen.go): genau ein Wertungsschuss ohne Probe, ab
-	// dem 4. Durchgang immer Zehntel; das Gesamtergebnis der Wertungs-
-	// Session wird zur Anzeige mitgeliefert.
+	// Stechschuss (rwk_stechen.go): genau ein Wertungsschuss ohne Probe,
+	// Durchgang 1-3 in vollen Ringen, ab dem 4. Zehntel; das Gesamtergebnis
+	// der Wertungs-Session wird zur Anzeige mitgeliefert. Schiesszeit 50 s
+	// je Stechschuss, vor dem ersten 2 Minuten Vorbereitung (kein Schuss
+	// wird gewertet); Countdown mindestens "soft".
 	baseTotal := ""
 	if stechenNo > 0 {
 		trialShots, scoringShots, mode = 0, 1, "wertung"
@@ -871,16 +901,45 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 		} else {
 			baseTotal = fmt.Sprintf("%d", baseRings)
 		}
-		if stechenNo > stechenRingRounds {
-			decimalScoring = true
-		}
+		decimalScoring = stechenNo > stechenRingRounds
 		eventName = fmt.Sprintf("%s – Stechschuss %d", eventName, stechenNo)
+		tm.Combined, tm.SightingS, tm.MatchS, tm.MatchStart = true, 0, stechenShotS, nil
+		tm.Start = stechenStart
+		tm.PrepS = 0
+		if stechenNo == 1 {
+			tm.PrepS = stechenPrepS
+		}
+		if tm.Mode != "hard" {
+			tm.Mode = "soft"
+		}
 	}
-	// Stechschuss und Wartung ohne Schiesszeit
-	if stechenNo > 0 || maintenance {
+	// Wartung ohne Schiesszeit
+	if maintenance {
 		tm.MatchS = 0
 	}
+	// Mehrteilige Disziplin (discipline_parts.go): Teile, aktueller Teil und
+	// dessen Probeschuesse; die Wertungsfreigabe der Standsteuerung gilt nur
+	// fuer den freigegebenen Teil (sessions.match_part)
+	var parts any
+	partNo := 0
+	if pi, err := s.loadSessionParts(ctx, sessionID, partsRaw, wertungShotsFired); err == nil && pi != nil && stechenNo == 0 {
+		parts, partNo, probeCount = pi.Parts, pi.PartNo, pi.ProbeInPart
+		if mode == "wertung" && matchPart != nil && *matchPart < partNo {
+			mode = ""
+		}
+	}
+	var seriesStartMs int64
+	if seriesStart != nil {
+		seriesStartMs = seriesStart.UnixMilli()
+	}
 	return map[string]any{
+		"parts":           parts,
+		"part_no":         partNo,
+		"series_start_ms": seriesStartMs,
+		"series_seq":      seriesSeq,
+		// Serien-Takt: Zeitmodus des Wettkampfs, auch wenn die Disziplin
+		// selbst keine Gesamtzeit hat (timing.mode ist dann "uhrzeit")
+		"series_hard": tm.Mode == "hard",
 		// Schiesszeit (siehe sessionTiming): der Stand-PC zeigt Uhrzeit oder
 		// Countdown rechts unten und sperrt bei "hard" Schuesse nach Ablauf
 		"timing":     tm.json(),
@@ -938,6 +997,7 @@ type sessionTiming struct {
 	SightingS  int    // Probezeit bei getrennten Zeiten
 	MatchS     int    // Gesamt- bzw. Wertungszeit, 0 = keine Zeit
 	BonusS     int    // Zeitgutschrift
+	PrepS      int    // Vorbereitungszeit vor der Schiesszeit (Stechen), kein Schuss gewertet
 	Start      *time.Time
 	MatchStart *time.Time
 }
@@ -965,6 +1025,7 @@ func (t sessionTiming) json() map[string]any {
 		"sighting_time_s": t.SightingS,
 		"match_time_s":    t.MatchS,
 		"bonus_s":         t.BonusS,
+		"prep_s":          t.PrepS,
 		"start_ms":        ms(t.Start),
 		"match_start_ms":  ms(t.MatchStart),
 		"server_now_ms":   time.Now().UnixMilli(),
@@ -995,7 +1056,8 @@ func (s *Store) SessionShots(ctx context.Context, sessionID string) ([]map[strin
 		SELECT shot_no, kind::text, status::text, x_mm, y_mm, ring, decimal_value,
 		       is_inner_ten, center_distance, fired_at,
 		       corrected_x_mm, corrected_y_mm, corrected_ring, corrected_decimal_value,
-		       corrected_is_inner_ten, corrected_center_distance, corrected_at, corrected_by
+		       corrected_is_inner_ten, corrected_center_distance, corrected_at, corrected_by,
+		       COALESCE(part_no, 0)
 		FROM shots WHERE session_id=$1 ORDER BY shot_no`, sessionID)
 	if err != nil {
 		return nil, err
@@ -1024,16 +1086,20 @@ func (s *Store) SessionShots(ctx context.Context, sessionID string) ([]map[strin
 			cInnerTen          *bool
 			cAt                *time.Time
 			cBy                *string
+			partNo             int
 		)
 		if err := rows.Scan(&no, &kind, &status, &x, &y, &ring, &dec,
 			&innerTen, &div, &firedAt,
-			&cX, &cY, &cRing, &cDec, &cInnerTen, &cDiv, &cAt, &cBy); err != nil {
+			&cX, &cY, &cRing, &cDec, &cInnerTen, &cDiv, &cAt, &cBy, &partNo); err != nil {
 			return nil, err
 		}
 		m := map[string]any{
 			"shot_no": no, "kind": kind, "status": status, "x_mm": x, "y_mm": y,
 			"ring": ring, "decimal": dec, "inner_ten": innerTen,
 			"center_distance": div, "fired_at": firedAt.Format(time.RFC3339),
+		}
+		if partNo > 0 {
+			m["part_no"] = partNo // mehrteilige Disziplin (discipline_parts.go)
 		}
 		// corrected_* nur setzen, wenn eine Korrektur existiert (sonst im JSON
 		// schlicht abwesend - Original bleibt die einzige Quelle der Wahrheit).
@@ -2085,7 +2151,8 @@ func (s *Store) ListTeams(ctx context.Context, clubID, gauID string, activeOnly 
 		FROM teams t
 		LEFT JOIN clubs c ON c.id = t.club_id
 		LEFT JOIN gaue  g ON g.id = t.gau_id
-		WHERE ($1 = '' OR t.club_id::text = $1)
+		WHERE t.ms_disziplin_id IS NULL
+		  AND ($1 = '' OR t.club_id::text = $1)
 		  AND ($2 = '' OR t.gau_id::text  = $2)
 		  AND (NOT $3   OR t.active)
 		ORDER BY t.name`, clubID, gauID, activeOnly)
@@ -2299,7 +2366,7 @@ func (s *Store) ListCompetitions(ctx context.Context, compType, status string, a
 		       (SELECT COUNT(*) FROM competition_participants cp WHERE cp.event_id = e.id)
 		FROM events e
 		LEFT JOIN disciplines d ON d.id = e.discipline_id
-		WHERE ($1 = '' OR e.type = $1)
+		WHERE (($1 = '' AND e.type <> 'meister') OR e.type = $1)
 		  AND ($2 = '' OR e.status::text = $2)
 		  AND (NOT $3 OR COALESCE(e.active,TRUE))
 		  AND ($4 OR e.status::text != 'archived')
@@ -2870,6 +2937,7 @@ func (s *Store) ListRundenwettkampfResults(ctx context.Context, eventID string) 
 type SimShotRaw struct {
 	ShotNo       int        `json:"shot_no"`
 	Kind         string     `json:"kind"`
+	PartNo       int        `json:"part_no,omitempty"` // mehrteilige Disziplin (discipline_parts.go)
 	Status       string     `json:"status"`
 	XMM          float64    `json:"x_mm"`
 	YMM          float64    `json:"y_mm"`
@@ -2903,7 +2971,7 @@ func (s *Store) SessionShotsRaw(ctx context.Context, sessionID string) ([]SimSho
 		SELECT shot_no, kind::text, status::text, x_mm, y_mm, ring, decimal_value,
 		       air_ns, piezo_ns, COALESCE(reject_reason,''),
 		       air_w_ns, sound_act_mps::float8, COALESCE(capture,''), walk_k::float8, COALESCE(algo,''),
-		       raw_edges
+		       raw_edges, COALESCE(part_no, 0)
 		FROM shots WHERE session_id=$1 ORDER BY shot_no`, sessionID)
 	if err != nil {
 		return nil, err
@@ -2919,7 +2987,7 @@ func (s *Store) SessionShotsRaw(ctx context.Context, sessionID string) ([]SimSho
 		var ring *int
 		if err := rows.Scan(&r.ShotNo, &r.Kind, &r.Status, &x, &y,
 			&ring, &dec, &airNsRaw, &r.PiezoNs, &r.RejectReason,
-			&airWRaw, &r.SoundActMps, &r.Capture, &r.WalkK, &r.Algo, &rawEdges); err != nil {
+			&airWRaw, &r.SoundActMps, &r.Capture, &r.WalkK, &r.Algo, &rawEdges, &r.PartNo); err != nil {
 			return nil, err
 		}
 		if x != nil && y != nil {

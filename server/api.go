@@ -208,6 +208,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/lanes/{no}/assign", a.h(a.assignLane))
 	mux.HandleFunc("POST /api/lanes/stechen", a.h(a.startStechen))
 	mux.HandleFunc("POST /api/lanes/{no}/time-start", a.h(a.startLaneTime))
+	mux.HandleFunc("POST /api/lanes/{no}/series-start", a.h(a.startLaneSeries))
 	mux.HandleFunc("GET /api/lanes/{no}/ui-lock", a.h(a.getLaneUILock))
 	mux.HandleFunc("PUT /api/lanes/{no}/ui-lock", a.h(a.putLaneUILock))
 	mux.HandleFunc("GET /api/stechen/offen", a.h(a.listOpenStechen))
@@ -269,6 +270,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("DELETE /api/teams/{id}/members/{shooterID}", a.h(a.removeTeamMember))
 
 	mux.HandleFunc("GET /wettkampf", a.serveHTMLGated(webSub, "wettkampf.html", "wettkampf"))
+	a.registerMeisterschaftRoutes(mux, webSub)
 	mux.HandleFunc("GET /wettkampf-bearbeiten", a.serveHTMLGated(webSub, "wettkampf-bearbeiten.html", "wettkampf"))
 	mux.HandleFunc("GET /ergebnisse", a.serveHTMLGated(webSub, "ergebnisse.html", "ergebnisse"))
 	mux.HandleFunc("GET /ergebnis-ansicht", a.serveHTMLGated(webSub, "ergebnis-ansicht.html", "ergebnisse"))
@@ -997,22 +999,14 @@ func (a *APIServer) simulateSession(w http.ResponseWriter, r *http.Request) (any
 		return nil, errBadRequest("ungueltiger Body: " + err.Error())
 	}
 
-	targetID, sightingTargetID, shotsPerSeries, _, err := a.store.SessionTargets(r.Context(), sessionID)
+	_, _, shotsPerSeries, _, err := a.store.SessionTargets(r.Context(), sessionID)
 	if err != nil {
 		return nil, err
 	}
-	matchTarget, err := a.store.LoadSessionTargetDef(r.Context(), sessionID, targetID)
+	// Scheibe je Schuss: Probe/Wertung bzw. Teil einer mehrteiligen Disziplin
+	scorers, err := a.store.loadShotScorers(r.Context(), sessionID)
 	if err != nil {
 		return nil, err
-	}
-	scorerMatch := NewScorer(matchTarget)
-	scorerSighting := scorerMatch
-	if sightingTargetID != "" {
-		sightingTarget, err := a.store.LoadSessionTargetDef(r.Context(), sessionID, sightingTargetID)
-		if err != nil {
-			return nil, err
-		}
-		scorerSighting = NewScorer(sightingTarget)
 	}
 
 	shots, err := a.store.SessionShotsRaw(r.Context(), sessionID)
@@ -1022,10 +1016,7 @@ func (a *APIServer) simulateSession(w http.ResponseWriter, r *http.Request) (any
 
 	out := make([]simShotResult, 0, len(shots))
 	for _, sh := range shots {
-		sc := scorerMatch
-		if sh.Kind == "sighting" {
-			sc = scorerSighting
-		}
+		sc := scorers.For(sh.Kind, sh.PartNo)
 		res := simShotResult{
 			ShotNo: sh.ShotNo,
 			Kind:   sh.Kind,
@@ -1850,6 +1841,19 @@ func (a *APIServer) startLaneTime(w http.ResponseWriter, r *http.Request) (any, 
 	}
 	if err := a.store.StartSessionTime(r.Context(), no); err != nil {
 		return nil, errBadRequest(err.Error())
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+// startLaneSeries: POST /api/lanes/{no}/series-start - "Serie starten"
+// (mehrteilige Disziplin mit Serienmodus, discipline_parts.go).
+func (a *APIServer) startLaneSeries(w http.ResponseWriter, r *http.Request) (any, error) {
+	no, err := strconv.Atoi(r.PathValue("no"))
+	if err != nil {
+		return nil, errBadRequest("ungueltige Standnummer")
+	}
+	if err := a.store.StartSeries(r.Context(), no); err != nil {
+		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
 }

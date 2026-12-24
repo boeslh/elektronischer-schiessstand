@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Meisterschaften – Schießstand</title>
+<style>
+:root{--bg:#12161b;--panel:#1b222b;--line:#2b3542;--text:#dce4ec;--dim:#75879a;--acc:#4ab8a0;--warn:#ffb347;--err:#e05c5c}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;min-height:100vh}
+header{border-bottom:1px solid var(--line);padding:12px 20px;display:flex;align-items:center;gap:14px}
+header a{color:var(--dim);text-decoration:none;font-size:13px}
+header a:hover{color:var(--text)}
+header h1{font-size:19px;font-weight:700}
+main{padding:20px;max-width:1400px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:16px;margin-bottom:14px}
+.card h2{font-size:10px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim);margin-bottom:12px}
+.card h3{font-size:14px;margin-bottom:8px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;color:var(--dim);font-weight:500;padding:5px 6px;font-size:.76rem;border-bottom:1px solid var(--line)}
+td{padding:5px 6px;font-size:.82rem;border-bottom:1px solid #1e2530;vertical-align:middle}
+tr:hover td{background:#1e2530}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+button{background:#1e2a38;border:1px solid var(--line);border-radius:6px;color:var(--acc);font-size:.8rem;padding:6px 12px;cursor:pointer}
+button:hover{background:#263545}
+button.sec{color:var(--text)}
+button.del{background:#2a1a1a;border-color:#4a2a2a;color:var(--err)}
+button.small{font-size:.72rem;padding:2px 7px}
+button:disabled{opacity:.45;cursor:default}
+input,select,textarea{background:#111;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:5px 8px;font-size:.82rem}
+input[type=checkbox]{width:auto}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;flex-wrap:wrap}
+.tab{background:none;border:none;border-bottom:2px solid transparent;border-radius:0;color:var(--dim);padding:8px 14px;font-size:.85rem}
+.tab.active{color:var(--acc);border-bottom-color:var(--acc)}
+.pane{display:none}.pane.active{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px 16px}
+.grid label{display:block;font-size:.74rem;color:var(--dim);margin-bottom:3px}
+.grid input,.grid select{width:100%}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.dim{color:var(--dim);font-size:.76rem}
+.badge{border-radius:10px;padding:1px 8px;font-size:.7rem;font-weight:600;white-space:nowrap}
+.b-lokal{background:#1a3a2a;color:var(--acc)}.b-fremd{background:#3a2a1a;color:var(--warn)}
+.b-ak{background:#3a1a2a;color:#e0a0c0}
+.b-planned{background:#2a2a3a;color:#a0a0d0}.b-running{background:#1a3a2a;color:var(--acc)}.b-finished{background:#1e2530;color:var(--dim)}.b-archived{background:#1a1a1a;color:#555}
+.dg-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.dg-head h3{margin:0}
+td input.lane{width:56px}
+td.warn input{border-color:var(--warn)}
+.res-ok{color:var(--acc)}.res-run{color:var(--warn)}
+#ov{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-start;justify-content:center;z-index:50;padding-top:6vh}
+#ov .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(720px,94vw);max-height:86vh;overflow:auto}
+#ov h3{margin-bottom:12px}
+.msg{padding:8px 12px;border-radius:6px;margin:8px 0;font-size:.82rem}
+.msg.ok{background:#16302a;color:#9fe3cf}.msg.err{background:#3a1a1a;color:#ffb0b0}.msg.info{background:#1a2430;color:#a8c4e0}
+.lay td input{width:100%}
+.lay td.n input{width:64px}
+.chips span{display:inline-block;background:#1e2530;border-radius:10px;padding:1px 8px;margin:1px;font-size:.74rem}
+.place{font-weight:700;text-align:right;width:40px}
+tr.dim-row td{color:#b0a0b8}
+</style>
+</head>
+<body>
+<header>
+  <a href="/" id="back">← Startseite</a>
+  <h1 id="title">Meisterschaften</h1>
+</header>
+<main id="main"></main>
+
+<div id="ov"><div class="box" id="ovbox"></div></div>
+
+<script src="/role.js"></script>
+<script>
+const api = (path, opts) => fetch('/api' + path, opts).then(async r => {
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('Fehler ' + r.status));
+  return j;
+});
+const J = (method, body) => ({method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const STATUS = {planned:'Geplant', running:'Laufend', finished:'Abgeschlossen', archived:'Archiviert'};
+const WTAG = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+function fmtDT(iso) {
+  if (!iso) return 'ohne Zeit';
+  const d = new Date(iso);
+  return `${WTAG[d.getDay()]} ${d.toLocaleDateString('de-DE')} ${d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}`;
+}
+function toLocalInput(iso) {
+  if (!iso) return '';
+  const d = new Date(iso), p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+const fmtV = (v, dec) => dec ? v.toFixed(1) : String(Math.round(v));
+function ov(html) { $('ovbox').innerHTML = html; $('ov').style.display = 'flex'; }
+function ovClose() { $('ov').style.display = 'none'; }
+$('ov').addEventListener('mousedown', e => { if (e.target.id === 'ov') ovClose(); });
+
+// ═══ Liste ═══════════════════════════════════════════════════════════════
+async function showList() {
+  $('title').textContent = 'Meisterschaften';
+  const arch = params.get('archiv') === '1';
+  const list = await api('/meisterschaften' + (arch ? '?include_archived=1' : ''));
+  $('main').innerHTML = `
+    <div class="bar">
+      <button onclick="newMS()">+ Neue Meisterschaft</button>
+      <button class="sec" onclick="location.href='?vorlagen=1'">Urkunden-Vorlagen</button>
+      <label class="dim"><input type="checkbox" ${arch ? 'checked' : ''} onchange="location.href='?archiv='+(this.checked?1:0)"> Archivierte anzeigen</label>
+    </div>
+    <div class="card"><h2>Meisterschaften</h2>
+    <table><thead><tr><th>Name</th><th>Ebene</th><th>Datum</th><th>Ort</th><th class="num">Starts</th><th class="num">Durchgänge</th><th>Status</th></tr></thead>
+    <tbody>${list.map(m => `<tr style="cursor:pointer" onclick="location.href='?id=${m.id}'">
+      <td><strong>${esc(m.name)}</strong></td><td>${esc(EBENEN[m.ebene] || m.ebene)}</td>
+      <td>${esc(fmtRange(m.starts_on, m.ends_on))}</td><td>${esc(m.location)}</td>
+      <td class="num">${m.starter_count}</td><td class="num">${m.durchgang_count}</td>
+      <td><span class="badge b-${m.status}">${STATUS[m.status] || m.status}</span></td></tr>`).join('') ||
+      '<tr><td colspan="7" class="dim">Noch keine Meisterschaft angelegt.</td></tr>'}</tbody></table></div>`;
+}
+const EBENEN = {verein:'Vereinsmeisterschaft', gau:'Gaumeisterschaft', bezirk:'Bezirksmeisterschaft', land:'Landesmeisterschaft', bund:'Bundesmeisterschaft'};
+function fmtRange(a, b) {
+  const f = s => s ? new Date(s + 'T12:00').toLocaleDateString('de-DE') : '';
+  return a && b && a !== b ? `${f(a)} – ${f(b)}` : f(a || b);
+}
+function newMS() {
+  ov(`<h3>Neue Meisterschaft</h3>
+    <div class="grid">
+      <div><label>Name</label><input id="n-name" placeholder="z. B. Gaumeisterschaft 2026"></div>
+      <div><label>Ebene</label><select id="n-ebene">${Object.entries(EBENEN).map(([k,v]) => `<option value="${k}" ${k==='gau'?'selected':''}>${v}</option>`).join('')}</select></div>
+      <div><label>Sportjahr</label><input id="n-jahr" value="${new Date().getFullYear()}"></div>
+      <div><label>Beginn</label><input type="date" id="n-von"></div>
+    </div>
+    <div class="bar" style="margin-top:14px"><button onclick="createMS()">Anlegen</button><button class="sec" onclick="ovClose()">Abbrechen</button></div>`);
+  $('n-name').focus();
+}
+async function createMS() {
+  try {
+    const r = await api('/meisterschaften', J('POST', {name: $('n-name').value, ebene: $('n-ebene').value,
+      sportjahr: $('n-jahr').value, starts_on: $('n-von').value}));
+    location.href = '?id=' + r.id;
+  } catch (e) { alert(e.message); }
+}
+
+// ═══ Detail ══════════════════════════════════════════════════════════════
+let D = null, disciplines = [], classes = [], clubs = [], vorlagen = [], tab = params.get('tab') || 'allgemein';
+let filterDis = '', filterQ = '';
+
+async function loadDetail() {
+  D = await api('/meisterschaften/' + params.get('id'));
+  D.byId = {}; D.starter.forEach(s => D.byId[s.id] = s);
+}
+
+async function showDetail() {
+  [disciplines, classes, clubs] = await Promise.all([api('/disciplines'), api('/shooter-classes'), api('/clubs')]);
+  try { vorlagen = (await api('/ms-vorlagen')).vorlagen; } catch (e) { vorlagen = []; }
+  await loadDetail();
+  $('back').textContent = '← Meisterschaften'; $('back').href = '/meisterschaften';
+  $('title').textContent = D.meisterschaft.name;
+  const tabs = [['allgemein','Allgemein'],['import','Import'],['disziplinen','Disziplinen'],['planung','Durchgänge'],
+    ['mannschaften','Mannschaften'],['ergebnisse','Ergebnisse'],['urkunden','Urkunden']];
+  $('main').innerHTML = `<div class="tabs">${tabs.map(([k,v]) => `<button class="tab ${k===tab?'active':''}" data-t="${k}" onclick="setTab('${k}')">${v}</button>`).join('')}</div>
+    <div id="pane"></div>`;
+  render();
+}
+function setTab(t) {
+  tab = t;
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.t === t));
+  history.replaceState(null, '', `?id=${params.get('id')}&tab=${t}`);
+  render();
+}
+async function reload() { await loadDetail(); render(); }
+function render() {
+  ({allgemein: renderAllgemein, import: renderImport, disziplinen: renderDisziplinen, planung: renderPlanung,
+    mannschaften: renderMannschaften, ergebnisse: renderErgebnisse, urkunden: renderUrkunden})[tab]();
+}
+
+// ── Allgemein ────────────────────────────────────────────────────────────
+function renderAllgemein() {
+  const m = D.meisterschaft;
+  const vOpt = (art, sel) => `<option value="">– keine –</option>` + vorlagen.filter(v => v.art === art)
+    .map(v => `<option value="${v.id}" ${v.id === sel ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
+  $('pane').innerHTML = `<div class="card"><h2>Meisterschaft</h2><div class="grid">
+      <div><label>Name (erscheint auf Listen und Urkunden)</label><input id="f-name" value="${esc(m.name)}"></div>
+      <div><label>Ebene</label><select id="f-ebene">${Object.entries(EBENEN).map(([k,v]) => `<option value="${k}" ${k===m.ebene?'selected':''}>${v}</option>`).join('')}</select></div>
+      <div><label>Sportjahr</label><input id="f-jahr" value="${esc(m.sportjahr)}"></div>
+      <div><label>Veranstalter</label><input id="f-veranst" value="${esc(m.veranstalter)}"></div>
+      <div><label>Beginn</label><input type="date" id="f-von" value="${esc(m.starts_on)}"></div>
+      <div><label>Ende</label><input type="date" id="f-bis" value="${esc(m.ends_on)}"></div>
+      <div><label>Schießort (dieser Anlage)</label><input id="f-ort" value="${esc(m.location)}"></div>
+      <div><label>Schützen je Mannschaft (Standard, je Disziplin änderbar)</label><input type="number" min="1" max="10" id="f-ts" value="${m.team_size}"></div>
+      <div><label>Status</label><select id="f-status">${Object.entries(STATUS).map(([k,v]) => `<option value="${k}" ${k===m.status?'selected':''}>${v}</option>`).join('')}</select></div>
+      <div><label>Notizen</label><input id="f-notes" value="${esc(m.notes)}"></div>
+    </div></div>
+    <div class="card"><h2>Urkunden</h2><div class="grid">
+      <div><label>Vorlage Einzel</label><select id="f-ve">${vOpt('einzel', m.vorlage_einzel)}</select></div>
+      <div><label>Vorlage Mannschaft</label><select id="f-vm">${vOpt('mannschaft', m.vorlage_mannschaft)}</select></div>
+      <div><label>Urkunden für Platz 1 bis</label><input type="number" min="1" max="99" id="f-pl" value="${m.urkunde_plaetze}"></div>
+      <div><label>Ort der Urkunde</label><input id="f-uort" value="${esc(m.urkunde_ort)}"></div>
+      <div><label>Datum der Urkunde (leer = Druckdatum)</label><input type="date" id="f-udat" value="${esc(m.urkunde_datum)}"></div>
+      <div><label>Unterzeichner</label><input id="f-uname" value="${esc(m.urkunde_name)}"></div>
+    </div></div>
+    <div class="bar"><button onclick="saveMS()">Speichern</button>
+      <button class="del" onclick="deleteMS()">Meisterschaft löschen</button><span id="f-msg"></span></div>`;
+}
+async function saveMS() {
+  const body = {name: $('f-name').value, ebene: $('f-ebene').value, sportjahr: $('f-jahr').value, veranstalter: $('f-veranst').value,
+    starts_on: $('f-von').value, ends_on: $('f-bis').value, location: $('f-ort').value, team_size: +$('f-ts').value,
+    status: $('f-status').value, notes: $('f-notes').value, active: true, vorlage_einzel: $('f-ve').value,
+    vorlage_mannschaft: $('f-vm').value, urkunde_plaetze: +$('f-pl').value, urkunde_ort: $('f-uort').value,
+    urkunde_datum: $('f-udat').value, urkunde_name: $('f-uname').value};
+  try {
+    await api('/meisterschaften/' + D.meisterschaft.id, J('PUT', body));
+    await loadDetail(); $('title').textContent = D.meisterschaft.name;
+    $('f-msg').innerHTML = '<span class="res-ok">Gespeichert</span>';
+  } catch (e) { alert(e.message); }
+}
+async function deleteMS() {
+  if (!confirm('Meisterschaft mit allen Durchgängen, Starts und Mannschaften löschen?')) return;
+  try { await api('/meisterschaften/' + D.meisterschaft.id, {method: 'DELETE'}); location.href = '/meisterschaften'; }
+  catch (e) { alert(e.message); }
+}
+
+// ── Import ───────────────────────────────────────────────────────────────
+let impFile = null, impPrev = null;
+function renderImport() {
+  $('pane').innerHTML = `<div class="card"><h2>Import aus dem Planungsprogramm</h2>
+    <p class="dim" style="margin-bottom:10px">CSV-Datei des Planungsprogramms (Semikolon, mit Kopfzeile) oder Meyton-Starterliste (.txt) –
+      das Format wird erkannt. Schützen werden über die Passnummer, Vereine über die Vereinsnummer abgeglichen, fehlende angelegt.
+      Ein erneuter Import aktualisiert Durchgänge, Stände und Mannschaften; die Vorschau zeigt die Änderungen.</p>
+    <div class="bar"><input type="file" id="imp-file" accept=".csv,.txt,text/csv,text/plain"><button onclick="impPreview()">Vorschau</button></div>
+    <div id="imp-out"></div></div>`;
+}
+async function impPreview() {
+  impFile = $('imp-file').files[0];
+  if (!impFile) { alert('Bitte eine Datei wählen.'); return; }
+  const fd = new FormData(); fd.append('file', impFile); fd.append('mode', 'vorschau');
+  try { impPrev = await api(`/meisterschaften/${D.meisterschaft.id}/import`, {method: 'POST', body: fd}); }
+  catch (e) { $('imp-out').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
+  const p = impPrev;
+  const dOpt = sel => `<option value="">– wählen –</option>` + disciplines.map(d => `<option value="${d.id}" ${d.id===sel?'selected':''}>${esc(d.name)}</option>`).join('');
+  $('imp-out').innerHTML = `
+    <div class="msg info">${p.format === 'meyton' ? 'Meyton-Starterliste · ' : ''}${p.zeilen} Starts${p.meisterschaft ? ' · ' + esc(p.meisterschaft) + ' ' + esc(p.sportjahr) : ''} · ${p.durchgaenge} Durchgänge · ${p.mannschaften} Mannschaften ·
+      neu: ${p.neue_schuetzen} Schützen, ${p.neue_vereine} Vereine, ${p.neue_klassen} Klassen</div>
+    ${(p.hinweise||[]).map(h => `<div class="msg err" style="background:#33281a;color:#ffd9a0">${esc(h)}</div>`).join('')}
+    ${impDiff('Neue Starts', p.neu, 'werden angelegt')}
+    ${impDiff('Umgeplant', p.umgeplant, 'Durchgang bzw. Stand ändert sich')}
+    ${impDiff('Mannschaft geändert', p.mannschaft, '')}
+    ${impDiff('Nicht in der Datei', p.fehlend, 'diese Starts bleiben unverändert – bei Bedarf in der Planung entfernen', true)}
+    <h3 style="margin-top:12px">Disziplinen zuordnen</h3>
+    <table><thead><tr><th>Nr</th><th>Disziplin (Ausschreibung)</th><th class="num">Starts</th><th>eigene Disziplin</th></tr></thead><tbody>
+    ${p.disziplinen.map((d,i) => `<tr><td>${esc(d.ext_no)}</td><td>${esc(d.name)}</td><td class="num">${d.anzahl}</td>
+      <td><select id="imp-d${i}">${dOpt(d.discipline_id)}</select></td></tr>`).join('')}</tbody></table>
+    <div style="${(p.orte||[]).length ? '' : 'display:none'}"><h3 style="margin-top:12px">Schießorte</h3>
+    <table><thead><tr><th>an dieser Anlage</th><th>Ort</th><th class="num">Starts</th></tr></thead><tbody>
+    ${(p.orte||[]).map((o,i) => `<tr><td><input type="checkbox" id="imp-o${i}" ${o.lokal?'checked':''}></td><td>${esc(o.ort)}</td><td class="num">${o.anzahl}</td></tr>`).join('')}
+    </tbody></table>
+    <p class="dim" style="margin:6px 0 10px">Durchgänge an anderen Orten werden nicht auf die Stände gebracht; deren Ergebnisse lassen sich nachtragen.</p></div>
+    <div style="height:10px"></div>
+    <button onclick="impRun()">Importieren</button>`;
+}
+function impDiff(title, list, hint, warn) {
+  if (!list || !list.length) return '';
+  return `<details class="card" style="margin-top:8px"${list.length <= 12 ? ' open' : ''}><summary style="cursor:pointer">
+      <strong${warn ? ' style="color:var(--warn)"' : ''}>${esc(title)}: ${list.length}</strong>${hint ? ' <span class="dim">– ' + esc(hint) + '</span>' : ''}</summary>
+    <ul style="margin:6px 0 0 18px;font-size:.85rem">${list.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`;
+}
+async function impRun() {
+  const z = {disziplinen: {}, lokale_orte: []};
+  impPrev.disziplinen.forEach((d,i) => { z.disziplinen[d.ext_no] = $('imp-d'+i).value; });
+  (impPrev.orte||[]).forEach((o,i) => { if ($('imp-o'+i).checked) z.lokale_orte.push(o.ort); });
+  if (Object.values(z.disziplinen).some(v => !v)) { alert('Bitte jeder Disziplin eine eigene Disziplin zuordnen.'); return; }
+  const fd = new FormData(); fd.append('file', impFile); fd.append('mode', 'import'); fd.append('zuordnung', JSON.stringify(z));
+  try {
+    const r = await api(`/meisterschaften/${D.meisterschaft.id}/import`, {method: 'POST', body: fd});
+    await loadDetail();
+    $('imp-out').innerHTML = `<div class="msg ok">Importiert: ${r.starter} Starts (${r.neue_starter} neu), ${r.durchgaenge} neue Durchgänge,
+      ${r.mannschaften} neue Mannschaften, ${r.neue_schuetzen} neue Schützen, ${r.neue_vereine} neue Vereine, ${r.neue_klassen} neue Klassen.</div>
+      ${(r.hinweise||[]).map(h => `<div class="msg err" style="background:#33281a;color:#ffd9a0">${esc(h)}</div>`).join('')}`;
+  } catch (e) { alert(e.message); }
+}
+
+// ── Disziplinen ──────────────────────────────────────────────────────────
+function renderDisziplinen() {
+  const dOpt = sel => disciplines.map(d => `<option value="${d.id}" ${d.id===sel?'selected':''}>${esc(d.name)}</option>`).join('');
+  const row = (d, i) => `<tr>
+    <td><input id="dz-no${i}" value="${esc(d.ext_no)}" style="width:70px"></td>
+    <td><input id="dz-name${i}" value="${esc(d.name)}"></td>
+    <td><select id="dz-disc${i}">${dOpt(d.discipline_id)}</select></td>
+    <td><input id="dz-en${i}" value="${esc(d.export_name)}" placeholder="${esc(d.name)}"></td>
+    <td><input id="dz-ei${i}" value="${esc(d.export_id)}" style="width:100px" placeholder="${esc(d.ext_no)}"></td>
+    <td><input id="dz-ts${i}" type="number" min="1" max="10" value="${d.team_size || ''}" placeholder="${D.meisterschaft.team_size}" style="width:60px" title="Schützen je Mannschaft – leer = wie die Meisterschaft"></td>
+    <td class="num">${d.starter_count ?? ''}</td>
+    <td><button class="small" onclick="saveDis(${i})">Speichern</button>
+      ${d.id && !d.starter_count ? `<button class="small del" onclick="delDis('${d.id}')">✕</button>` : ''}</td></tr>`;
+  D._dis = [...D.disziplinen, {id:'', ext_no:'', name:'', discipline_id: disciplines[0]?.id, export_name:'', export_id:''}];
+  $('pane').innerHTML = `<div class="card"><h2>Disziplinen der Ausschreibung</h2>
+    <table class="lay"><thead><tr><th>Nr</th><th>Name</th><th>eigene Disziplin (Schusszahl, Wertung)</th><th>Name im XML-Export</th><th>ID im XML-Export</th><th>Schützen je Mannschaft</th><th class="num">Starts</th><th></th></tr></thead>
+    <tbody>${D._dis.map(row).join('')}</tbody></table>
+    <p class="dim" style="margin-top:8px">Die letzte Zeile legt eine neue Disziplin an. Export-Name und -ID gehen in die XML-Ergebnisliste für das Planungsprogramm (leer = Name bzw. Nummer).
+      Schützen je Mannschaft: leer = wie die Meisterschaft; Mix und Mehrkampf werden beim Import mit 2 angelegt.</p></div>
+    <div class="card" id="kl-card"><h2>Mannschaftsklassen</h2><div class="dim">lädt …</div></div>`;
+  renderKlassen();
+}
+
+// Zuordnung Einzelklasse -> Mannschaftsklasse je Disziplin (für alle
+// Meisterschaften; Meyton-Starterliste, migrations/117)
+async function renderKlassen() {
+  let list = [];
+  try { list = await api('/ms-klassen'); } catch (e) { $('kl-card').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
+  const exts = D.disziplinen.map(d => d.ext_no);
+  const mine = list.filter(k => exts.includes(k.ext_no));
+  const clsByCode = Object.fromEntries(classes.map(c => [c.code, c]));
+  const cOpt = sel => `<option value="">–</option>` + classes.filter(c => c.code).map(c => `<option value="${esc(c.code)}" ${c.code === sel ? 'selected' : ''}>${esc(c.code)} ${esc(c.name)}</option>`).join('');
+  const disName = e => (D.disziplinen.find(d => d.ext_no === e) || {}).name || e;
+  window._kl = mine;
+  $('kl-card').innerHTML = `<h2>Mannschaftsklassen</h2>
+    <p class="dim" style="margin-bottom:8px">In welcher Mannschaftsklasse ein Schütze je Disziplin startet. Die Meyton-Starterliste nennt nur „Verein 1“;
+      stellt ein Verein in einer Disziplin Mannschaften verschiedener Klassen (z. B. Damen und Damen III), trennt diese Zuordnung sie.
+      Gilt für alle Meisterschaften, jeder CSV-Import aus dem Planungsprogramm ergänzt sie.</p>
+    <table class="lay"><thead><tr><th>Disziplin</th><th>Einzelklasse</th><th>Mannschaftsklasse</th><th></th></tr></thead><tbody>
+    ${mine.map((k, i) => `<tr><td>${esc(k.ext_no)} ${esc(disName(k.ext_no))}</td>
+      <td>${esc(k.class_code)} ${esc(k.class_name || (clsByCode[k.class_code] || {}).name || '')}</td>
+      <td><select onchange="saveKlasse('${esc(k.ext_no)}','${esc(k.class_code)}',this.value)">${cOpt(k.team_class_code)}</select></td>
+      <td><button class="small del" onclick="delKlasse('${esc(k.ext_no)}','${esc(k.class_code)}')">✕</button></td></tr>`).join('')
+      || '<tr><td colspan="4" class="dim">Für die Disziplinen dieser Meisterschaft ist noch nichts zugeordnet.</td></tr>'}
+    <tr><td><select id="kl-ext">${D.disziplinen.map(d => `<option value="${esc(d.ext_no)}">${esc(d.ext_no)} ${esc(d.name)}</option>`).join('')}</select></td>
+      <td><select id="kl-cls">${cOpt('')}</select></td><td><select id="kl-tcls">${cOpt('')}</select></td>
+      <td><button class="small" onclick="saveKlasse($('kl-ext').value,$('kl-cls').value,$('kl-tcls').value)">Hinzufügen</button></td></tr>
+    </tbody></table>`;
+}
+async function saveKlasse(ext, cls, tcls) {
+  if (!ext || !cls || !tcls) { alert('Disziplin, Einzelklasse und Mannschaftsklasse wählen.'); return; }
+  try { await api('/ms-klassen', J('PUT', {ext_no: ext, class_code: cls, team_class_code: tcls})); renderKlassen(); }
+  catch (e) { alert(e.message); }
+}
+async function delKlasse(ext, cls) {
+  try { await api(`/ms-klassen?ext_no=${encodeURIComponent(ext)}&class_code=${encodeURIComponent(cls)}`, {method: 'DELETE'}); renderKlassen(); }
+  catch (e) { alert(e.message); }
+}
+async function saveDis(i) {
+  const d = D._dis[i];
+  const body = {ext_no: $('dz-no'+i).value, name: $('dz-name'+i).value, discipline_id: $('dz-disc'+i).value,
+    export_name: $('dz-en'+i).value, export_id: $('dz-ei'+i).value, team_size: +$('dz-ts'+i).value || 0};
+  try {
+    await api(`/meisterschaften/${D.meisterschaft.id}/disziplinen` + (d.id ? '/' + d.id : ''), J(d.id ? 'PUT' : 'POST', body));
+    await reload();
+  } catch (e) { alert(e.message); }
+}
+async function delDis(id) {
+  try { await api(`/meisterschaften/${D.meisterschaft.id}/disziplinen/${id}`, {method: 'DELETE'}); await reload(); }
+  catch (e) { alert(e.message); }
+}
+
+// ── Durchgänge / Planung ─────────────────────────────────────────────────
+const AK_LBL = {ak: 'AK', mitarbeiter: 'AK · Mitarbeiter'};
+const akBadge = ak => ak ? ` <span class="badge b-ak" title="${ak === 'ak' ? 'außer Konkurrenz – am Ende der Liste, ohne Platz' : 'AK eines Mitarbeiters – wird normal gewertet'}">${AK_LBL[ak]}</span>` : '';
+const akOpt = sel => `<option value="" ${!sel?'selected':''}>normale Wertung</option><option value="ak" ${sel==='ak'?'selected':''}>AK – außer Konkurrenz (ohne Platz, am Ende)</option><option value="mitarbeiter" ${sel==='mitarbeiter'?'selected':''}>AK Mitarbeiter (normal gewertet)</option>`;
+function resultCell(s) {
+  if (s.active_lane) return `<span class="res-run">schießt (Stand ${s.active_lane}) · ${s.shot_count}/${s.match_shots}</span>`;
+  if (!s.shot_count) return '<span class="dim">–</span>';
+  const v = fmtV(s.decimal ? s.total_decimal : s.total_rings, s.decimal);
+  return `<span class="${s.shot_count >= s.match_shots ? 'res-ok' : 'res-run'}">${v}</span> <span class="dim">(${s.shot_count})</span>`;
+}
+function renderPlanung() {
+  const dg = D.durchgaenge;
+  const match = s => (!filterDis || s.ms_disziplin_id === filterDis) &&
+    (!filterQ || (s.last_name + ' ' + s.first_name + ' ' + s.club_name + ' ' + s.start_no).toLowerCase().includes(filterQ.toLowerCase()));
+  const dgOpt = sel => `<option value="">– ungeplant –</option>` + dg.map(d => `<option value="${d.id}" ${d.id===sel?'selected':''}>${esc(fmtDT(d.starts_at))} · DG ${d.nr}${d.lokal?'':' · '+esc(d.ort)}</option>`).join('');
+  const block = (d, list) => {
+    const lanes = {}; list.forEach(s => { if (s.lane_no) lanes[s.lane_no] = (lanes[s.lane_no] || 0) + 1; });
+    const rows = list.sort((a,b) => (a.lane_no||999) - (b.lane_no||999) || a.last_name.localeCompare(b.last_name)).map(s => `<tr>
+      <td class="${lanes[s.lane_no] > 1 ? 'warn' : ''}"><input class="lane" type="number" min="0" value="${s.lane_no || ''}" title="${lanes[s.lane_no] > 1 ? 'Stand doppelt belegt' : 'Stand'}" onchange="setStarter('${s.id}', {lane_no: +this.value})"></td>
+      <td>${esc(s.start_no)}</td><td><strong>${esc(s.last_name)}, ${esc(s.first_name)}</strong>${akBadge(s.ak)}</td><td>${esc(s.club_name)}</td>
+      <td>${esc(s.disziplin_name)}</td><td>${esc(s.class_name)}</td><td>${esc(s.team_name)}</td><td>${resultCell(s)}</td>
+      <td><select onchange="setStarter('${s.id}', {durchgang_id: this.value})" style="max-width:190px">${dgOpt(s.durchgang_id)}</select></td>
+      <td style="white-space:nowrap"><button class="small sec" onclick="editStarter('${s.id}')">✎</button>
+        <button class="small sec" title="Ergebnis eingeben (z. B. anderer Schießort)" onclick="resultForm('${s.id}')">Ergebnis</button>
+        <button class="small del" onclick="delStarter('${s.id}')">✕</button></td></tr>`).join('');
+    const dup = Object.values(lanes).some(n => n > 1);
+    const head = d ? `<div class="dg-head"><h3>${esc(fmtDT(d.starts_at))} · Durchgang ${d.nr}</h3>
+        <span class="badge ${d.lokal ? 'b-lokal' : 'b-fremd'}">${d.lokal ? 'an dieser Anlage' : esc(d.ort || 'anderer Ort')}</span>
+        <span class="dim">${list.length} Starts${d.notes ? ' · ' + esc(d.notes) : ''}</span>
+        ${dup ? '<span class="badge b-fremd">Stand doppelt belegt</span>' : ''}
+        <span style="flex:1"></span>
+        ${d.lokal ? `<button onclick="belegen('${d.id}')">▶ Stände belegen</button>` : ''}
+        <button class="small sec" onclick="editDG('${d.id}')">Bearbeiten</button>
+        <button class="small del" onclick="delDG('${d.id}')">✕</button></div>`
+      : `<div class="dg-head"><h3>Ungeplant</h3><span class="dim">${list.length} Starts ohne Durchgang</span></div>`;
+    return `<div class="card">${head}<table><thead><tr><th>Stand</th><th>SNr</th><th>Name</th><th>Verein</th><th>Disziplin</th><th>Klasse</th><th>Mannschaft</th><th>Ergebnis</th><th>Durchgang</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="10" class="dim">keine Starts</td></tr>'}</tbody></table><div id="bel-${d ? d.id : 'x'}"></div></div>`;
+  };
+  const byDG = {}; D.starter.filter(match).forEach(s => (byDG[s.durchgang_id || ''] ||= []).push(s));
+  $('pane').innerHTML = `<div class="bar">
+      <select onchange="filterDis=this.value;renderPlanung()"><option value="">Alle Disziplinen</option>${D.disziplinen.map(d => `<option value="${d.id}" ${d.id===filterDis?'selected':''}>${esc(d.name)}</option>`).join('')}</select>
+      <input placeholder="Name, Verein, SNr …" value="${esc(filterQ)}" oninput="filterQ=this.value;clearTimeout(window._fq);window._fq=setTimeout(()=>{renderPlanung();const i=document.querySelector('.bar input');i.focus();i.setSelectionRange(i.value.length,i.value.length)},300)">
+      <button onclick="editDG('')">+ Durchgang</button><button onclick="editStarter('')">+ Start</button>
+      <button class="sec" onclick="reload()">↻ Aktualisieren</button></div>
+    ${(byDG[''] || []).length ? block(null, byDG['']) : ''}
+    ${dg.filter(d => !filterDis && !filterQ || (byDG[d.id]||[]).length).map(d => block(d, byDG[d.id] || [])).join('')}
+    ${!dg.length && !D.starter.length ? '<div class="card dim">Noch keine Planung – Datei importieren oder Durchgänge und Starts anlegen.</div>' : ''}`;
+}
+function starterBody(s, patch) {
+  return Object.assign({ms_disziplin_id: s.ms_disziplin_id, class_id: s.class_id, team_class_id: s.team_class_id,
+    club_id: s.club_id, start_no: s.start_no, durchgang_id: s.durchgang_id, lane_no: s.lane_no, ak: s.ak}, patch);
+}
+async function setStarter(id, patch) {
+  try { await api(`/meisterschaften/${D.meisterschaft.id}/starter/${id}`, J('PUT', starterBody(D.byId[id], patch))); await reload(); }
+  catch (e) { alert(e.message); await reload(); }
+}
+async function delStarter(id) {
+  const s = D.byId[id];
+  if (!confirm(`Start von ${s.first_name} ${s.last_name} (${s.disziplin_name}) entfernen?`)) return;
+  try { await api(`/meisterschaften/${D.meisterschaft.id}/starter/${id}`, {method: 'DELETE'}); await reload(); }
+  catch (e) { alert(e.message); }
+}
+async function belegen(dgID) {
+  const d = D.durchgaenge.find(x => x.id === dgID);
+  if (!confirm(`Durchgang ${d.nr} (${fmtDT(d.starts_at)}): alle Starts auf ihre Stände bringen?`)) return;
+  try {
+    const r = await api(`/meisterschaften/${D.meisterschaft.id}/durchgaenge/${dgID}/belegen`, {method: 'POST'});
+    await reload();
+    const ok = r.ergebnis.filter(x => x.ok).length, bad = r.ergebnis.filter(x => !x.ok);
+    const el = $('bel-' + dgID);
+    if (el) el.innerHTML = `<div class="msg ${bad.length ? 'err' : 'ok'}">${ok} Stände belegt.${bad.length ? '<br>' + bad.map(b => `${esc(b.name)} (Stand ${b.lane_no || '–'}): ${esc(b.message)}`).join('<br>') : ''}</div>`;
+  } catch (e) { alert(e.message); }
+}
+function editDG(id) {
+  const d = D.durchgaenge.find(x => x.id === id) || {nr: (D.durchgaenge.reduce((m,x) => Math.max(m,x.nr), 0) + 1), starts_at:'', ort: D.meisterschaft.location, lokal: true, notes: ''};
+  ov(`<h3>${id ? 'Durchgang bearbeiten' : 'Neuer Durchgang'}</h3><div class="grid">
+    <div><label>Nummer</label><input type="number" id="dg-nr" value="${d.nr}"></div>
+    <div><label>Beginn</label><input type="datetime-local" id="dg-at" value="${toLocalInput(d.starts_at)}"></div>
+    <div><label>Ort</label><input id="dg-ort" value="${esc(d.ort)}"></div>
+    <div><label>&nbsp;</label><label style="color:var(--text);font-size:.82rem"><input type="checkbox" id="dg-lokal" ${d.lokal?'checked':''}> an dieser Anlage</label></div>
+    <div style="grid-column:1/-1"><label>Notiz</label><input id="dg-notes" value="${esc(d.notes)}"></div></div>
+    <div class="bar" style="margin-top:14px"><button onclick="saveDG('${id}')">Speichern</button><button class="sec" onclick="ovClose()">Abbrechen</button></div>`);
+}
+async function saveDG(id) {
+  const body = {nr: +$('dg-nr').value, starts_at: $('dg-at').value, ort: $('dg-ort').value, lokal: $('dg-lokal').checked, notes: $('dg-notes').value};
+  try { await api(`/meisterschaften/${D.meisterschaft.id}/durchgaenge` + (id ? '/' + id : ''), J(id ? 'PUT' : 'POST', body)); ovClose(); await reload(); }
+  catch (e) { alert(e.message); }
+}
+async function delDG(id) {
+  if (!confirm('Durchgang löschen? Die Starts bleiben als „ungeplant“ erhalten.')) return;
+  try { await api(`/meisterschaften/${D.meisterschaft.id}/durchgaenge/${id}`, {method: 'DELETE'}); await reload(); }
+  catch (e) { alert(e.message); }
+}
+const clsOpt = sel => `<option value="">–</option>` + classes.map(c => `<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.code)} ${esc(c.name)}</option>`).join('');
+function editStarter(id) {
+  const s = D.byId[id] || {ms_disziplin_id: filterDis || D.disziplinen[0]?.id, class_id:'', team_class_id:'', club_id:'', start_no:'', durchgang_id:'', lane_no:0, ak:''};
+  if (!D.disziplinen.length) { alert('Bitte zuerst eine Disziplin anlegen (Reiter Disziplinen).'); return; }
+  ov(`<h3>${id ? 'Start bearbeiten: ' + esc(s.first_name + ' ' + s.last_name) : 'Neuer Start'}</h3>
+    ${id ? '' : `<div style="margin-bottom:10px"><label class="dim">Schütze</label><br>
+      <input id="st-q" placeholder="Name oder Passnummer" style="width:60%" oninput="clearTimeout(window._sq);window._sq=setTimeout(searchShooter,250)">
+      <input type="hidden" id="st-shooter"><div id="st-hits" style="margin-top:6px"></div></div>`}
+    <div class="grid">
+      <div><label>Disziplin</label><select id="st-dis">${D.disziplinen.map(d => `<option value="${d.id}" ${d.id===s.ms_disziplin_id?'selected':''}>${esc(d.name)}</option>`).join('')}</select></div>
+      <div><label>Klasse (Einzel)</label><select id="st-cls">${clsOpt(s.class_id)}</select></div>
+      <div><label>Mannschaftsklasse</label><select id="st-tcls">${clsOpt(s.team_class_id)}</select></div>
+      <div><label>Verein (für den Start)</label><select id="st-club"><option value="">– Verein des Schützen –</option>${clubs.map(c => `<option value="${c.id}" ${c.id===s.club_id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+      <div><label>Startnummer</label><input id="st-no" value="${esc(s.start_no)}"></div>
+      <div><label>Durchgang</label><select id="st-dg"><option value="">– ungeplant –</option>${D.durchgaenge.map(d => `<option value="${d.id}" ${d.id===s.durchgang_id?'selected':''}>${esc(fmtDT(d.starts_at))} · DG ${d.nr}</option>`).join('')}</select></div>
+      <div><label>Stand</label><input type="number" min="0" id="st-lane" value="${s.lane_no || ''}"></div>
+      <div style="grid-column:span 2"><label>Wertung</label><select id="st-ak">${akOpt(s.ak)}</select></div>
+    </div>
+    <div class="bar" style="margin-top:14px"><button onclick="saveStarter('${id}')">Speichern</button><button class="sec" onclick="ovClose()">Abbrechen</button></div>`);
+}
+async function searchShooter() {
+  const q = $('st-q').value.trim();
+  if (q.length < 2) { $('st-hits').innerHTML = ''; return; }
+  const r = await api(`/shooters/list?q=${encodeURIComponent(q)}&page=1&page_size=12`);
+  $('st-hits').innerHTML = (r.shooters || []).map(s => `<div style="cursor:pointer;padding:3px 0" onclick="pickShooter('${s.id}', this)">
+    <strong>${esc(s.last_name)}, ${esc(s.first_name)}</strong> <span class="dim">${esc(s.pass_no || '')} · ${esc(s.club_name || '')} · ${esc(s.birth_date || '')}</span></div>`).join('') || '<span class="dim">kein Treffer</span>';
+}
+function pickShooter(id, el) {
+  $('st-shooter').value = id; $('st-q').value = el.querySelector('strong').textContent; $('st-hits').innerHTML = '';
+}
+async function saveStarter(id) {
+  const body = {shooter_id: id ? '' : $('st-shooter').value, ms_disziplin_id: $('st-dis').value, class_id: $('st-cls').value,
+    team_class_id: $('st-tcls').value, club_id: $('st-club').value, start_no: $('st-no').value, durchgang_id: $('st-dg').value,
+    lane_no: +$('st-lane').value || 0, ak: $('st-ak').value};
+  if (!id && !body.shooter_id) { alert('Bitte einen Schützen auswählen.'); return; }
+  try { await api(`/meisterschaften/${D.meisterschaft.id}/starter` + (id ? '/' + id : ''), J(id ? 'PUT' : 'POST', body)); ovClose(); await reload(); }
+  catch (e) { alert(e.message); }
+}
+function resultForm(id) {
+  const s = D.byId[id], n = Math.max(1, Math.ceil((s.match_shots || 10) / (s.shots_per_series || 10)));
+  ov(`<h3>Ergebnis: ${esc(s.first_name + ' ' + s.last_name)} – ${esc(s.disziplin_name)}</h3>
+    <p class="dim" style="margin-bottom:10px">Serienwerte (${s.shots_per_series} Schuss je Serie, ${s.decimal ? 'Zehntel' : 'Ringe'}).
+      Für Durchgänge an einem anderen Schießort oder zur Korrektur. Ein vorhandenes Ergebnis wird ersetzt.</p>
+    <div class="grid">${Array.from({length: n}, (_, i) => `<div><label>Serie ${i+1}</label><input id="rs-${i}" inputmode="decimal"></div>`).join('')}</div>
+    <div class="bar" style="margin-top:14px"><button onclick="saveResult('${id}', ${n})">Speichern</button><button class="sec" onclick="ovClose()">Abbrechen</button></div>`);
+}
+async function saveResult(id, n) {
+  const s = D.byId[id], shots = [];
+  for (let i = 0; i < n; i++) {
+    const raw = $('rs-' + i).value.trim().replace(',', '.');
+    if (raw === '') continue;
+    const v = +raw;
+    if (isNaN(v)) { alert(`Serie ${i+1}: keine Zahl`); return; }
+    const cnt = Math.min(s.shots_per_series || 10, (s.match_shots || 10) - i * (s.shots_per_series || 10));
+    shots.push(s.decimal ? {decimal: v, count: cnt, series_no: i + 1} : {ring: Math.round(v), count: cnt, series_no: i + 1});
+  }
+  if (!shots.length) { alert('Bitte mindestens eine Serie eingeben.'); return; }
+  const send = confirm => api(`/meisterschaften/${D.meisterschaft.id}/starter/${id}/ergebnis`, J('POST', {granularity: 'series', shots, confirm_overwrite: confirm}));
+  try { await send(!!s.shot_count); ovClose(); await reload(); }
+  catch (e) { alert(e.message); }
+}
+
+// ── Mannschaften ─────────────────────────────────────────────────────────
+// Schützen je Mannschaft in einer Disziplin (eigene Größe, sonst Meisterschaft)
+const tsOf = disID => (D.disziplinen.find(d => d.id === disID) || {}).team_size_eff || D.meisterschaft.team_size;
+function renderMannschaften() {
+  const groups = {};
+  D.mannschaften.forEach(t => (groups[t.disziplin_name + ' · ' + (t.class_name || 'ohne Klasse')] ||= []).push(t));
+  const name = id => { const s = D.byId[id]; return s ? `${s.first_name} ${s.last_name}` : '?'; };
+  $('pane').innerHTML = `<div class="bar"><button onclick="editTeam('')">+ Mannschaft</button>
+      <span class="dim">Je Mannschaft Schützen derselben Disziplin (Anzahl je Disziplin, Standard ${D.meisterschaft.team_size}). Änderungen jederzeit vor dem Durchgang möglich.</span></div>
+    ${Object.keys(groups).sort().map(g => `<div class="card"><h3>${esc(g)}</h3><table>
+      <thead><tr><th>Nr</th><th>Mannschaft</th><th>Verein</th><th>Schützen</th><th></th></tr></thead><tbody>
+      ${groups[g].map(t => `<tr><td>${t.team_no || ''}</td><td><strong>${esc(t.name)}</strong></td><td>${esc(t.club_name)}</td>
+        <td class="chips">${t.members.map(m => `<span>${esc(name(m))}</span>`).join('') || '<span class="dim">keine</span>'}
+          ${t.members.length < tsOf(t.ms_disziplin_id) ? `<span style="background:#3a2a1a;color:var(--warn)">unvollständig</span>` : ''}</td>
+        <td style="white-space:nowrap"><button class="small sec" onclick="editTeam('${t.id}')">✎</button>
+          <button class="small del" onclick="delTeam('${t.id}')">✕</button></td></tr>`).join('')}</tbody></table></div>`).join('') ||
+      '<div class="card dim">Keine Mannschaften.</div>'}`;
+}
+function editTeam(id) {
+  const t = D.mannschaften.find(x => x.id === id) || {name:'', team_no: 1, club_id:'', class_id:'', ms_disziplin_id: D.disziplinen[0]?.id, members: []};
+  window._team = {id, members: [...t.members]};
+  ov(`<h3>${id ? 'Mannschaft bearbeiten' : 'Neue Mannschaft'}</h3><div class="grid">
+    <div><label>Disziplin</label><select id="tm-dis" onchange="teamCandidates()">${D.disziplinen.map(d => `<option value="${d.id}" ${d.id===t.ms_disziplin_id?'selected':''}>${esc(d.name)}</option>`).join('')}</select></div>
+    <div><label>Mannschaftsklasse</label><select id="tm-cls">${clsOpt(t.class_id)}</select></div>
+    <div><label>Verein</label><select id="tm-club" onchange="teamCandidates()"><option value="">–</option>${clubs.map(c => `<option value="${c.id}" ${c.id===t.club_id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+    <div><label>Nummer</label><input type="number" min="1" id="tm-no" value="${t.team_no || ''}"></div>
+    <div style="grid-column:1/-1"><label>Name (leer = Verein + Nummer)</label><input id="tm-name" value="${esc(t.name)}"></div></div>
+    <h3 style="margin-top:14px">Schützen <span class="dim" id="tm-count"></span></h3><div id="tm-cand"></div>
+    <div class="bar" style="margin-top:14px"><button onclick="saveTeam()">Speichern</button><button class="sec" onclick="ovClose()">Abbrechen</button></div>`);
+  teamCandidates();
+}
+function teamCandidates() {
+  const dis = $('tm-dis').value, club = $('tm-club').value, sel = window._team.members;
+  const list = D.starter.filter(s => s.ms_disziplin_id === dis && s.ak !== 'ak' && (!club || s.club_id === club || sel.includes(s.id)));
+  $('tm-cand').innerHTML = list.map(s => `<label style="display:block;padding:2px 0"><input type="checkbox" ${sel.includes(s.id)?'checked':''}
+      onchange="toggleMember('${s.id}', this.checked)"> ${esc(s.last_name)}, ${esc(s.first_name)}
+      <span class="dim">${esc(s.class_name)} · ${esc(s.club_name)}${s.team_id && s.team_id !== window._team.id ? ' · in ' + esc(s.team_name) : ''}</span></label>`).join('')
+    || '<span class="dim">Keine Starts in dieser Disziplin' + (club ? ' für diesen Verein' : '') + '.</span>';
+  $('tm-count').textContent = `(${sel.length} von ${tsOf(dis)})`;
+}
+function toggleMember(id, on) {
+  const m = window._team.members;
+  if (on && !m.includes(id)) m.push(id);
+  if (!on) m.splice(m.indexOf(id), 1);
+  $('tm-count').textContent = `(${m.length} von ${tsOf($('tm-dis').value)})`;
+}
+async function saveTeam() {
+  const t = window._team;
+  const body = {name: $('tm-name').value, team_no: +$('tm-no').value || 0, club_id: $('tm-club').value, class_id: $('tm-cls').value,
+    ms_disziplin_id: $('tm-dis').value, members: t.members};
+  try { await api(`/meisterschaften/${D.meisterschaft.id}/mannschaften` + (t.id ? '/' + t.id : ''), J(t.id ? 'PUT' : 'POST', body)); ovClose(); await reload(); }
+  catch (e) { alert(e.message); }
+}
+async function delTeam(id) {
+  if (!confirm('Mannschaft löschen? Die Starts bleiben erhalten.')) return;
+  try { await api(`/meisterschaften/${D.meisterschaft.id}/mannschaften/${id}`, {method: 'DELETE'}); await reload(); }
+  catch (e) { alert(e.message); }
+}
+
+// ── Ergebnisse ───────────────────────────────────────────────────────────
+let ERG = [], ergKey = '';
+async function renderErgebnisse() {
+  $('pane').innerHTML = '<div class="dim">lädt …</div>';
+  ERG = await api(`/meisterschaften/${D.meisterschaft.id}/ergebnisse`);
+  if (!ERG.find(g => g.key === ergKey)) ergKey = ERG[0]?.key || '';
+  const label = g => `${g.art === 'mannschaft' ? 'Mannschaft · ' : ''}${g.disziplin} · ${g.klasse || 'ohne Klasse'}`;
+  const base = `/api/meisterschaften/${D.meisterschaft.id}`;
+  $('pane').innerHTML = `<div class="bar">
+      <select id="erg-sel" onchange="ergKey=this.value;drawErg()" style="min-width:320px">${ERG.map(g => `<option value="${g.key}" ${g.key===ergKey?'selected':''}>${esc(label(g))}</option>`).join('')}</select>
+      <button onclick="window.open('${base}/ergebnisse.pdf?gruppe='+encodeURIComponent(ergKey))">📄 PDF dieser Liste</button>
+      <button class="sec" onclick="window.open('${base}/ergebnisse.pdf?art=einzel')">📄 alle Einzellisten</button>
+      <button class="sec" onclick="window.open('${base}/ergebnisse.pdf?art=mannschaft')">📄 alle Mannschaftslisten</button>
+      <button class="sec" onclick="location.href='${base}/ergebnisse.xml'">⬇ XML-Export (Einzel)</button>
+      <button onclick="manuellForm()">+ Ergebnis manuell erfassen</button>
+      <button class="sec" onclick="renderErgebnisse()">↻</button></div><div id="erg-out"></div>`;
+  drawErg();
+}
+function drawErg() {
+  const g = ERG.find(x => x.key === ergKey);
+  if (!g) { $('erg-out').innerHTML = '<div class="card dim">Noch keine Starts.</div>'; return; }
+  const n = Math.max(1, g.series_n), ser = list => Array.from({length: n}, (_, i) => `<td class="num">${list && list[i] != null ? fmtV(list[i], g.decimal) : ''}</td>`).join('');
+  const sh = Array.from({length: n}, (_, i) => `<th class="num">${i+1}</th>`).join('');
+  let body;
+  if (g.art === 'einzel') {
+    body = `<table><thead><tr><th class="num">Platz</th><th>SNr</th><th>Name</th><th>Verein</th><th>PNr</th>${sh}<th class="num">Total</th><th class="num">10er</th></tr></thead><tbody>
+      ${g.einzel.map(e => `<tr${e.ak === 'ak' ? ' class="dim-row"' : ''}><td class="place">${e.ak === 'ak' ? 'AK' : e.place ? e.place + '.' : '–'}</td><td>${esc(e.start_no)}</td><td><strong>${esc(e.last_name)}, ${esc(e.first_name)}</strong>${e.ak === 'mitarbeiter' ? akBadge(e.ak) : ''}</td>
+        <td>${esc(e.club_name)}</td><td>${esc(e.pass_no)}</td>${ser(e.series)}
+        <td class="num"><strong>${e.shots ? fmtV(e.total, g.decimal) : '–'}</strong>${e.shots && !e.complete ? ' <span class="res-run" title="unvollständig">*</span>' : ''}</td>
+        <td class="num">${e.shots && e.tens_known ? e.tens : ''}</td></tr>`).join('')}</tbody></table>`;
+  } else {
+    body = `<table><thead><tr><th class="num">Platz</th><th>Mannschaft / Schütze</th><th>Nr / PNr</th>${sh}<th class="num">Total</th><th class="num">10er</th></tr></thead><tbody>
+      ${g.mannschaften.map(t => `<tr><td class="place">${t.place ? t.place + '.' : '–'}</td><td><strong>${esc(t.name)}</strong></td><td>${t.team_no || ''}</td>${ser(t.series)}
+        <td class="num"><strong>${t.series.length ? fmtV(t.total, g.decimal) : '–'}</strong>${t.series.length && !t.complete ? ' <span class="res-run" title="unvollständig">*</span>' : ''}</td><td class="num">${t.series.length ? t.tens : ''}</td></tr>
+        ${(t.mitglieder || []).map(e => `<tr><td></td><td style="padding-left:22px">${esc(e.last_name)}, ${esc(e.first_name)}</td><td class="dim">${esc(e.pass_no)}</td>${ser(e.series)}
+          <td class="num">${e.shots ? fmtV(e.total, g.decimal) : '–'}</td><td class="num dim">${e.shots && e.tens_known ? e.tens : ''}</td></tr>`).join('')}`).join('')}</tbody></table>`;
+  }
+  $('erg-out').innerHTML = `<div class="card"><h3>${g.art === 'mannschaft' ? 'Mannschaft · ' : ''}${esc(g.disziplin)} · ${esc(g.klasse)}</h3>
+    <div class="dim" style="margin-bottom:8px">${g.durchgaenge.map(fmtDT).join(' · ')} · Wertung in ${g.decimal ? 'Zehntel' : 'Ringen'}</div>${body}
+    <p class="dim" style="margin-top:8px">Gleichstand: bessere letzte Serie, dann vorletzte usw., danach die meisten Zehner. * = unvollständig.
+      AK = außer Konkurrenz (am Ende, ohne Platz); AK von Mitarbeitern wird normal gewertet.</p></div>`;
+}
+
+// ── Ergebnis manuell erfassen (in der Regel AK) ──────────────────────────
+function manuellForm() {
+  if (!D.disziplinen.length) { alert('Bitte zuerst eine Disziplin anlegen (Reiter Disziplinen).'); return; }
+  const g = ERG.find(x => x.key === ergKey), dis = g && g.art === 'einzel' ? g.key.split(':')[1] : D.disziplinen[0].id;
+  const cls = g && g.art === 'einzel' ? (g.key.split(':')[2] || '') : '';
+  ov(`<h3>Ergebnis manuell erfassen</h3>
+    <p class="dim" style="margin-bottom:10px">Für Starts außer Konkurrenz (AK) oder Ergebnisse von anderen Schießorten.
+      Ist der Schütze in der Disziplin schon gemeldet, wird sein Start verwendet und ein vorhandenes Ergebnis ersetzt.</p>
+    <div style="margin-bottom:6px"><label class="dim">Schütze (Name oder Passnummer suchen)</label><br>
+      <input id="st-q" placeholder="Name oder Passnummer" style="width:60%" oninput="$('st-shooter').value='';clearTimeout(window._sq);window._sq=setTimeout(searchShooter,250)">
+      <input type="hidden" id="st-shooter"><div id="st-hits" style="margin-top:6px"></div>
+      <label style="font-size:.82rem"><input type="checkbox" id="mn-neu" onchange="$('mn-neu-box').style.display=this.checked?'grid':'none'"> neuer Schütze (nicht in den Stammdaten)</label></div>
+    <div class="grid" id="mn-neu-box" style="display:none;margin-bottom:10px">
+      <div><label>Nachname</label><input id="mn-ln"></div><div><label>Vorname</label><input id="mn-fn"></div>
+      <div><label>Geschlecht</label><select id="mn-g"><option value="">–</option><option value="M">männlich</option><option value="W">weiblich</option></select></div>
+      <div><label>Geburtsdatum</label><input type="date" id="mn-bd"></div>
+      <div><label>Passnummer</label><input id="mn-pn"></div>
+      <div><label>Verein</label><select id="mn-club"><option value="">–</option>${clubs.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div></div>
+    <div class="grid">
+      <div><label>Disziplin</label><select id="st-dis" onchange="manuellSerien()">${D.disziplinen.map(d => `<option value="${d.id}" ${d.id===dis?'selected':''}>${esc(d.name)}</option>`).join('')}</select></div>
+      <div><label>Klasse</label><select id="st-cls">${clsOpt(cls)}</select></div>
+      <div><label>Verein (für den Start)</label><select id="st-club"><option value="">– Verein des Schützen –</option>${clubs.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
+      <div><label>Wertung</label><select id="st-ak">${akOpt('ak')}</select></div></div>
+    <h3 style="margin-top:12px">Serien <span class="dim" id="mn-info"></span></h3><div class="grid" id="mn-ser"></div>
+    <div class="bar" style="margin-top:14px"><button onclick="saveManuell()">Speichern</button><button class="sec" onclick="ovClose()">Abbrechen</button></div>`);
+  manuellSerien();
+}
+function manuellDis() { return D.disziplinen.find(d => d.id === $('st-dis').value) || {}; }
+function manuellSerien() {
+  const d = manuellDis(), sps = d.shots_per_series || 10, n = Math.max(1, Math.ceil((d.match_shots || 10) / sps));
+  $('mn-info').textContent = `(${d.match_shots || '?'} Schuss, ${sps} je Serie, ${d.decimal_scoring ? 'Zehntel' : 'Ringe'})`;
+  $('mn-ser').innerHTML = Array.from({length: n}, (_, i) => `<div><label>Serie ${i+1}</label><input id="rs-${i}" inputmode="decimal"></div>`).join('');
+}
+async function saveManuell() {
+  const d = manuellDis(), sps = d.shots_per_series || 10, ms = d.match_shots || 10, n = Math.max(1, Math.ceil(ms / sps)), shots = [];
+  for (let i = 0; i < n; i++) {
+    const raw = $('rs-' + i).value.trim().replace(',', '.');
+    if (raw === '') continue;
+    const v = +raw;
+    if (isNaN(v)) { alert(`Serie ${i+1}: keine Zahl`); return; }
+    const cnt = Math.min(sps, ms - i * sps);
+    shots.push(d.decimal_scoring ? {decimal: v, count: cnt, series_no: i + 1} : {ring: Math.round(v), count: cnt, series_no: i + 1});
+  }
+  if (!shots.length) { alert('Bitte mindestens eine Serie eingeben.'); return; }
+  const neu = $('mn-neu').checked;
+  const body = {shooter_id: neu ? '' : $('st-shooter').value, ms_disziplin_id: d.id, class_id: $('st-cls').value,
+    club_id: $('st-club').value, ak: $('st-ak').value, granularity: 'series', shots, confirm_overwrite: false};
+  if (neu) {
+    body.neu = {last_name: $('mn-ln').value, first_name: $('mn-fn').value, gender: $('mn-g').value,
+      birth_date: $('mn-bd').value, pass_no: $('mn-pn').value, club_id: $('mn-club').value};
+    if (!body.club_id) body.club_id = body.neu.club_id;
+  } else if (!body.shooter_id) { alert('Bitte einen Schützen auswählen oder „neuer Schütze“ ankreuzen.'); return; }
+  const url = `/meisterschaften/${D.meisterschaft.id}/manuell`;
+  try {
+    try { await api(url, J('POST', body)); }
+    catch (e) {
+      if (!/überschreib|vorhanden|bereits/i.test(e.message) || !confirm(e.message + '\n\nVorhandenes Ergebnis ersetzen?')) throw e;
+      body.confirm_overwrite = true; await api(url, J('POST', body));
+    }
+    ovClose(); await reload();
+  } catch (e) { alert(e.message); }
+}
+
+// ── Urkunden ─────────────────────────────────────────────────────────────
+async function renderUrkunden() {
+  if (!ERG.length) { try { ERG = await api(`/meisterschaften/${D.meisterschaft.id}/ergebnisse`); } catch (e) {} }
+  const m = D.meisterschaft;
+  const vOpt = art => vorlagen.filter(v => v.art === art).map(v => `<option value="${v.id}" ${(art==='einzel'?m.vorlage_einzel:m.vorlage_mannschaft)===v.id?'selected':''}>${esc(v.name)}</option>`).join('');
+  $('pane').innerHTML = `<div class="card"><h2>Urkunden drucken</h2><div class="grid">
+      <div><label>Art</label><select id="u-art" onchange="urkSel()"><option value="einzel">Einzelurkunden</option><option value="mannschaft">Mannschaftsurkunden</option></select></div>
+      <div><label>Ergebnisliste</label><select id="u-grp"></select></div>
+      <div><label>Vorlage</label><select id="u-vor"></select></div>
+      <div><label>Platz 1 bis</label><input type="number" min="1" id="u-bis" value="${m.urkunde_plaetze}"></div>
+      <div><label>&nbsp;</label><label style="color:var(--text);font-size:.82rem"><input type="checkbox" id="u-bg" checked> mit Hintergrund (weißes Papier)</label></div>
+    </div>
+    <div class="bar" style="margin-top:14px"><button onclick="urkPDF()">📄 Urkunden erzeugen</button>
+      <button class="sec" onclick="location.href='?vorlagen=1'">Vorlagen bearbeiten</button></div>
+    <p class="dim">Ohne Hintergrund wird nur der Text gedruckt – für vorgedrucktes Urkundenpapier. Ort, Datum, Unterzeichner und Standard-Vorlagen: Reiter Allgemein.</p></div>`;
+  window._vOpt = vOpt;
+  urkSel();
+}
+function urkSel() {
+  const art = $('u-art').value;
+  const label = g => `${g.disziplin} · ${g.klasse || 'ohne Klasse'}`;
+  $('u-grp').innerHTML = '<option value="">alle Listen</option>' + ERG.filter(g => g.art === art).map(g => `<option value="${g.key}">${esc(label(g))}</option>`).join('');
+  $('u-vor').innerHTML = window._vOpt(art) || '<option value="">– keine Vorlage –</option>';
+}
+function urkPDF() {
+  const q = new URLSearchParams({art: $('u-art').value, gruppe: $('u-grp').value, vorlage: $('u-vor').value, bis: $('u-bis').value, hintergrund: $('u-bg').checked ? '1' : '0'});
+  if (!$('u-vor').value) { alert('Bitte zuerst eine Urkunden-Vorlage anlegen.'); return; }
+  window.open(`/api/meisterschaften/${D.meisterschaft.id}/urkunden.pdf?` + q);
+}
+
+// ═══ Vorlagen ════════════════════════════════════════════════════════════
+let VL = null, curV = null;
+async function showVorlagen() {
+  $('back').textContent = '← Meisterschaften'; $('back').href = '/meisterschaften';
+  $('title').textContent = 'Urkunden-Vorlagen';
+  VL = await api('/ms-vorlagen');
+  const sel = params.get('v') || (curV && curV.id) || VL.vorlagen[0]?.id;
+  curV = VL.vorlagen.find(v => v.id === sel) || null;
+  $('main').innerHTML = `<div style="display:grid;grid-template-columns:260px 1fr;gap:14px;align-items:start">
+    <div class="card"><h2>Vorlagen</h2>
+      ${VL.vorlagen.map(v => `<div style="padding:5px 0;cursor:pointer;${curV && v.id===curV.id?'color:var(--acc);font-weight:600':''}" onclick="pickV('${v.id}')">${esc(v.name)} <span class="dim">· ${v.art === 'mannschaft' ? 'Mannschaft' : 'Einzel'}</span></div>`).join('') || '<div class="dim">noch keine</div>'}
+      <div class="bar" style="margin-top:10px"><button class="small" onclick="newV('einzel')">+ Einzel</button><button class="small" onclick="newV('mannschaft')">+ Mannschaft</button></div>
+      <h2 style="margin-top:16px">Schriften</h2>
+      <div class="dim" style="margin-bottom:6px">${VL.schriften.map(esc).join(', ')}</div>
+      <input type="file" id="font-file" accept=".ttf" style="width:100%"><button class="small" style="margin-top:6px" onclick="uploadFont()">TrueType-Schrift hochladen</button>
+    </div>
+    <div id="v-ed">${curV ? '' : '<div class="card dim">Vorlage wählen oder anlegen.</div>'}</div></div>`;
+  if (curV) drawV();
+}
+function pickV(id) { history.replaceState(null, '', '?vorlagen=1&v=' + id); params.set('v', id); showVorlagen(); }
+async function newV(art) {
+  const name = prompt('Name der Vorlage', art === 'mannschaft' ? 'Mannschaftsurkunde' : 'Einzelurkunde');
+  if (!name) return;
+  try { const r = await api('/ms-vorlagen', J('POST', {name, art, font: 'Times'})); pickV(r.id); }
+  catch (e) { alert(e.message); }
+}
+const PH = '{meisterschaft} {ebene} {jahr} {disziplin} {klasse} {platz} {ergebnis} {einheit} {name} {vorname} {nachname} {verein} {mannschaft} {datum} {ort} {unterzeichner} {veranstalter}';
+function drawV() {
+  const v = curV;
+  $('v-ed').innerHTML = `<div class="card"><h2>${v.art === 'mannschaft' ? 'Mannschaftsurkunde' : 'Einzelurkunde'}</h2><div class="grid">
+      <div><label>Name</label><input id="v-name" value="${esc(v.name)}"></div>
+      <div><label>Schrift</label><select id="v-font">${VL.schriften.map(f => `<option ${f===v.font?'selected':''}>${esc(f)}</option>`).join('')}</select></div>
+      <div><label>Hintergrund (JPEG, PNG oder PDF)</label><input type="file" id="v-bg" accept="image/jpeg,image/png,application/pdf"></div>
+      <div><label>&nbsp;</label><button class="small" onclick="uploadBG()">Hintergrund hochladen</button>
+        ${v.has_bg ? `<button class="small del" onclick="delBG()">entfernen</button>` : ''}</div></div>
+    ${v.has_bg ? `<p class="dim" style="margin-top:8px">Hintergrund vorhanden – <a href="/api/ms-vorlagen/${v.id}/hintergrund" target="_blank" style="color:var(--acc)">ansehen</a>, Wirkung siehe Vorschau.</p>` : '<p class="dim" style="margin-top:8px">Kein Hintergrund – nur Text (vorgedrucktes Papier).</p>'}
+    </div>
+    <div class="card"><h2>Textzeilen (A4 hochkant, 210 × 297 mm)</h2>
+    <table class="lay"><thead><tr><th>Text</th><th>Höhe mm</th><th>Größe pt</th><th>Stil</th><th>Ausrichtung</th><th>Rand mm</th><th></th></tr></thead>
+    <tbody>${v.layout.map((l, i) => `<tr>
+      <td><input id="l-t${i}" value="${esc(l.text)}"></td>
+      <td class="n"><input type="number" step="0.5" id="l-y${i}" value="${l.y}"></td>
+      <td class="n"><input type="number" step="0.5" id="l-s${i}" value="${l.size}"></td>
+      <td><select id="l-st${i}">${['','B','I','BI'].map(s => `<option value="${s}" ${s===(l.style||'')?'selected':''}>${({'':'normal',B:'fett',I:'kursiv',BI:'fett kursiv'})[s]}</option>`).join('')}</select></td>
+      <td><select id="l-a${i}">${['C','L','R'].map(a => `<option value="${a}" ${a===(l.align||'C')?'selected':''}>${({C:'Mitte',L:'links',R:'rechts'})[a]}</option>`).join('')}</select></td>
+      <td class="n"><input type="number" step="1" id="l-x${i}" value="${l.x || 0}"></td>
+      <td><button class="small del" onclick="layDel(${i})">✕</button></td></tr>`).join('')}</tbody></table>
+    <p class="dim" style="margin-top:8px">Platzhalter: ${esc(PH)}.${v.art === 'mannschaft' ? ' Die Zeile <b>{mitglieder}</b> setzt je Schütze Name (links ab „Rand“) und Ergebnis (rechts), Zeilenabstand aus der Größe.' : ''}
+      Höhe = Abstand der Zeilenmitte vom oberen Rand. Bei einer hochgeladenen Schrift gilt der Stil nicht – für fett die fette Schriftdatei als eigene Schrift hochladen.</p>
+    <div class="bar" style="margin-top:10px">
+      <button class="small" onclick="layAdd()">+ Zeile</button><button class="small sec" onclick="layStd()">Standard-Layout laden</button></div>
+    <div class="bar" style="margin-top:6px">
+      <button onclick="saveV()">Speichern</button>
+      <button class="sec" onclick="saveV(true, 1)">Vorschau mit Hintergrund</button>
+      <button class="sec" onclick="saveV(true, 0)">Vorschau nur Text</button>
+      <span style="flex:1"></span><button class="del" onclick="delV()">Vorlage löschen</button></div></div>`;
+}
+function readLayout() {
+  return curV.layout.map((_, i) => ({text: $('l-t'+i).value, y: +$('l-y'+i).value, size: +$('l-s'+i).value,
+    style: $('l-st'+i).value, align: $('l-a'+i).value, x: +$('l-x'+i).value}));
+}
+function layAdd() { curV.layout = readLayout(); curV.layout.push({text: '', y: 250, size: 14, style: '', align: 'C', x: 0}); drawV(); }
+function layDel(i) { curV.layout = readLayout(); curV.layout.splice(i, 1); drawV(); }
+function layStd() { if (confirm('Textzeilen durch das Standard-Layout ersetzen?')) { curV.layout = JSON.parse(JSON.stringify(VL.standard[curV.art])); drawV(); } }
+async function saveV(preview, bg) {
+  curV.layout = readLayout();
+  try {
+    await api('/ms-vorlagen/' + curV.id, J('PUT', {name: $('v-name').value, art: curV.art, font: $('v-font').value, layout: curV.layout}));
+    curV.name = $('v-name').value; curV.font = $('v-font').value;
+    if (preview) window.open(`/api/ms-vorlagen/${curV.id}/vorschau.pdf?hintergrund=${bg}&t=${Date.now()}`);
+    else showVorlagen();
+  } catch (e) { alert(e.message); }
+}
+async function uploadBG() {
+  const f = $('v-bg').files[0]; if (!f) { alert('Bitte eine Datei wählen.'); return; }
+  curV.layout = readLayout();
+  await api('/ms-vorlagen/' + curV.id, J('PUT', {name: $('v-name').value, art: curV.art, font: $('v-font').value, layout: curV.layout})).catch(() => {});
+  const fd = new FormData(); fd.append('file', f);
+  try { await api(`/ms-vorlagen/${curV.id}/hintergrund`, {method: 'POST', body: fd}); showVorlagen(); }
+  catch (e) { alert(e.message); }
+}
+async function delBG() {
+  try { await api(`/ms-vorlagen/${curV.id}/hintergrund`, {method: 'DELETE'}); showVorlagen(); } catch (e) { alert(e.message); }
+}
+async function delV() {
+  if (!confirm('Vorlage löschen?')) return;
+  try { await api('/ms-vorlagen/' + curV.id, {method: 'DELETE'}); curV = null; params.delete('v'); history.replaceState(null, '', '?vorlagen=1'); showVorlagen(); }
+  catch (e) { alert(e.message); }
+}
+async function uploadFont() {
+  const f = $('font-file').files[0]; if (!f) { alert('Bitte eine .ttf-Datei wählen.'); return; }
+  const fd = new FormData(); fd.append('file', f);
+  try { const r = await api('/ms-schriften', {method: 'POST', body: fd}); alert('Schrift „' + r.name + '“ hochgeladen.'); showVorlagen(); }
+  catch (e) { alert(e.message); }
+}
+
+// ═══ Start ═══════════════════════════════════════════════════════════════
+(async () => {
+  try {
+    if (params.get('vorlagen')) await showVorlagen();
+    else if (params.get('id')) await showDetail();
+    else await showList();
+  } catch (e) { $('main').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+})();
+</script>
+</body>
+</html>

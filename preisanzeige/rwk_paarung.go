@@ -19,6 +19,7 @@ import (
 type rundeStechen struct {
 	No        int
 	Shot      bool
+	Missed    bool // kein Schuss abgegeben, zaehlt 0
 	Ring      int
 	Decimal   float64
 	SessionID string
@@ -31,8 +32,14 @@ func attachRundeStechen(ctx context.Context, pool *pgxpool.Pool, eventID string,
 	}
 	rows, err := pool.Query(ctx, `
 		SELECT se.starter_id::text, se.stechen_no, se.id::text, sh.ring IS NOT NULL,
+		       -- wie server/rwk_stechen.go stechenMissedSQL
+		       (sh.ring IS NULL AND (se.status::text = 'finished' OR (
+		         COALESCE(ev.time_mode, (SELECT default_time_mode FROM app_settings WHERE id=1), 'soft') = 'hard'
+		         AND now() > COALESCE(se.time_started_at, se.started_at) + make_interval(secs =>
+		           CASE WHEN se.stechen_no = 1 THEN 120 ELSE 0 END + 50 + COALESCE(se.time_bonus_s, 0) + 5)))),
 		       COALESCE(sh.ring, 0), COALESCE(sh.decimal_value, 0)::float8
 		FROM sessions se
+		JOIN events ev ON ev.id = se.event_id
 		LEFT JOIN LATERAL (
 			SELECT COALESCE(corrected_ring, ring) AS ring,
 			       COALESCE(corrected_decimal_value, decimal_value) AS decimal_value
@@ -51,7 +58,7 @@ func attachRundeStechen(ctx context.Context, pool *pgxpool.Pool, eventID string,
 	for rows.Next() {
 		var sid string
 		var s rundeStechen
-		if rows.Scan(&sid, &s.No, &s.SessionID, &s.Shot, &s.Ring, &s.Decimal) == nil {
+		if rows.Scan(&sid, &s.No, &s.SessionID, &s.Shot, &s.Missed, &s.Ring, &s.Decimal) == nil {
 			by[sid] = append(by[sid], s)
 		}
 	}
@@ -61,10 +68,13 @@ func attachRundeStechen(ctx context.Context, pool *pgxpool.Pool, eventID string,
 }
 
 // decideRundeStechen: wie server/rwk_stechen.go decideStechen - die ersten
-// drei Stechschuesse in der Wertung der Disziplin, danach Zehntel.
-func decideRundeStechen(h, g []rundeStechen, isDecimal bool) int {
+// drei Stechschuesse in vollen Ringen, danach Zehntel; keine Abgabe zaehlt 0.
+func decideRundeStechen(h, g []rundeStechen) int {
 	val := func(s rundeStechen) float64 {
-		if isDecimal || s.No > 3 {
+		switch {
+		case s.Missed || !s.Shot:
+			return 0
+		case s.No > 3:
 			return s.Decimal
 		}
 		return float64(s.Ring)
@@ -81,7 +91,7 @@ func decideRundeStechen(h, g []rundeStechen, isDecimal bool) int {
 				gs = &g[i]
 			}
 		}
-		if hs == nil || gs == nil || !hs.Shot || !gs.Shot {
+		if hs == nil || gs == nil || !(hs.Shot || hs.Missed) || !(gs.Shot || gs.Missed) {
 			return -1
 		}
 		if hv, gv := val(*hs), val(*gs); hv != gv {
@@ -161,7 +171,7 @@ func computeRundePaarung(entries []rundeEntry, heimID, gastID string, isDecimal 
 				res.GastPts++
 			case p.Heim != nil && p.Gast != nil:
 				// Gleichstand: Stechschuesse entscheiden
-				switch decideRundeStechen(p.Heim.Stechen, p.Gast.Stechen, isDecimal) {
+				switch decideRundeStechen(p.Heim.Stechen, p.Gast.Stechen) {
 				case 0:
 					p.Leader = 0
 					res.HeimPts++

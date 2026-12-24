@@ -47,6 +47,7 @@ type serverTiming struct {
 	SightingTimeS int    `json:"sighting_time_s"`
 	MatchTimeS    int    `json:"match_time_s"`
 	BonusS        int    `json:"bonus_s"`
+	PrepS         int    `json:"prep_s"` // Vorbereitungszeit (Stechen): kein Schuss wird gewertet
 	StartMs       int64  `json:"start_ms"`
 	MatchStartMs  int64  `json:"match_start_ms"`
 	ServerNowMs   int64  `json:"server_now_ms"`
@@ -59,10 +60,20 @@ type TimerInfo struct {
 	Switch          string `json:"switch"` // individuell | zentral | automatisch
 	Separate        bool   `json:"separate"`
 	Started         bool   `json:"started"`
+	PrepDeadlineMs  int64  `json:"prep_deadline_ms,omitempty"`  // Ende der Vorbereitungszeit (Stechen)
 	ProbeDeadlineMs int64  `json:"probe_deadline_ms,omitempty"` // nur getrennte Zeiten
 	DeadlineMs      int64  `json:"deadline_ms,omitempty"`       // 0 = Wertungszeit laeuft noch nicht (zentral)
 	ProbeS          int    `json:"probe_s,omitempty"`           // fuer die Anzeige vor dem Start
 	TotalS          int    `json:"total_s,omitempty"`           // Gesamt- bzw. Wertungszeit inkl. Gutschrift
+	// Serien-Takt einer mehrteiligen Disziplin (series.go), nil = keiner
+	Series *SeriesInfo `json:"series,omitempty"`
+}
+
+// timerWithSeriesLocked: Uhr samt Serien-Takt fuer die Anzeige.
+func (m *SessionManager) timerWithSeriesLocked() TimerInfo {
+	ti := m.timerLocked()
+	ti.Series = m.seriesInfoLocked()
+	return ti
 }
 
 func nowMs() int64 { return time.Now().UnixMilli() }
@@ -131,6 +142,11 @@ func (m *SessionManager) timerLocked() TimerInfo {
 		return ti
 	}
 	ti.Started = true
+	// Vorbereitungszeit (Stechschuss): die Schiesszeit beginnt danach
+	if t.PrepS > 0 {
+		ti.PrepDeadlineMs = start + int64(t.PrepS)*1000
+		start = ti.PrepDeadlineMs
+	}
 	if !ti.Separate {
 		ti.DeadlineMs = start + int64(ti.TotalS)*1000
 		return ti
@@ -166,6 +182,7 @@ func (m *SessionManager) probeExpiredSwitchLocked() bool {
 		return false
 	}
 	m.mode = ModeWertung
+	m.resetSeriesLocked()
 	m.web.RequestTargetChange("Probezeit abgelaufen")
 	m.wertungCount = 0
 	m.wertungShotsFired = 0
@@ -188,7 +205,12 @@ func (m *SessionManager) CheckTime() string {
 	ti := m.timerLocked()
 	now := nowMs()
 	reason, note := "", ""
+	sr, sn := m.checkSeriesLocked()
 	switch {
+	case sr != "":
+		reason, note = sr, sn
+	case ti.Started && ti.PrepDeadlineMs > 0 && now < ti.PrepDeadlineMs:
+		reason, note = "Vorbereitungszeit", "Vorbereitungszeit – nur Trockenschüsse, Schuss wird nicht gewertet"
 	case ti.Switch == SwitchZentral && !ti.Started:
 		reason, note = "Schießzeit noch nicht gestartet", "Schießzeit noch nicht gestartet – Schuss wird nicht gewertet"
 	case ti.Switch == SwitchZentral && m.mode == ModeProbe && now >= ti.ProbeDeadlineMs:

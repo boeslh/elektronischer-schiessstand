@@ -115,6 +115,12 @@
       bei Bedarf zusätzlich "Disziplinen"/"Konfigurationen"/"Stammdaten"
       mit auswählen.
     </div>
+    <div class="hint">
+      "Meisterschaften" umfasst alle Meisterschaften komplett - Angaben,
+      Disziplinen, Durchgänge, Starts, Mannschaften und Ergebnisse (ohne
+      Zeitraum) sowie die Urkunden-Vorlagen und Schriften. "Wettkämpfe" und
+      "Ergebnisse" enthalten keine Meisterschaften.
+    </div>
     <div class="cat-group" id="exp-cats"></div>
     <div class="toolbar">
       <button type="button" class="btn" id="btn-export" onclick="runExport()">Exportieren</button>
@@ -166,7 +172,9 @@
       angelegt. Existieren noch abhängige Daten aus einer nicht mit ausgewählten
       Kategorie (z.B. Wettkämpfe löschen, obwohl dazugehörige Ergebnisse bestehen
       bleiben sollen), wird die Löschung komplett abgebrochen - es wird dann nichts
-      verändert. Nur durchführen, wenn gerade kein Schießbetrieb läuft.
+      verändert. "Meisterschaften" löscht alle Meisterschaften samt Planung und
+      Ergebnissen (Urkunden-Vorlagen bleiben); "Wettkämpfe" und "Ergebnisse"
+      lassen Meisterschaften unangetastet. Nur durchführen, wenn gerade kein Schießbetrieb läuft.
     </div>
     <div class="cat-group" id="del-cats"></div>
     <div style="display:flex;gap:10px;align-items:center">
@@ -286,7 +294,8 @@ const CATEGORIES = [
   {id: 'wettkaempfe', label: 'Wettkämpfe'},
   {id: 'ergebnisse', label: 'Ergebnisse', dates: true},
   {id: 'konfigurationen', label: 'Konfigurationen'},
-  {id: 'meisterschaften', label: 'Meisterschaften/Preisschießen', disabled: true},
+  {id: 'meisterschaften', label: 'Meisterschaften'},
+  {id: 'preisschiessen', label: 'Preisschießen', disabled: true},
 ];
 
 function renderCategoryGroup(prefix, excludeIds) {

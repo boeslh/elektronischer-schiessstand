@@ -131,19 +131,47 @@ am Stand selbst aus der Starterliste aus (siehe
 
 ### Stechschüsse
 
-Steht eine Paarung gleich, entscheiden einzelne Stechschüsse – je Paarung
-ein eigener Durchgang an den beiden Ständen der Schützen. Gestartet wird
-über die [Standsteuerung](02-standbetrieb.md#gemeinsame-standaktionen)
-(beide Stände markieren → **⚔ Stechschuss** oder über den Kasten „Stechen
-erforderlich“).
+Steht eine Paarung gleich, entscheiden einzelne Stechschüsse, bis der
+Gleichstand gebrochen ist. Gesteuert wird über den Kasten **„Stechen
+erforderlich“** in der [Standsteuerung](02-standbetrieb.md#gemeinsame-standaktionen).
 
-- Die ersten drei Stechschüsse zählen in der Wertung der Disziplin (Ringe
-  oder Zehntel), ab dem vierten wird immer in Zehntel verglichen.
+Ablauf:
+
+1. **Stand räumen:** Vor dem Aufruf zum Stechen verlassen alle Schützen den
+   Stand. Der Kasten weist darauf hin; die Schützen bleiben angemeldet, ihre
+   Ergebnisse bleiben an den Ständen stehen.
+2. **Paarung aufrufen:** Der Bediener wählt die Paarung und für beide
+   Schützen einen Stand. Angeboten werden freie Stände und die Stände der
+   beiden Schützen; Stände anderer Schützen bleiben unberührt. Gibt es mehrere Stechen, wird von hinten
+   nach vorne geschossen (Paarung 5 vor Paarung 4). Die Liste ist so
+   sortiert, die erste Paarung ist mit „als Nächstes“ markiert.
+3. **Stechschuss starten:** Mit **⚔ Stechschuss n starten** beginnt die
+   Zeit. Vor dem ersten Stechschuss hat die Paarung **2 Minuten
+   Vorbereitungszeit**, in der nur Trockenschüsse erlaubt sind. Ein Schuss
+   in dieser Zeit wird nicht gewertet. Danach hat jeder Stechschuss
+   **50 Sekunden**. Bei harter Schießzeit des Wettkampfs zählt ein Schuss
+   nach Ablauf nicht, sonst läuft der Countdown ohne Wirkung.
+4. Nach jedem Durchgang startet der Bediener den nächsten, bis die Paarung
+   entschieden ist.
+
+Wertung:
+
+- Stechschuss 1 bis 3 werden in **vollen Ringen** verglichen, auch in
+  Zehntel-Disziplinen, ab dem 4. Stechschuss in **Zehntel**.
 - Die Paarung ist entschieden, sobald in einem Durchgang ein Schütze besser
   ist; bei Gleichstand folgt der nächste Durchgang.
+- Kein Schuss zählt 0 („k. A.“): wenn die Zeit bei harter Schießzeit
+  abgelaufen ist oder der Stand ohne Schuss freigegeben wurde.
 - Jeder Stechschuss beginnt am Stand mit leerer Scheibe; das Ergebnis der
   Wertung bleibt unverändert. Stechschüsse erscheinen nicht als eigenes
   Ergebnis in der Ergebnisliste.
+- In der Auswertung und im Ergebnis-PDF stehen die Stechschüsse separat im Abschnitt **Stechen**:
+  je Paarung und Durchgang beide Schützen mit Wertung (Ringe/Zehntel) und
+  wer den Punkt bekommt.
+
+Der bisherige Weg über die Standaktionen (zwei Stände markieren →
+**⚔ Stechschuss**) funktioniert weiter, wenn die Schützen noch an ihren
+Ständen sitzen.
 
 ### Schießzeit und Umschalten Probe → Wertung
 
@@ -174,9 +202,9 @@ als „gespeicherte Auswertung“ ablegen:
 
 | Reiter | Auswertung |
 |---|---|
-| **Rundenwettkampf** | Mannschaftswertung mit der im Wettkampf festgelegten Anzahl der besten Schützen (vorbelegt, für gespeicherte Auswertungen änderbar); beim Paarungswettkampf zusätzlich die Paarungswertung mit Punkten, Mannschaftspunkt, Stechschüssen und Endstand |
+| **Rundenwettkampf** | nur die im Wettkampf eingestellte Wertungsart: Mannschaftswertung mit der festgelegten Anzahl der besten Schützen (vorbelegt, für gespeicherte Auswertungen änderbar) oder beim Paarungswettkampf die Paarungswertung mit Punkten, Mannschaftspunkt und Endstand sowie den Stechschüssen in einem eigenen Abschnitt; je Schütze nur der Wert der Disziplin (Ringe oder Zehntel) – am Bildschirm wie im PDF |
 | **Gruppenwettkampf** | Gruppenwertung nach Ringen, Zehnteln oder Teiler, mit wählbarer Besten-Anzahl je Gruppe |
-| **Meisterschaft** | Kreis-, Bezirks- und Landesmeisterschaften – *in Entwicklung* |
+| **Meisterschaft** | Verweis auf die Kachel Meisterschaften, siehe [Kapitel 14](14-meisterschaften.md) |
 | **Mannschaften Ringe** | Direktvergleich der Mannschaftsringe über mehrere Veranstaltungen – *in Entwicklung* |
 | **Variable Auswertung** | frei zusammengestellte Auswertung über alle Scheiben, siehe unten |
 
@@ -242,6 +270,13 @@ Bildschirm gehen zu müssen:
   Rundenwettkämpfe mit Mannschaftsergebnis, Hochrechnung (HR) und den
   Einzelergebnissen, im Wechsel alle 10 Sekunden (einstellbar). Die Farben
   der Mannschaften (bis zu 5 Paarungen / 10 Mannschaften) sind einstellbar.
+- **Meisterschaft:** Ergebnislisten einer
+  [Meisterschaft](14-meisterschaften.md#anzeige). Zur Auswahl stehen nur
+  angelegte Meisterschaften und ihre vorhandenen Listen (Disziplin · Klasse,
+  Einzel oder Mannschaft); keine Auswahl = alle Listen. Noch nicht
+  abgeschlossene Ergebnisse werden nach der Hochrechnung (HR) platziert.
+  Mehrere Listen sowie Listen, die nicht auf eine Seite passen, wechseln
+  nach der eingestellten Zeit (Standard 10 Sekunden).
 - **Preisschießen (Kiosk):** Ergebnislisten eines Preisschießens (auch
   „automatisch das aktuell markierte“)
 - **Spiel:** Spielbrett eines Spiels der Kachel [Spiele](12-spiele.md#anzeige)

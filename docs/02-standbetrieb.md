@@ -61,6 +61,7 @@ Aktionsleiste, deren Aktionen für alle markierten Stände gleichzeitig gelten:
 | Aktion | Wirkung |
 |---|---|
 | **⏱ Zeit starten** | Die Schießzeit läuft ab jetzt (siehe [Schießzeit](06-ergebnisse.md#schießzeit-und-umschalten-probe--wertung)) |
+| **▶ Serie starten** | Nächste Serie einer [mehrteiligen Disziplin](03-stammdaten.md#mehrteilige-disziplin) mit Serien-Takt (z. B. Mehrkampf) starten |
 | **Probe / Wertung** | Stände in die Probe bzw. die Wertung schalten – beim zentralen Umschalten der einzige Weg |
 | **Stände freigeben** | Sitzungen beenden; Stände im Preisschießmodus werden dabei aus der Selbstbedienung geholt |
 | **🔒 Bedienung sperren / 🔓 freigeben** | Bedienung an der Schützenanzeige sperren bzw. wieder erlauben |
@@ -72,8 +73,12 @@ sie aufgehoben wird.
 
 Steht in einem laufenden Paarungswettkampf eine Paarung nach allen
 Wertungsschüssen gleich, erscheint oben der Kasten **„Stechen
-erforderlich“** mit den Ständen der beiden Schützen und den Knöpfen
-**Stände markieren** und **Stechschuss n starten**.
+erforderlich“** mit dem Hinweis **Stand räumen** (die Schützen verlassen
+den Stand, ihre Ergebnisse bleiben stehen). Je Paarung wählt der Bediener
+die beiden Stände (frei oder die der beiden Schützen), an die die Schützen
+aufgerufen werden, und startet mit **⚔ Stechschuss n
+starten**. Bei mehreren Stechen ist die Liste von hinten nach vorne
+sortiert. Ablauf und Wertung siehe [Stechschüsse](06-ergebnisse.md#stechschüsse).
 
 
 ### Wettkampf-Schnellbelegung
@@ -151,11 +156,33 @@ dem Start erscheint die volle Zeit abgeblendet („nicht gestartet“ bzw. beim
 zentralen Umschalten „warten auf Start“). Nicht gewertete Schüsse kündigt die
 Anzeige mit einem Hinweis an.
 
+### Serien-Takt (Mehrkampf)
+
+Bei einer [mehrteiligen Disziplin](03-stammdaten.md#mehrteilige-disziplin)
+nennt die Kopfzeile den Teil („Teil 2/2 Schnellfeuer“), die Scheibe wechselt
+nach dem letzten Wertungsschuss eines Teils, ein Hinweis kündigt den nächsten
+Teil an. Über der Uhr steht der Serien-Takt:
+
+- vor dem Start „BEREIT“ mit dem Knopf **Serie starten** (beim zentralen
+  Umschalten „warten auf Start“ – gestartet wird in der Standsteuerung),
+- Präzision: Countdown der Serienzeit und „Schuss n / 5“,
+- Schnellfeuer: **ACHTUNG** (rot, Pause) und **FEUER** (grün, Feuerzeit) mit
+  Sekunden-Countdown, die Scheibe ist rot bzw. grün umrandet,
+- danach „Serie beendet“ bis zum nächsten Start. Bei Zeitmodus Hard stehen
+  verpasste Schnellfeuer-Fenster dann als Fehlschuss 0 in der Liste (Teiler
+  „Fehler“, kein Treffer auf der Scheibe).
+
+Die Anzeige-App zeigt dieselben Signale.
+
 ### Stechschuss
 
 Bei einem Stechschuss beginnt die Scheibe leer und zeigt nur diesen Schuss.
-Der Umschalter zeigt „STECHSCHUSS n“, ein roter Hinweis nennt den Durchgang
-und das unveränderte Gesamtergebnis der Wertung.
+Der Umschalter zeigt „STECHSCHUSS n“, ein roter Hinweis nennt den Durchgang,
+die Wertung (volle Ringe oder ab dem 4. Zehntel) und das unveränderte
+Gesamtergebnis der Wertung. Die Uhr zeigt vor dem ersten Stechschuss die
+Vorbereitungszeit („Vorbereitung · nur Trockenschüsse“, 2 Minuten), danach
+50 Sekunden Schießzeit. Ein Schuss in der Vorbereitungszeit wird nicht
+gewertet, die Anzeige weist darauf hin.
 
 ### Zoom
 

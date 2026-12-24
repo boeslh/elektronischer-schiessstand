@@ -92,6 +92,7 @@
           <option value="runde">Rundenwettkampf</option>
           <option value="preisschiessen">Preisschießen (Kiosk)</option>
           <option value="rwk_dynamisch">RWK-Dynamisch (belegte Stände + laufende Rundenwettkämpfe)</option>
+          <option value="meisterschaft">Meisterschaft (Ergebnislisten mit Hochrechnung)</option>
           <option value="spiel" disabled>Spiel (Belegung über die Kachel Spiele)</option>
         </select>
       </div>
@@ -169,6 +170,25 @@
           <button type="button" class="btn-reset" style="margin-top:8px" onclick="resetTeamColors()">Standardfarben</button>
         </div>
       </div>
+      <div id="type-fields-meisterschaft" style="display:none">
+        <div class="hint">Ergebnislisten einer Meisterschaft (Disziplin und Klasse, Einzel oder Mannschaft). Noch nicht
+          abgeschlossene Ergebnisse werden nach der Hochrechnung (HR) platziert. Mehrere Listen und Listen, die nicht auf
+          eine Seite passen, wechseln nach der eingestellten Zeit.</div>
+        <div class="field">
+          <label for="sf-ms">Meisterschaft</label>
+          <select id="sf-ms" onchange="renderMSGroups([])"><option value="">– wählen –</option></select>
+        </div>
+        <div class="field">
+          <label>Listen (Disziplin · Klasse)</label>
+          <div class="hint" style="margin-bottom:8px">Keine Auswahl = alle Listen der Meisterschaft. Reihenfolge wie hier aufgeführt.</div>
+          <div id="sf-ms-groups" class="ms-groups"></div>
+        </div>
+        <div class="field">
+          <label for="sf-ms-sec">Wechsel nach (Sekunden)</label>
+          <input type="number" id="sf-ms-sec" min="3" max="300" value="10">
+        </div>
+      </div>
+
       <div id="type-fields-preisschiessen" style="display:none">
         <div class="field">
           <label for="sf-ps">Preisschießen</label>
@@ -224,7 +244,7 @@ function showMsg(text, type) {
   setTimeout(() => el.style.display = 'none', 4000);
 }
 
-let slots = [], lanes = [], rundenWettkaempfe = [], preisschiessenListe = [];
+let slots = [], lanes = [], rundenWettkaempfe = [], preisschiessenListe = [], meisterschaften = [];
 
 async function loadAll() {
   [slots, lanes, rundenWettkaempfe, preisschiessenListe] = await Promise.all([
@@ -232,7 +252,9 @@ async function loadAll() {
     api('/lanes'),
     api('/competitions?type=runde'),
     api('/preisschiessen'),
-  ]);
+    api('/meisterschaften').catch(() => []),
+  ]).then(r => { meisterschaften = r[4] || []; return r.slice(0, 4); });
+  renderMSSelect();
   renderLaneChecks();
   renderEventSelect();
   renderPSSelect();
@@ -242,7 +264,7 @@ async function loadAll() {
 function renderSlotTable() {
   const tbody = document.getElementById('slot-tbody');
   tbody.innerHTML = '';
-  const typeLabel = {stand: 'Standanzeige', runde: 'Rundenwettkampf', preisschiessen: 'Preisschießen', rwk_dynamisch: 'RWK-Dynamisch', spiel: 'Spiel'};
+  const typeLabel = {stand: 'Standanzeige', runde: 'Rundenwettkampf', preisschiessen: 'Preisschießen', rwk_dynamisch: 'RWK-Dynamisch', spiel: 'Spiel', meisterschaft: 'Meisterschaft'};
   for (const s of slots) {
     const tr = document.createElement('tr');
     tr.className = 'slot-row';
@@ -295,8 +317,34 @@ function renderPSSelect() {
     preisschiessenListe.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
 }
 
+// Meisterschaft: nur angelegte Meisterschaften und ihre vorhandenen Listen
+function renderMSSelect() {
+  const sel = document.getElementById('sf-ms'), cur = sel.value;
+  sel.innerHTML = '<option value="">– wählen –</option>' +
+    meisterschaften.map(m => `<option value="${m.id}">${esc(m.name)}${m.starts_on ? ' (' + m.starts_on + ')' : ''}</option>`).join('');
+  sel.value = cur;
+}
+async function renderMSGroups(selected) {
+  const box = document.getElementById('sf-ms-groups'), id = document.getElementById('sf-ms').value;
+  if (!id) { box.innerHTML = '<span class="hint">Bitte zuerst eine Meisterschaft wählen.</span>'; return; }
+  box.innerHTML = '<span class="hint">lädt …</span>';
+  let groups = [];
+  try { groups = await api(`/meisterschaften/${id}/ergebnisse`); } catch (e) { box.innerHTML = `<span class="hint">${esc(e.message)}</span>`; return; }
+  const sel = new Set(selected || []);
+  // gewaehlte Listen in ihrer gespeicherten Reihenfolge zuerst
+  groups.sort((a, b) => {
+    const ia = (selected || []).indexOf(a.key), ib = (selected || []).indexOf(b.key);
+    return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib);
+  });
+  box.innerHTML = groups.map(g => `<label style="display:block;padding:2px 0"><input type="checkbox" value="${esc(g.key)}" ${sel.has(g.key) ? 'checked' : ''}>
+      ${g.art === 'mannschaft' ? 'Mannschaft · ' : ''}${esc(g.disziplin)} · ${esc(g.klasse || 'ohne Klasse')}
+      <span class="hint">(${g.art === 'mannschaft' ? (g.mannschaften || []).length + ' Mannschaften' : (g.einzel || []).length + ' Starts'})</span></label>`).join('')
+    || '<span class="hint">Diese Meisterschaft hat noch keine Starts.</span>';
+}
+
 function renderTypeFields() {
   const type = document.getElementById('sf-type').value;
+  document.getElementById('type-fields-meisterschaft').style.display = type === 'meisterschaft' ? 'block' : 'none';
   document.getElementById('type-fields-stand').style.display = type === 'stand' ? 'block' : 'none';
   document.getElementById('type-fields-runde').style.display = type === 'runde' ? 'block' : 'none';
   document.getElementById('type-fields-preisschiessen').style.display = type === 'preisschiessen' ? 'block' : 'none';
@@ -319,6 +367,9 @@ function newSlot() {
   document.getElementById('sf-rd-rotate').value = 10;
   document.getElementById('sf-rd-page').value = 10;
   document.getElementById('sf-rd-side').value = 18;
+  document.getElementById('sf-ms').value = '';
+  document.getElementById('sf-ms-sec').value = 10;
+  renderMSGroups([]);
   renderTeamColors(null);
   renderTypeFields();
 }
@@ -346,6 +397,10 @@ function editSlot(s) {
     document.getElementById('sf-rd-page').value = params.lane_page_seconds || 10;
     document.getElementById('sf-rd-side').value = params.side_percent || 18;
     renderTeamColors(params.team_colors);
+  } else if (s.type === 'meisterschaft') {
+    document.getElementById('sf-ms').value = params.meisterschaft_id || '';
+    document.getElementById('sf-ms-sec').value = params.seconds || 10;
+    renderMSGroups(params.gruppen || []);
   } else if (s.type === 'preisschiessen') {
     document.getElementById('sf-ps').value = params.preisschiessen_id || '';
     document.getElementById('sf-ps-kiosk').value = params.kiosk === 2 ? '2' : '1';
@@ -386,6 +441,14 @@ async function saveSlot(e) {
     params = { preisschiessen_id: psID, kiosk: parseInt(document.getElementById('sf-ps-kiosk').value, 10) || 1 };
   } else if (type === 'spiel') {
     params = spielParams || {};
+  } else if (type === 'meisterschaft') {
+    const msID = document.getElementById('sf-ms').value;
+    if (!msID) { showMsg('Bitte eine Meisterschaft wählen.', 'err'); return; }
+    params = {
+      meisterschaft_id: msID,
+      gruppen: [...document.querySelectorAll('#sf-ms-groups input:checked')].map(cb => cb.value),
+      seconds: parseInt(document.getElementById('sf-ms-sec').value, 10) || 10,
+    };
   }
 
   const body = { type, name, params };

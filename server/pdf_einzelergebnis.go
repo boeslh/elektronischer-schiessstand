@@ -38,6 +38,7 @@ type pdfShot struct {
 	InnerTen       bool
 	CenterDistance float64 // "Teiler": Abstand zur Mitte, in 1/100mm (roher DB-Wert)
 	HasTeiler      bool    // false: kein Teiler erfasst (z.B. Serien-/Gesamtwert)
+	PartNo         int     // Teil einer mehrteiligen Disziplin (0 = einteilig)
 }
 
 // displayStatuses: siehe DISPLAY_STATUSES in web/ergebnisse.html - technisch
@@ -50,7 +51,7 @@ func (s *Store) getSessionMatchShots(ctx context.Context, sessionID string) ([]p
 		       COALESCE(corrected_x_mm, x_mm), COALESCE(corrected_y_mm, y_mm),
 		       COALESCE(corrected_ring, ring), COALESCE(corrected_decimal_value, decimal_value),
 		       COALESCE(corrected_is_inner_ten, is_inner_ten),
-		       COALESCE(corrected_center_distance, center_distance)
+		       COALESCE(corrected_center_distance, center_distance), COALESCE(part_no, 0)
 		FROM shots
 		WHERE session_id=$1 AND kind='match'
 		ORDER BY shot_no`, sessionID)
@@ -66,7 +67,7 @@ func (s *Store) getSessionMatchShots(ctx context.Context, sessionID string) ([]p
 		var x, y, dec, cd *float64
 		var ring *int
 		if err := rows.Scan(&sh.ShotNo, &sh.Status, &x, &y,
-			&ring, &dec, &sh.InnerTen, &cd); err != nil {
+			&ring, &dec, &sh.InnerTen, &cd, &sh.PartNo); err != nil {
 			return nil, err
 		}
 		if x != nil && y != nil {
@@ -495,12 +496,28 @@ func buildEinzelergebnisPDF(header SessionResultHeader, shots []pdfShot, geo Tar
 	pdf.MultiCell(leftW, 6, tr("5 Beste Teiler: "+bestTeilerLine(shots, 5)), "", "L", false)
 	leftBottom := pdf.GetY()
 
-	gfxHalf := math.Min(rightW, leftBottom-blockTop) / 2
-	gfxCx := pageW - right - gfxHalf
-	gfxCy := blockTop + gfxHalf
-	drawTargetGraphic(pdf, geo, caliberMM, gfxCx, gfxCy, gfxHalf, shots)
-
-	blockBottom := math.Max(leftBottom, blockTop+2*gfxHalf)
+	var blockBottom float64
+	if n := len(geo.Parts); n > 1 {
+		// Mehrteilige Disziplin: je Teil eine Scheibe mit dessen Schuessen
+		const labelH = 5.0
+		colW := rightW / float64(n)
+		half := math.Min(colW-2, leftBottom-blockTop-labelH) / 2
+		pdf.SetFont("Helvetica", "", 8)
+		for i, pg := range geo.Parts {
+			cx := pageW - right - rightW + colW*float64(i) + colW/2
+			cy := blockTop + half
+			drawTargetGraphic(pdf, pg, caliberMM, cx, cy, half, shotsOfPart(shots, i+1))
+			pdf.SetXY(cx-colW/2, cy+half+0.5)
+			pdf.CellFormat(colW, 4, tr(pg.PartName), "", 0, "C", false, 0, "")
+		}
+		blockBottom = math.Max(leftBottom, blockTop+2*half+labelH)
+	} else {
+		gfxHalf := math.Min(rightW, leftBottom-blockTop) / 2
+		gfxCx := pageW - right - gfxHalf
+		gfxCy := blockTop + gfxHalf
+		drawTargetGraphic(pdf, geo, caliberMM, gfxCx, gfxCy, gfxHalf, shots)
+		blockBottom = math.Max(leftBottom, blockTop+2*gfxHalf)
+	}
 	pdf.SetY(blockBottom + 3)
 	pdf.Line(left, pdf.GetY(), pageW-right, pdf.GetY())
 	pdf.Ln(4)
@@ -525,11 +542,18 @@ func buildEinzelergebnisPDF(header SessionResultHeader, shots []pdfShot, geo Tar
 		pdf.SetDrawColor(210, 210, 210)
 		pdf.SetLineWidth(0.15)
 		pdf.Rect(left, rowTop, 2*seriesGfxHalf, rowH, "D")
-		drawTargetGraphic(pdf, geo, caliberMM, gfxCx, gfxCy, seriesGfxHalf-0.5, ser.Shots)
+		serGeo := geo
+		if len(ser.Shots) > 0 {
+			serGeo = geo.ForPart(ser.Shots[0].PartNo) // Scheibe des Teils der Serie
+		}
+		drawTargetGraphic(pdf, serGeo, caliberMM, gfxCx, gfxCy, seriesGfxHalf-0.5, ser.Shots)
 
 		pdf.SetXY(textX, rowTop)
 		pdf.SetFont("Helvetica", "B", 11)
 		label := fmt.Sprintf("Serie %d: %s", ser.No, wertung(ser.Shots))
+		if len(geo.Parts) > 1 && len(ser.Shots) > 0 {
+			label = fmt.Sprintf("Serie %d (%s): %s", ser.No, geo.ForPart(ser.Shots[0].PartNo).PartName, wertung(ser.Shots))
+		}
 		pdf.CellFormat(textAreaW, 7, tr(label), "", 1, "L", false, 0, "")
 
 		shotsY := rowTop + 9
@@ -800,4 +824,19 @@ func hexRGB(h string) ([3]int, bool) {
 		c[i] = int(v)
 	}
 	return c, true
+}
+
+// shotsOfPart: Schuesse eines Teils (mehrteilige Disziplin; 0 zaehlt als 1).
+func shotsOfPart(shots []pdfShot, partNo int) []pdfShot {
+	var out []pdfShot
+	for _, sh := range shots {
+		p := sh.PartNo
+		if p == 0 {
+			p = 1
+		}
+		if p == partNo {
+			out = append(out, sh)
+		}
+	}
+	return out
 }

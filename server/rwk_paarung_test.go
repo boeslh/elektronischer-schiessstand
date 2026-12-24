@@ -48,22 +48,30 @@ func TestComputePaarung(t *testing.T) {
 func TestDecideStechen(t *testing.T) {
 	sh := func(no, ring int, dec float64) StechenShot { return StechenShot{No: no, Shot: true, Ring: ring, Decimal: dec} }
 	// Ganzring: 10 (10.1) gegen 10 (10.9) ist im 1. Durchgang gleich, 2. Durchgang entscheidet
-	w, d := decideStechen([]StechenShot{sh(1, 10, 10.1), sh(2, 9, 9.5)}, []StechenShot{sh(1, 10, 10.9), sh(2, 10, 10.0)}, false)
+	w, d := decideStechen([]StechenShot{sh(1, 10, 10.1), sh(2, 9, 9.5)}, []StechenShot{sh(1, 10, 10.9), sh(2, 10, 10.0)})
 	if w != 1 || d != 2 {
 		t.Fatalf("ring: %d %d", w, d)
 	}
 	// ab dem 4. Durchgang Zehntel
 	h := []StechenShot{sh(1, 10, 10.1), sh(2, 10, 10.2), sh(3, 9, 9.9), sh(4, 10, 10.5)}
 	g := []StechenShot{sh(1, 10, 10.4), sh(2, 10, 10.0), sh(3, 9, 9.1), sh(4, 10, 10.3)}
-	if w, d = decideStechen(h, g, false); w != 0 || d != 4 {
+	if w, d = decideStechen(h, g); w != 0 || d != 4 {
 		t.Fatalf("zehntel ab 4: %d %d", w, d)
 	}
-	// Zehntelwertung: schon der 1. Durchgang in Zehntel
-	if w, _ = decideStechen(h[:1], g[:1], true); w != 1 {
-		t.Fatalf("zehntel: %d", w)
+	// Durchgang 1-3 immer volle Ringe (auch in Zehntel-Disziplinen)
+	if w, _ = decideStechen(h[:1], g[:1]); w != -1 {
+		t.Fatalf("ring 1-3: %d", w)
+	}
+	// keine Abgabe zaehlt 0
+	if w, d = decideStechen([]StechenShot{sh(1, 3, 3.2)}, []StechenShot{{No: 1, Missed: true}}); w != 0 || d != 1 {
+		t.Fatalf("missed: %d %d", w, d)
+	}
+	// beide ohne Abgabe -> naechster Durchgang
+	if w, d = decideStechen([]StechenShot{{No: 1, Missed: true}}, []StechenShot{{No: 1, Missed: true}}); w != -1 || d != 1 {
+		t.Fatalf("beide missed: %d %d", w, d)
 	}
 	// laufender Durchgang ohne Gegner-Schuss -> offen
-	if w, d = decideStechen([]StechenShot{sh(1, 9, 9.0)}, []StechenShot{{No: 1}}, false); w != -1 || d != 0 {
+	if w, d = decideStechen([]StechenShot{sh(1, 9, 9.0)}, []StechenShot{{No: 1}}); w != -1 || d != 0 {
 		t.Fatalf("offen: %d %d", w, d)
 	}
 	// computePaarung: Gleichstand durch Stechen entschieden

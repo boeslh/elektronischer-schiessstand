@@ -265,6 +265,23 @@ form textarea { resize: vertical; min-height: 56px; }
         <option value="verdeckt">Verdeckt (nur "-", kein Trefferbild)</option>
       </select>
 
+      <div class="check-row" style="margin-top:10px">
+        <input type="checkbox" id="f-multipart" onchange="toggleParts(this.checked)">
+        <label for="f-multipart">Mehrteilige Disziplin (z. B. 2.17 LP-Mehrkampf)</label>
+      </div>
+      <div id="f-parts-box" style="display:none;margin:4px 0 10px">
+        <div style="font-size:.8rem;color:#888;margin-bottom:6px">
+          Die Teile werden nacheinander geschossen, je Teil Probe und Wertung, mit eigener Scheibe.
+          Scheibe, Wertungsschüsse und Serienlänge der Disziplin ergeben sich aus den Teilen.
+          Serien-Takt: jede Serie wird gestartet (am Stand-PC bzw. bei zentralem Umschalten in der Standsteuerung);
+          Präzision = Zeit je Serie, Schnellfeuer = je Schuss Pause, dann Feuerzeit.
+          Bei Zeitmodus „Hard“ zählen Schüsse außerhalb der Zeit nicht.
+        </div>
+        <div id="f-parts"></div>
+        <button type="button" class="btn-cancel" onclick="addPart()">+ Teil</button>
+        <button type="button" class="btn-cancel" onclick="mehrkampfVorlage()">Vorlage LP-Mehrkampf (2.17)</button>
+      </div>
+
       <label for="f-notes">Notizen</label>
       <textarea id="f-notes" rows="2"></textarea>
 
@@ -563,6 +580,9 @@ function editRow(id) {
   syncRMIIISelectsFromString();
   updateScoringModeFields();
   document.getElementById('f-notes').value = d.notes || '';
+  partsState = (d.parts || []).map(p => ({...p}));
+  document.getElementById('f-multipart').checked = partsState.length > 0;
+  toggleParts(partsState.length > 0);
   hideMsg();
   document.getElementById('form-card').scrollIntoView({behavior:'smooth'});
 }
@@ -739,7 +759,73 @@ function clearForm() {
   syncRMIIISelectsFromString();
   updateScoringModeFields();
   renderTargetSelect('');
+  partsState = [];
+  document.getElementById('f-multipart').checked = false;
+  toggleParts(false);
   hideMsg();
+}
+
+// ── Mehrteilige Disziplin (server/discipline_parts.go) ──────────────────
+let partsState = [];
+function ringTargets() { return targets.filter(t => !t.glueck); }
+function toggleParts(on) {
+  document.getElementById('f-parts-box').style.display = on ? '' : 'none';
+  if (on && partsState.length < 2) mehrkampfVorlage(true);
+  ['f-target', 'f-scoring', 'f-series'].forEach(id => { document.getElementById(id).disabled = on; });
+  renderParts();
+}
+function readParts() {
+  document.querySelectorAll('#f-parts .part-card').forEach((tr, i) => {
+    const v = k => tr.querySelector(`[data-k="${k}"]`).value;
+    Object.assign(partsState[i], {name: v('name'), target_id: v('target_id'), trial_shots: +v('trial_shots') || 0,
+      scoring_shots: +v('scoring_shots') || 0, shots_per_series: +v('shots_per_series') || 0, series_mode: v('series_mode'),
+      series_time_s: +v('series_time_s') || 0, sf_pause_s: +v('sf_pause_s') || 0, sf_window_s: +v('sf_window_s') || 0});
+  });
+}
+function renderParts() {
+  const tOpt = sel => ringTargets().map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
+  const fld = (label, inner) => `<div style="display:flex;flex-direction:column;gap:2px;font-size:.75rem;color:#888">${label}${inner}</div>`;
+  const num = (k, v) => `<input type="number" data-k="${k}" value="${v ?? ''}" min="0" style="width:100%">`;
+  const hid = (k, v) => `<input type="hidden" data-k="${k}" value="${v || 0}">`;
+  document.getElementById('f-parts').innerHTML = partsState.map((p, i) => `
+    <div class="part-card" style="border:1px solid #333;border-radius:6px;padding:8px;margin-bottom:8px">
+      <div style="display:grid;grid-template-columns:1fr 1.6fr auto;gap:6px;align-items:end">
+        ${fld(`Teil ${i + 1}`, `<input data-k="name" value="${esc(p.name || '')}" style="width:100%">`)}
+        ${fld('Scheibe', `<select data-k="target_id" style="width:100%">${tOpt(p.target_id)}</select>`)}
+        <button type="button" class="btn-cancel" title="Teil entfernen" onclick="readParts();partsState.splice(${i},1);renderParts()">✕</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px">
+        ${fld('Probeschüsse', num('trial_shots', p.trial_shots))}
+        ${fld('Wertungsschüsse', num('scoring_shots', p.scoring_shots))}
+        ${fld('Schüsse je Serie', num('shots_per_series', p.shots_per_series))}
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px">
+        ${fld('Serien-Takt', `<select data-k="series_mode" style="width:100%" onchange="readParts();renderParts()">
+          <option value="" ${!p.series_mode ? 'selected' : ''}>ohne</option>
+          <option value="praezision" ${p.series_mode === 'praezision' ? 'selected' : ''}>Präzision</option>
+          <option value="schnellfeuer" ${p.series_mode === 'schnellfeuer' ? 'selected' : ''}>Schnellfeuer</option></select>`)}
+        ${p.series_mode === 'praezision' ? fld('Zeit je Serie (s)', num('series_time_s', p.series_time_s)) : hid('series_time_s', p.series_time_s)}
+        ${p.series_mode === 'schnellfeuer' ? fld('Pause je Schuss (s)', num('sf_pause_s', p.sf_pause_s)) + fld('Feuerzeit je Schuss (s)', num('sf_window_s', p.sf_window_s))
+          : hid('sf_pause_s', p.sf_pause_s) + hid('sf_window_s', p.sf_window_s)}
+      </div>
+    </div>`).join('');
+}
+function addPart() {
+  readParts();
+  partsState.push({name: `Teil ${partsState.length + 1}`, target_id: ringTargets()[0]?.id || '', trial_shots: 5, scoring_shots: 20,
+    shots_per_series: 5, series_mode: '', series_time_s: 0, sf_pause_s: 0, sf_window_s: 0});
+  renderParts();
+}
+function mehrkampfVorlage(silent) {
+  if (!silent && partsState.length && !confirm('Teile durch die Vorlage LP-Mehrkampf ersetzen?')) return;
+  const find = re => (ringTargets().find(t => re.test(t.name)) || {}).id || '';
+  partsState = [
+    {name: 'Präzision', target_id: find(/^LP\b/i), trial_shots: 5, scoring_shots: 20, shots_per_series: 5,
+      series_mode: 'praezision', series_time_s: 150, sf_pause_s: 0, sf_window_s: 0},
+    {name: 'Schnellfeuer', target_id: find(/^SF\b/i), trial_shots: 5, scoring_shots: 20, shots_per_series: 5,
+      series_mode: 'schnellfeuer', series_time_s: 0, sf_pause_s: 7, sf_window_s: 3},
+  ];
+  renderParts();
 }
 
 // cancelForm: Formular zuruecksetzen UND ausblenden (Abbrechen-Button) -
@@ -791,7 +877,13 @@ async function saveForm(e) {
     rmiii_config_override: document.getElementById('f-rmiii-override').value.trim(),
     rmiv_config_override: document.getElementById('f-rmiv-override').value.trim(),
     notes:              document.getElementById('f-notes').value.trim(),
+    parts:              null,
   };
+  if (document.getElementById('f-multipart').checked) {
+    readParts();
+    body.parts = partsState;
+    body.target_id = partsState[0]?.target_id || body.target_id;
+  }
 
   const url    = id ? `/api/disciplines/${id}` : '/api/disciplines';
   const method = id ? 'PUT' : 'POST';

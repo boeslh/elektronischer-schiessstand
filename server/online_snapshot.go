@@ -458,6 +458,16 @@ func (s *Store) onlineTile(ctx context.Context, e *RundenwettkampfEntry, st *onl
 	if err != nil {
 		return
 	}
+	// Mehrteilige Disziplin: Scheibe und Schuesse des laufenden Teils (Teil
+	// des letzten Schusses)
+	curPart := 0
+	if len(geo.Parts) > 1 {
+		curPart = 1
+		_ = s.pool.QueryRow(ctx, `SELECT COALESCE(part_no, 1) FROM shots WHERE session_id=$1::uuid AND status='valid'
+			ORDER BY shot_no DESC LIMIT 1`, shotSession).Scan(&curPart)
+		geo = geo.ForPart(curPart)
+		geo.Parts = nil
+	}
 	key := geo.Name
 	if geo.Glueck != nil { // voll/halb haben denselben Namen
 		key = fmt.Sprintf("glueck-%d", geo.Glueck.No)
@@ -469,7 +479,8 @@ func (s *Store) onlineTile(ctx context.Context, e *RundenwettkampfEntry, st *onl
 	tile := &onlineRWKTile{Geo: key, Shots: []onlineTileShot{}}
 	rows, err := s.pool.Query(ctx, `SELECT kind::text, COALESCE(corrected_x_mm,x_mm)::float8, COALESCE(corrected_y_mm,y_mm)::float8,
 		COALESCE(corrected_ring,ring,0), COALESCE(corrected_decimal_value,decimal_value,0)::float8
-		FROM shots WHERE session_id=$1::uuid AND status='valid' AND x_mm IS NOT NULL ORDER BY shot_no`, shotSession)
+		FROM shots WHERE session_id=$1::uuid AND status='valid' AND x_mm IS NOT NULL
+		  AND ($2 = 0 OR COALESCE(part_no, 1) = $2) ORDER BY shot_no`, shotSession, curPart)
 	if err != nil {
 		return
 	}

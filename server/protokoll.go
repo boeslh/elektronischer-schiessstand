@@ -36,7 +36,7 @@ var protokollKategorien = map[string][]string{
 		"preisschiessen_deleted", "archive_deleted", "selection_deleted", "factory_reset",
 		"backup_restored", "audit_purged"},
 	"durchgaenge": {"session_started", "session_finished"},
-	"verwaltung":  {"role_switched", "ps_kind_changed", "lane_added", "lane_removed"},
+	"verwaltung":  {"role_switched", "ps_kind_changed", "lane_added", "lane_removed", "ms_import"},
 	// Zuordnung nach Quelle/Scheibenart statt Aktion, siehe protokollKategorieSQL
 	"import":       {},
 	"anwesenheit":  {},
@@ -121,6 +121,7 @@ var protokollLabels = map[string]string{
 	"session_started":                       "Durchgang gestartet",
 	"session_finished":                      "Durchgang beendet",
 	"role_switched":                         "Rollenwechsel",
+	"ms_import":                             "Meisterschaft: Planung importiert",
 	"ps_kind_changed":                       "Art des Preisschießens geändert",
 	"lane_added":                            "Stand hinzugefügt",
 	"lane_removed":                          "Stand gelöscht",

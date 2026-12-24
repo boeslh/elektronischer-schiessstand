@@ -84,8 +84,17 @@ type serverSession struct {
 	// Session hat). Verhindert doppelte/falsche Seriennummern und falsches
 	// Probe/Wertung-Zaehlen nach einem Standwechsel.
 	LastShotNo        int `json:"last_shot_no"`
-	ProbeCount        int `json:"probe_count"`
+	ProbeCount        int `json:"probe_count"` // mehrteilig: im aktuellen Teil
 	WertungShotsFired int `json:"wertung_shots_fired"`
+
+	// Mehrteilige Disziplin (series.go): Teile, aktueller Teil (1-basiert,
+	// nach den gespeicherten Wertungsschuessen) und "Serie starten" aus der
+	// Standsteuerung
+	Parts         []PartDef `json:"parts"`
+	PartNo        int       `json:"part_no"`
+	SeriesStartMs int64     `json:"series_start_ms"`
+	SeriesSeq     int       `json:"series_seq"`
+	SeriesHard    bool      `json:"series_hard"` // Zeitmodus "hard" des Wettkampfs fuer den Serien-Takt
 }
 
 // Das Datenmodell speichert Sensorpositionen als [{"x":..,"y":..}]
@@ -186,6 +195,20 @@ type SessionManager struct {
 	wertungSinceMs    int64          // lokaler Wechsel in die Wertung (0 = unbekannt)
 	uiLocked          bool           // Bedienung gesperrt (uilock.go)
 
+	// Mehrteilige Disziplin und Serien-Takt (series.go)
+	baseDiscipline    *DisciplineDef // ganze Disziplin mit Teilen (nil = einteilig)
+	partIdx           int            // laufender Teil (0-basiert)
+	seriesOffset      int            // Wertungsserien der vorigen Teile
+	probeSeriesOffset int            // Probeserien der vorigen Teile
+	seriesStartMs     int64          // Start der laufenden Serie (0 = keine)
+	seriesShots       int            // gezaehlte Schuesse der laufenden Serie
+	seriesWindows     map[int]bool   // Schnellfeuer: belegte Feuerfenster
+	seriesSeq         int            // zuletzt uebernommener Serienstart der Standsteuerung
+	seriesFilled      bool           // Fehlschuesse der laufenden Serie schon eingetragen
+	seriesHard        bool           // Serien-Takt wird durchgesetzt (Zeitmodus hard des Wettkampfs)
+	pendingMissed     int            // noch einzutragende Fehlschuesse (Serienstart der Standsteuerung)
+	emitMissed        func()         // traegt einen Fehlschuss 0 ein (main.go)
+
 	psInfo  *PSLaneInfoLocal    // Preisschiessen-Zustand des Stands; nil = kein Preisschiessen
 	wkInfo  *WKSelfServiceLocal // Wettkampf-Selbstbedienung (wk_selfservice.go); nil = keine
 	devMode bool                // Entwicklermodus (Schuesse per Mausklick), global vom Server gepollt
@@ -266,6 +289,17 @@ func (m *SessionManager) LookupDiscipline(name string) *DisciplineDef {
 
 // setDisciplineLocked: Disziplin und Modus setzen. Muss unter m.mu aufgerufen werden.
 func (m *SessionManager) setDisciplineLocked(def *DisciplineDef) {
+	m.baseDiscipline, m.partIdx = nil, 0
+	m.seriesOffset, m.probeSeriesOffset = 0, 0
+	m.resetSeriesLocked()
+	if def != nil && len(def.Parts) >= 2 {
+		// mehrteilig: mit Teil 1 beginnen (series.go)
+		m.baseDiscipline = def
+		m.enterPartLocked(0)
+		m.web.ResetHistory()
+		m.web.BroadcastStatus(m.statusLocked())
+		return
+	}
 	m.discipline = def
 	m.mode = ModeProbe
 	if def != nil && def.TrialShots == 0 {
@@ -355,6 +389,9 @@ func (m *SessionManager) runStandalone() {
 		m.rawDiscipline = def.Name
 	}
 	m.sessionID = saved.SessionID
+	if m.hasPartsLocked() && saved.PartIdx != m.partIdx {
+		m.enterPartLocked(saved.PartIdx)
+	}
 	m.shotNo = saved.ShotNo
 	m.probeCount = saved.ProbeCount
 	m.wertungCount = saved.WertungCount
@@ -432,6 +469,7 @@ func (m *SessionManager) SetMode(newMode string) (ok bool, reason string) {
 		}
 	}
 	m.mode = newMode
+	m.resetSeriesLocked()
 	if newMode == ModeWertung {
 		m.web.RequestTargetChange("Probe -> Wertung")
 		m.markWertungLocked()
@@ -466,6 +504,12 @@ func seriesIndex(shotIndex, shotsPerSeries int) int {
 }
 
 func (m *SessionManager) NextShot(counts bool) (sessionID string, shotNo int, mode string, overcount bool, seriesNo *int) {
+	return m.nextShot(counts, true)
+}
+
+// nextShot: wie NextShot; inSeries=false fuer Fehlschuesse verpasster
+// Schnellfeuer-Fenster (zaehlen nicht in die laufende Serie, series.go).
+func (m *SessionManager) nextShot(counts, inSeries bool) (sessionID string, shotNo int, mode string, overcount bool, seriesNo *int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -477,10 +521,13 @@ func (m *SessionManager) NextShot(counts bool) (sessionID string, shotNo int, mo
 	}
 
 	if counts {
+		if inSeries {
+			m.countSeriesShotLocked()
+		}
 		switch mode {
 		case ModeProbe:
 			m.probeCount++
-			n := seriesIndex(m.probeCount, shotsPerSeries)
+			n := m.probeSeriesOffset + seriesIndex(m.probeCount, shotsPerSeries)
 			seriesNo = &n
 			disc := m.discipline
 			// zentral: kein Wechsel durch ausgeschoepfte Probeschuesse, nur
@@ -488,6 +535,7 @@ func (m *SessionManager) NextShot(counts bool) (sessionID string, shotNo int, mo
 			if disc != nil && disc.TrialShots > 0 && m.probeCount >= disc.TrialShots && m.shooterMayToggleLocked() {
 				// Letzter Probeschuss erreicht: automatisch auf Wertung umschalten
 				m.mode = ModeWertung
+				m.resetSeriesLocked()
 				m.web.RequestTargetChange("Probeserie beendet")
 				m.markWertungLocked()
 				m.wertungCount = 0
@@ -505,7 +553,7 @@ func (m *SessionManager) NextShot(counts bool) (sessionID string, shotNo int, mo
 			// (fuer eine luecken- und mehrdeutigkeitsfreie Serien-Nummerierung),
 			// wertungCount bleibt wie bisher auf ScoringShots gedeckelt.
 			m.wertungShotsFired++
-			n := seriesIndex(m.wertungShotsFired, shotsPerSeries)
+			n := m.seriesOffset + seriesIndex(m.wertungShotsFired, shotsPerSeries)
 			seriesNo = &n
 			disc := m.discipline
 			if disc != nil && disc.ScoringShots > 0 && m.wertungCount >= disc.ScoringShots {
@@ -513,7 +561,9 @@ func (m *SessionManager) NextShot(counts bool) (sessionID string, shotNo int, mo
 				overcount = true
 			} else {
 				m.wertungCount++
-				if disc != nil && disc.ScoringShots > 0 && m.wertungCount >= disc.ScoringShots {
+				if disc != nil && disc.ScoringShots > 0 && m.wertungCount >= disc.ScoringShots && m.advancePartLocked() {
+					// mehrteilig: naechster Teil beginnt (series.go)
+				} else if disc != nil && disc.ScoringShots > 0 && m.wertungCount >= disc.ScoringShots {
 					// Letzter Wertungsschuss: Disziplin beendet
 					st := m.statusLocked()
 					st.Notification = "Disziplin beendet"
@@ -583,7 +633,7 @@ func (m *SessionManager) statusLocked() StatusInfo {
 		EventType:      m.eventType,
 		StechenNo:      m.stechenNo,
 		BaseTotal:      m.baseTotal,
-		Timer:          m.timerLocked(),
+		Timer:          m.timerWithSeriesLocked(),
 		UILocked:       m.uiLocked,
 		NowMs:          nowMs(),
 		WertungCount:   m.wertungCount,
@@ -614,6 +664,7 @@ func (m *SessionManager) SaveState() {
 		ProbeCount:        m.probeCount,
 		WertungCount:      m.wertungCount,
 		WertungShotsFired: m.wertungShotsFired,
+		PartIdx:           m.partIdx,
 	}
 	m.mu.RUnlock()
 	if err := SaveRecoverState(m.cfg.ShotLogDir, m.cfg.LaneNo, state); err != nil {
@@ -647,7 +698,7 @@ func (m *SessionManager) tryRestoreLocked(sessionID string) bool {
 	if saved.Mode == ModeWertung {
 		m.mode = ModeWertung
 	}
-	m.web.RestoreHistory(shots) // greift intern auf ws.mu – muss OHNE m.mu aufgerufen werden
+	m.web.RestoreHistory(m.partShotsLocked(shots)) // greift intern auf ws.mu – muss OHNE m.mu aufgerufen werden
 	log.Printf("Session: WIEDERHERGESTELLT %s | Probe %d | Wertung %d | %d Schüsse",
 		sessionID, m.probeCount, m.wertungCount, len(shots))
 	return true
@@ -667,6 +718,7 @@ type serverShotRow struct {
 	InnerTen       bool    `json:"inner_ten"`
 	CenterDistance float64 `json:"center_distance"`
 	FiredAt        string  `json:"fired_at"`
+	PartNo         int     `json:"part_no"`
 }
 
 // fetchServerShots laedt die bereits gespeicherten Schuesse einer Session
@@ -713,6 +765,7 @@ func (m *SessionManager) fetchServerShots(client *http.Client, sessionID string)
 			CenterDistance: row.CenterDistance,
 			Mode:           mode,
 			Rejected:       row.Status == "rejected",
+			PartNo:         row.PartNo,
 		})
 	}
 	return shots
@@ -783,8 +836,10 @@ func (m *SessionManager) pollCycle(client *http.Client, url, psURL, devModeURL s
 	m.pollCycleMu.Lock()
 	defer m.pollCycleMu.Unlock()
 	m.poll(client, url)
+	m.flushMissed()
 	m.pollUILock(client)
 	m.tickTiming()
+	m.flushMissed()
 	m.pollPreisschiessen(client, psURL)
 	m.pollWKSelfService(client)
 	m.pollDevMode(client, devModeURL)
@@ -906,21 +961,31 @@ func (m *SessionManager) poll(client *http.Client, url string) {
 	defer m.mu.Unlock()
 
 	// --- Modus-Signal vom Server (unabhaengig vom Sessionwechsel) ---
-	if s != nil && s.Mode == ModeWertung && m.mode == ModeProbe {
+	if s != nil && s.Mode == ModeWertung && m.mode == ModeProbe &&
+		(!m.hasPartsLocked() || s.PartNo == m.partIdx+1) {
 		m.mode = ModeWertung
 		m.web.RequestTargetChange("Probe -> Wertung (Server)")
 		m.markWertungLocked()
 		m.probeCount = 0
 		m.wertungCount = 0
 		m.wertungShotsFired = 0
+		m.resetSeriesLocked()
 		m.web.ResetHistory()
 		m.web.BroadcastStatus(m.statusLocked())
 		log.Printf("Modus: wertung (Server-Signal)")
 	}
 
 	if newID == m.sessionID {
-		// Schiesszeit kann sich jederzeit aendern ("Zeit starten")
-		if s != nil && m.applyTimingLocked(s.Timing) {
+		// Schiesszeit kann sich jederzeit aendern ("Zeit starten"), ebenso
+		// "Serie starten" aus der Standsteuerung (series.go)
+		changed := s != nil && m.applyTimingLocked(s.Timing)
+		if s != nil && s.SeriesHard != m.seriesHard {
+			m.seriesHard, changed = s.SeriesHard, true
+		}
+		if s != nil && m.applyServerSeriesLocked(s.SeriesSeq, s.SeriesStartMs, false) {
+			changed = true
+		}
+		if changed {
 			m.web.BroadcastStatus(m.statusLocked())
 		}
 		return
@@ -948,6 +1013,8 @@ func (m *SessionManager) poll(client *http.Client, url string) {
 		m.wertungShotsFired = 0
 		m.mode = ModeProbe
 		m.discipline = nil
+		m.baseDiscipline, m.partIdx, m.seriesSeq = nil, 0, 0
+		m.resetSeriesLocked()
 		m.eventName = ""
 		m.eventType = ""
 		m.stechenNo, m.baseTotal = 0, ""
@@ -986,6 +1053,7 @@ func (m *SessionManager) poll(client *http.Client, url string) {
 		DecimalScoring: s.DecimalScoring,
 		Anzeige:        s.Anzeige,
 		GlueckWertung:  s.GlueckWertung,
+		Parts:          s.Parts,
 	})
 	if m.discipline != nil {
 		log.Printf("Session: Disziplin %s (Probe %d / Wertung %d)",
@@ -1016,13 +1084,28 @@ func (m *SessionManager) poll(client *http.Client, url string) {
 	// wuerden Zaehlung und Serien-Nummerierung nach einem Standwechsel bei 0
 	// neu beginnen und mit bereits gespeicherten Schuessen kollidieren.
 	m.shotNo = s.LastShotNo
+	wertung := s.WertungShotsFired
+	if m.hasPartsLocked() && s.PartNo > 1 {
+		// mehrteilig: in den Teil des Servers springen, Wertungsschuesse der
+		// vorigen Teile abziehen
+		m.enterPartLocked(s.PartNo - 1)
+		for k := 0; k < m.partIdx; k++ {
+			wertung -= m.baseDiscipline.Parts[k].ScoringShots
+		}
+		if wertung < 0 {
+			wertung = 0
+		}
+	}
 	m.probeCount = s.ProbeCount
-	m.wertungShotsFired = s.WertungShotsFired
-	m.wertungCount = s.WertungShotsFired
+	m.wertungShotsFired = wertung
+	m.wertungCount = wertung
 	if m.discipline != nil && m.discipline.ScoringShots > 0 && m.wertungCount > m.discipline.ScoringShots {
 		m.wertungCount = m.discipline.ScoringShots
 	}
-	if s.WertungShotsFired > 0 {
+	m.seriesSeq = 0
+	m.seriesHard = s.SeriesHard
+	m.applyServerSeriesLocked(s.SeriesSeq, s.SeriesStartMs, true)
+	if wertung > 0 {
 		m.mode = ModeWertung
 	}
 	// Server kann direkt Wertung erzwingen
@@ -1040,7 +1123,7 @@ func (m *SessionManager) poll(client *http.Client, url string) {
 	// aus der oben (VOR dem Lock) bereits vom Server geladenen Liste
 	// wiederhergestellt.
 	if !m.tryRestoreLocked(newID) && len(serverShots) > 0 {
-		m.web.RestoreHistory(serverShots)
+		m.web.RestoreHistory(m.partShotsLocked(serverShots))
 		log.Printf("Session: Trefferliste vom Server wiederhergestellt (%d Schuesse)", len(serverShots))
 	}
 	m.web.BroadcastStatus(m.statusLocked())

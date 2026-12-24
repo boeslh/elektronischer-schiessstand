@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
-	"strings"
 
 	"github.com/go-pdf/fpdf"
 )
@@ -188,7 +187,10 @@ func buildRundenwettkampfPDF(comp Competition, entries []RundenwettkampfEntry, b
 			rankedTeams = append(rankedTeams, t)
 		}
 	}
-	if len(rankedTeams) > 1 {
+	// Nur die beim Wettkampf eingestellte Wertungsart: im Paarungswettkampf
+	// steht das Mannschaftsergebnis in der Paarungswertung.
+	paarung := comp.RundeModus == "paarung"
+	if len(rankedTeams) > 1 && !paarung {
 		pdf.SetFont("Helvetica", "B", 12)
 		pdf.CellFormat(0, 8, tr("Mannschaftswertung ("+wertungLabel+")"), "", 1, "L", false, 0, "")
 		pdf.SetFont("Helvetica", "B", 10)
@@ -211,7 +213,7 @@ func buildRundenwettkampfPDF(comp Competition, entries []RundenwettkampfEntry, b
 	}
 
 	// ── Paarungen (Paarungswettkampf) ──────────────────────────────────
-	if comp.RundeModus == "paarung" {
+	if paarung {
 		drawPaarungPDF(pdf, tr, computePaarung(entries, false), fmtVal)
 	}
 
@@ -226,7 +228,7 @@ func buildRundenwettkampfPDF(comp Competition, entries []RundenwettkampfEntry, b
 	for _, t := range teams {
 		pdf.SetFont("Helvetica", "B", 12)
 		title := t.Name
-		if len(rankedTeams) > 1 {
+		if len(rankedTeams) > 1 && !paarung {
 			title += " – Gesamt " + fmtTotal(t)
 		}
 		pdf.CellFormat(0, 7, tr(title), "", 1, "L", false, 0, "")
@@ -430,37 +432,115 @@ func drawPaarungPDF(pdf *fpdf.Fpdf, tr func(string) string, pr paarungResult, fm
 		pdf.SetFont("Helvetica", "", 9)
 		pdf.CellFormat(0, 5, tr("Bei Punktgleichstand zählt das Mannschaftsergebnis als weiterer Punkt."), "", 1, "L", false, 0, "")
 	}
-	stechenTxt := func(e *RundenwettkampfEntry) string {
-		if e == nil {
-			return ""
-		}
-		var parts []string
-		for _, s := range e.Stechen {
-			switch {
-			case !s.Shot:
-				parts = append(parts, "…")
-			case pr.IsDecimal || s.No > stechenRingRounds:
-				parts = append(parts, fmt.Sprintf("%.1f", s.Decimal))
-			default:
-				parts = append(parts, fmt.Sprintf("%d", s.Ring))
-			}
-		}
-		return strings.Join(parts, " / ")
-	}
 	note := false
 	for _, p := range pr.Pairs {
-		if !p.Stechen && !p.ByStechen {
-			continue
-		}
-		pdf.SetFont("Helvetica", "", 9)
-		if !note {
-			pdf.CellFormat(0, 5, tr("St. = Gleichstand, Entscheidung durch Stechschüsse (ab dem 4. Stechschuss Zehntel)."), "", 1, "L", false, 0, "")
-			note = true
-		}
-		if p.Heim != nil && p.Gast != nil && (len(p.Heim.Stechen) > 0 || len(p.Gast.Stechen) > 0) {
-			pdf.CellFormat(0, 5, tr(fmt.Sprintf("Paarung %d – Stechschüsse: %s %s : %s %s", p.No,
-				p.Heim.LastName, stechenTxt(p.Heim), stechenTxt(p.Gast), p.Gast.LastName)), "", 1, "L", false, 0, "")
+		if p.Stechen || p.ByStechen {
+			if !note {
+				pdf.SetFont("Helvetica", "", 9)
+				pdf.CellFormat(0, 5, tr("St. = Gleichstand, Entscheidung durch Stechschüsse (siehe Stechen)."), "", 1, "L", false, 0, "")
+				note = true
+			}
 		}
 	}
+	drawStechenPDF(pdf, tr, pr)
 	pdf.Ln(6)
+}
+
+// drawStechenPDF: Stechschuesse separat ausgewiesen - je Paarung und
+// Durchgang beide Schuetzen mit Wertung (1-3 volle Ringe, ab dem 4. Zehntel).
+func drawStechenPDF(pdf *fpdf.Fpdf, tr func(string) string, pr paarungResult) {
+	var pairs []paarungPair
+	for _, p := range pr.Pairs {
+		if p.Heim != nil && p.Gast != nil && (len(p.Heim.Stechen) > 0 || len(p.Gast.Stechen) > 0) {
+			pairs = append(pairs, p)
+		}
+	}
+	if len(pairs) == 0 {
+		return
+	}
+	pdf.Ln(3)
+	pdf.SetFont("Helvetica", "B", 12)
+	pdf.CellFormat(0, 8, tr("Stechen"), "", 1, "L", false, 0, "")
+	left, _, right, _ := pdf.GetMargins()
+	pageW, _ := pdf.GetPageSize()
+	nameW := (pageW - left - right - 14 - 24 - 20 - 2*18) / 2
+	widths := []float64{14, 24, 20, nameW, 18, 18, nameW}
+	headers := []string{"Paar.", "Stechschuss", "Wertung", pr.HeimName, "", "", pr.GastName}
+	pdf.SetFont("Helvetica", "B", 10)
+	pdf.SetFillColor(235, 235, 235)
+	for i, h := range headers {
+		pdf.CellFormat(widths[i], 7, truncateToWidth(pdf, tr, h, widths[i]-2), "1", 0, "C", true, 0, "")
+	}
+	pdf.Ln(-1)
+	val := func(list []StechenShot, no int) (string, bool) {
+		for _, s := range list {
+			if s.No != no {
+				continue
+			}
+			switch {
+			case s.Missed:
+				return "0 (k. A.)", true
+			case !s.Shot:
+				return "…", false
+			case s.No > stechenRingRounds:
+				return fmt.Sprintf("%.1f", s.Decimal), true
+			default:
+				return fmt.Sprintf("%d", s.Ring), true
+			}
+		}
+		return "", false
+	}
+	for _, p := range pairs {
+		maxNo := 0
+		for _, e := range []*RundenwettkampfEntry{p.Heim, p.Gast} {
+			for _, s := range e.Stechen {
+				if s.No > maxNo {
+					maxNo = s.No
+				}
+			}
+		}
+		for no := 1; no <= maxNo; no++ {
+			hv, _ := val(p.Heim.Stechen, no)
+			gv, _ := val(p.Gast.Stechen, no)
+			wertung := "Ringe"
+			if no > stechenRingRounds {
+				wertung = "Zehntel"
+			}
+			hn, gn := "", ""
+			if no == 1 {
+				hn, gn = p.Heim.LastName+", "+p.Heim.FirstName, p.Gast.LastName+", "+p.Gast.FirstName
+			}
+			decided := p.ByStechen && no == p.StechenDone
+			pdf.SetFont("Helvetica", "", 10)
+			pdf.CellFormat(widths[0], 6.5, tr(fmt.Sprintf("%d", p.No)), "1", 0, "C", false, 0, "")
+			pdf.CellFormat(widths[1], 6.5, tr(fmt.Sprintf("%d", no)), "1", 0, "C", false, 0, "")
+			pdf.CellFormat(widths[2], 6.5, tr(wertung), "1", 0, "C", false, 0, "")
+			pdf.CellFormat(widths[3], 6.5, truncateToWidth(pdf, tr, hn, widths[3]-2), "1", 0, "L", false, 0, "")
+			if decided && p.Winner == 0 {
+				pdf.SetFont("Helvetica", "B", 10)
+			}
+			pdf.CellFormat(widths[4], 6.5, tr(hv), "1", 0, "R", false, 0, "")
+			pdf.SetFont("Helvetica", "", 10)
+			if decided && p.Winner == 1 {
+				pdf.SetFont("Helvetica", "B", 10)
+			}
+			pdf.CellFormat(widths[5], 6.5, tr(gv), "1", 0, "R", false, 0, "")
+			pdf.SetFont("Helvetica", "", 10)
+			pdf.CellFormat(widths[6], 6.5, truncateToWidth(pdf, tr, gn, widths[6]-2), "1", 0, "L", false, 0, "")
+			pdf.Ln(-1)
+		}
+		res := "noch nicht entschieden"
+		switch {
+		case p.ByStechen && p.Winner == 0:
+			res = "Punkt für " + p.Heim.LastName + ", " + p.Heim.FirstName + " (" + pr.HeimName + ")"
+		case p.ByStechen && p.Winner == 1:
+			res = "Punkt für " + p.Gast.LastName + ", " + p.Gast.FirstName + " (" + pr.GastName + ")"
+		}
+		pdf.SetFont("Helvetica", "I", 9)
+		pdf.CellFormat(0, 5.5, tr(fmt.Sprintf("Paarung %d: %s", p.No, res)), "", 1, "L", false, 0, "")
+	}
+	pdf.SetFont("Helvetica", "", 8)
+	pdf.SetTextColor(110, 110, 110)
+	pdf.CellFormat(0, 4.5, tr("Stechschuss 1–3 in vollen Ringen, ab dem 4. in Zehntel; k. A. = keine Abgabe (0)."), "", 1, "L", false, 0, "")
+	pdf.SetTextColor(0, 0, 0)
 }
