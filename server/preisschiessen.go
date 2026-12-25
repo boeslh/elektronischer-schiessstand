@@ -2632,8 +2632,11 @@ func (s *Store) ChooseScheibeAtLane(ctx context.Context, laneNo int, scheibeID s
 	if err != nil {
 		return "", err
 	}
-	if st.TeilnehmerID == "" || (!st.PendingRow && !st.CurrentBeendet) {
+	if st.TeilnehmerID == "" {
 		return "", &httpError{code: 400, msg: "Kein Teilnehmer an diesem Stand zugewiesen"}
+	}
+	if !st.PendingRow && !st.CurrentBeendet {
+		return "", &httpError{code: 409, msg: "Die laufende Scheibe ist noch nicht fertig – erst zu Ende schießen oder abschließen"}
 	}
 
 	// Tageslimit vorab prüfen, damit bei Ablehnung die alte Session nicht

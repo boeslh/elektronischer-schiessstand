@@ -712,6 +712,18 @@ func (a *APIServer) assignLane(w http.ResponseWriter, r *http.Request) (any, err
 	if err != nil {
 		return nil, err
 	}
+	// Start des Wettkampfs verknuepfen, wenn eindeutig (Wettkampf, Schuetze,
+	// Disziplin) - z. B. fuer die Sportklasse im Einzelergebnis-PDF; die
+	// Ergebnislisten finden die Session sonst ueber Wettkampf + Schuetze.
+	if body.EventID != "" && body.ShooterID != "" {
+		_, _ = a.store.pool.Exec(r.Context(), `
+			UPDATE sessions se SET starter_id = (
+			    SELECT st.id FROM starters st WHERE st.event_id = $2::uuid AND st.shooter_id = $3::uuid
+			      AND st.discipline_id = $4::uuid)
+			WHERE se.id = $1::uuid AND se.starter_id IS NULL
+			  AND (SELECT COUNT(*) FROM starters st WHERE st.event_id = $2::uuid AND st.shooter_id = $3::uuid
+			      AND st.discipline_id = $4::uuid) = 1`, id, body.EventID, body.ShooterID, body.DisciplineID)
+	}
 	return map[string]string{"session_id": id}, nil
 }
 

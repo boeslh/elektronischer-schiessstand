@@ -178,8 +178,17 @@ func (w *DBWriter) insertShot(e dbEntry) error {
 
 	s := e.shot
 	status := "valid"
+	rejectMsg := s.RejectMsg
 	if s.Rejected {
 		status = "rejected"
+	}
+	// Ueberzahl (Schuss nach Disziplinabschluss): protokolliert, zaehlt aber
+	// nicht - sonst stuende er als 41. Wertungsschuss (Ring 0) im Ergebnis
+	if s.Overcount {
+		status = "rejected"
+		if rejectMsg == "" {
+			rejectMsg = "Überzahl – Schuss nach Disziplinabschluss"
+		}
 	}
 	// shot_kind: "probe" -> sighting, "wertung" -> match (war bisher fest
 	// auf 'match' verdrahtet, unabhaengig vom tatsaechlichen Modus)
@@ -237,7 +246,7 @@ func (w *DBWriter) insertShot(e dbEntry) error {
 		s.Seq, s.Hits,
 		xmm, ymm, s.Ring, s.Decimal, s.InnerTen, cdist,
 		airNs, s.XUm, s.YUm, s.PosResUm, s.PrecisionUm, s.ClusterHits,
-		s.PosValid, s.PiezoNs, s.PiezoOk, s.Clean, s.RejectMsg, s.DeviceTsMs,
+		s.PosValid, s.PiezoNs, s.PiezoOk, s.Clean, rejectMsg, s.DeviceTsMs,
 		airWNs, s.SoundActMps, nullStr(s.Capture), s.WalkK, nullStr(s.Algo), rawEdges, nullStr(s.Zone),
 		s.PaperFeedsBefore, s.PartNo,
 	)

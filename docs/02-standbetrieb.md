@@ -120,6 +120,10 @@ Liste aller Schüsse. Die Anzeige läuft im Browser des Stand-PC oder als
 Menüs und das Schloss; rechts der Verbindungsstatus und die Standnummer.
 Rechts unten läuft die Schießzeit.*
 
+Nach dem letzten Wertungsschuss meldet die Anzeige „Disziplin beendet“.
+Weitere Schüsse erscheinen orange (Überzahl), werden als verworfen
+gespeichert und zählen nicht zum Ergebnis.
+
 | Knopf | Funktion |
 |---|---|
 | **PROBE \| WERTUNG** | Umschalter: links immer Probe (orange), rechts immer Wertung (grün). Der aktive Modus ist fett mit gefülltem Hintergrund, der andere wird angetippt. Zurück zur Probe nur vor dem ersten Wertungsschuss; bei zentralem Umschalten nur über die Standsteuerung |

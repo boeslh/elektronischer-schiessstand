@@ -214,7 +214,12 @@ func (s *Store) SelectStarterAtLane(ctx context.Context, laneNo int, starterID s
 	if disciplineID == "" {
 		return "", &httpError{code: 400, msg: "Für diesen Starter bzw. Wettkampf ist keine Disziplin festgelegt"}
 	}
-	return s.assignLane(ctx, laneNo, shooterID, disciplineID, eventID, true, false)
+	sid, err := s.assignLane(ctx, laneNo, shooterID, disciplineID, eventID, true, false)
+	if err == nil {
+		// Start verknuepfen (Sportklasse im PDF, Meisterschaften)
+		_, _ = s.pool.Exec(ctx, `UPDATE sessions SET starter_id = $2::uuid WHERE id = $1::uuid AND starter_id IS NULL`, sid, starterID)
+	}
+	return sid, err
 }
 
 // ----------------------------------------------------------------------------
