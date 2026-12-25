@@ -108,6 +108,8 @@ func main() {
 	}
 
 	srv := NewAPIServer(store, live, *listen, *dsn, *backupDir, *migrationsDir, wertmaschinePSK)
+	srv.lanePush = NewLanePushHub()
+	go srv.lanePush.RunListener(ctx, *dsn) // pg LISTEN lane_changed -> Stand-PCs (lane_push.go)
 	log.Printf("Server: http://localhost%s", *listen)
 	if err := srv.Run(ctx); err != nil {
 		log.Fatalf("FATAL HTTP: %v", err)

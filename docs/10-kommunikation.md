@@ -114,16 +114,34 @@ Die vollständige Befehls- und Telegrammreferenz steht in
 
 ### Stand-PC → Server (REST-API, Port 8090)
 
-Der Stand-PC fragt den Server regelmäßig ab (**Poll alle 3 Sekunden**) und
-meldet seinen Zustand. Der Server muss den Stand-PC dafür nicht kennen.
+Der Stand-PC holt seinen Sollzustand beim Server ab und meldet seinen
+Zustand. Der Server muss den Stand-PC dafür nicht kennen.
+
+**Weckruf (Push):** Jeder Stand-PC hält die Verbindung
+`GET /api/lanes/{n}/events` (SSE, signiert) zum Server offen. Ändert sich
+etwas für diesen Stand – Belegung, Freigabe, Zeitstart, Wertungsfreigabe,
+Serienstart, Stechen, Bediensperre, Preisschießen-Zuweisung,
+Selbstbedienung, Wettkampf-Zeitmodus, Disziplinen oder Einstellungen –,
+melden Datenbank-Trigger das per `pg_notify('lane_changed', Standnummer)`
+(Migration 118). Der Server schickt dem Stand-PC daraufhin `event: wake`,
+und der Stand-PC fragt sofort ab (gemessen etwa 30 ms vom Klick bis zur
+Anzeige). Der Weckruf enthält keine Daten; Schüsse lösen keinen aus.
+
+**Rückfallebene:** Steht die Verbindung, fragt der Stand-PC zusätzlich alle
+**10 Sekunden** ab; ohne Verbindung wie früher alle **3 Sekunden**. Bricht
+sie ab (Server-Neustart, Netz), verbindet er sich mit wachsendem Abstand
+neu und fragt danach einmal ab. Ohne Lebenszeichen des Servers (alle 20 s)
+gilt die Verbindung nach 50 s als getrennt. Der Status des Stand-PC zeigt
+`push: true`, solange sie steht.
 
 | Aufruf | Wann | Daten |
 |---|---|---|
-| `GET /api/lanes/{n}/session` | alle 3 s | aktive Sitzung des Stands: Schütze, Disziplin mit Schusszahlen und Wertungsart, Kalibrierung, Zählerstände, Modus (Wertung durch die Standsteuerung), Schießzeit, Stechschuss; leer = Stand frei |
-| `GET /api/lanes/{n}/ui-lock` | alle 3 s | Bedienung gesperrt ja/nein |
-| `GET /api/lanes/{n}/preisschiessen` | alle 3 s | Preisschießen am Stand: Teilnehmer, Guthaben, Scheibenauswahl, Angebot |
+| `GET /api/lanes/{n}/events` | ständig offen | Weckruf, siehe oben |
+| `GET /api/lanes/{n}/session` | nach Weckruf, sonst alle 10 s (ohne Push 3 s) | aktive Sitzung des Stands: Schütze, Disziplin mit Schusszahlen und Wertungsart, Kalibrierung, Zählerstände, Modus (Wertung durch die Standsteuerung), Schießzeit, Stechschuss; leer = Stand frei |
+| `GET /api/lanes/{n}/ui-lock` | wie `session` | Bedienung gesperrt ja/nein |
+| `GET /api/lanes/{n}/preisschiessen` | wie `session` | Preisschießen am Stand: Teilnehmer, Guthaben, Scheibenauswahl, Angebot |
 | `GET /api/lanes/{n}/spiel` | jede Sekunde während eines Spiels, sonst alle 3 s | [Spiel](12-spiele.md) am Stand: wer dran ist, Positionen, Hinweis bei nicht gewertetem Schuss; geht als SSE-Ereignis `spiel` an die Anzeige |
-| `GET /api/settings/standpc-dev-mode` | alle 3 s | Entwicklermodus (Schuss per Mausklick) |
+| `GET /api/settings/standpc-dev-mode` | wie `session` | Entwicklermodus (Schuss per Mausklick) |
 | `PUT /api/lanes/{n}/livestate` | alle 3 s und bei jeder Änderung | Modus, Anzahl und Summe der Wertungsschüsse, eigene Adresse (Anmeldung beim Server, siehe unten), Anbindung der Messplatine (`transport`, `adapter_addr`, änderbar ja/nein, `frame`: Messrahmen erreichbar). Die Antwort enthält ggf. einen Auftrag zur Änderung der Anbindung aus den [Einstellungen](08-verwaltung.md#einstellungen); der Stand-PC holt ihn so selbst ab |
 | `GET /api/sessions/{id}/shots` | bei Übernahme einer Sitzung mit vorhandenen Schüssen (z. B. Standwechsel) | Schussliste zum Wiederherstellen der Anzeige |
 | `POST /api/sessions/{id}/status` | „Stand freigeben“ am Stand | Sitzung beenden |
@@ -159,6 +177,17 @@ Datenbank nicht erreichbar, wiederholt der Stand-PC das mit wachsendem
 Abstand. Nach einem Neustart reiht er alle Schüsse des laufenden Tages aus
 dem lokalen Protokoll erneut ein; bereits gespeicherte Schüsse werden dabei
 übersprungen. Schüsse zu einer inzwischen gelöschten Sitzung verwirft er.
+
+Den Stand des laufenden Durchgangs (Sitzung, Schütze, Disziplin, Teil,
+Zähler, laufende Serie) hält der Stand-PC zusätzlich in einer
+**Zustandsdatei**. Startet er neu, übernimmt er die Sitzung wie gewohnt vom
+Server und zählt die schon geschossenen Schüsse der laufenden Serie nach.
+Ist der Server beim Start nicht erreichbar (z. B. nach einem Stromausfall,
+wenn der Server langsamer hochfährt), setzt er den Durchgang aus der
+Zustandsdatei fort: weitere Schüsse gehören zur selben Sitzung und kommen
+über die Warteschlange in die Datenbank. Meldet sich der Server später mit
+derselben Sitzung, geht es nahtlos weiter; hat er inzwischen etwas anderes
+zugewiesen (oder den Stand freigegeben), gilt die Vorgabe des Servers.
 
 ### Stand-PC ↔ Schützenanzeige (Browser oder App)
 
@@ -196,8 +225,9 @@ Unter `/admin` liegt die passwortgeschützte Admin-Oberfläche des Stand-PC.
 ## Wie werden Aktionen ausgelöst?
 
 Grundprinzip: **Der Server legt den Sollzustand in der Datenbank ab, der
-Stand-PC holt ihn ab.** Eine Aktion in der Standsteuerung wirkt deshalb am
-Stand nach höchstens 3 Sekunden. Aktionen am Stand schickt der Stand-PC
+Stand-PC holt ihn ab.** Dank Weckruf wirkt eine Aktion in der
+Standsteuerung praktisch sofort am Stand; ohne stehende Verbindung nach
+höchstens 3 Sekunden. Aktionen am Stand schickt der Stand-PC
 sofort an den Server.
 
 | Aktion | Auslöser | Weg |

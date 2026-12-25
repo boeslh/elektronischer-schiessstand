@@ -27,6 +27,7 @@ package main
 
 import (
 	"log"
+	"time"
 )
 
 const (
@@ -276,8 +277,22 @@ func (m *SessionManager) StartSeries() (bool, string) {
 	ok, reason := m.startSeriesLocked(nowMs(), "Schütze")
 	if ok {
 		m.web.BroadcastStatus(m.statusLocked())
+		go m.SaveState() // Serienstart ueberlebt einen Neustart (recover.go)
 	}
 	return ok, reason
+}
+
+// restoreSeriesLocked: Serie aus der State-Datei uebernehmen (Neustart),
+// sofern der Server keine (neuere) geliefert hat und der Teil stimmt.
+func (m *SessionManager) restoreSeriesLocked(saved *RecoverState, shots []*Shot) {
+	if saved == nil || saved.SeriesStartMs <= 0 || m.partLocked() == nil || saved.PartIdx != m.partIdx {
+		return
+	}
+	if m.seriesStartMs == 0 || saved.SeriesStartMs > m.seriesStartMs {
+		m.seriesStartMs = saved.SeriesStartMs
+		m.seriesFilled = saved.SeriesFilled
+	}
+	m.recountSeriesLocked(shots)
 }
 
 // applyServerSeriesLocked: "Serie starten" aus der Standsteuerung
@@ -358,6 +373,38 @@ func (m *SessionManager) countSeriesShotLocked() {
 				m.seriesWindows = map[int]bool{}
 			}
 			m.seriesWindows[int((nowMs()-m.seriesStartMs)/cycle)] = true
+		}
+	}
+}
+
+// recountSeriesLocked: nach einem Neustart die Schuesse der laufenden Serie
+// (seit seriesStartMs, im aktuellen Teil und Modus) aus der Schussliste
+// nachzaehlen - sonst beginnt die Serie nach dem Neustart wieder bei 0, wird
+// nie voll und die naechste laesst sich nicht starten.
+func (m *SessionManager) recountSeriesLocked(shots []*Shot) {
+	p := m.partLocked()
+	if p == nil || p.SeriesMode == "" || m.seriesStartMs == 0 {
+		return
+	}
+	cycle := int64(p.SFPauseS+p.SFWindowS) * 1000
+	m.seriesShots, m.seriesWindows = 0, nil
+	for _, s := range shots {
+		if s.Rejected || s.Missed || s.Overcount || s.Mode != m.mode {
+			continue
+		}
+		if pn := s.PartNo; (pn == 0 && m.partIdx != 0) || (pn != 0 && pn != m.partIdx+1) {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, s.FiredAt)
+		if err != nil || t.UnixMilli() < m.seriesStartMs {
+			continue
+		}
+		m.seriesShots++
+		if p.SeriesMode == SeriesSchnellfeuer && cycle > 0 {
+			if m.seriesWindows == nil {
+				m.seriesWindows = map[int]bool{}
+			}
+			m.seriesWindows[int((t.UnixMilli()-m.seriesStartMs)/cycle)] = true
 		}
 	}
 }

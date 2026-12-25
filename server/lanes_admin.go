@@ -207,6 +207,10 @@ func (a *APIServer) postLaneAdmin(w http.ResponseWriter, r *http.Request) (any, 
 		if laneUnitExists(body.LaneNo) {
 			return nil, errBadRequest(fmt.Sprintf("Für Stand %d gibt es bereits einen lokalen Dienst", body.LaneNo))
 		}
+		// vor dem Anlegen pruefen, sonst steht der Stand ohne Dienst in der Liste
+		if lanectlPending() {
+			return nil, &httpError{code: http.StatusConflict, msg: "Es läuft bereits ein Auftrag für einen lokalen Stand-PC-Dienst – bitte kurz warten"}
+		}
 	}
 
 	var virtual, warAktiv bool

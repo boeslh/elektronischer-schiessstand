@@ -661,6 +661,9 @@ func main() {
 
 	// Session + Kalibrierung vom zentralen Server (oder statisch/lokal)
 	sessions := NewSessionManager(cfg, web, dc.Disciplines)
+	if db != nil {
+		db.SetOnWritten(sessions.ShotsStored) // push.go
+	}
 	web.sessions = sessions // Rueckreferenz fuer /status und /mode
 
 	// Startdisziplin setzen

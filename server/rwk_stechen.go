@@ -425,13 +425,13 @@ type openStechen struct {
 	Decimal   bool   `json:"decimal"` // naechster Durchgang in Zehntel
 }
 
-// GET /api/stechen/offen: unentschiedene Paarungen laufender
+// GET /api/stechen/offen: unentschiedene Paarungen geplanter/laufender
 // Paarungswettkaempfe, deren Schuetzen beide alle Wertungsschuesse haben.
 func (a *APIServer) listOpenStechen(w http.ResponseWriter, r *http.Request) (any, error) {
 	ctx := r.Context()
 	rows, err := a.store.pool.Query(ctx, `
 		SELECT id::text FROM events
-		WHERE type = 'runde' AND runde_modus = 'paarung' AND status = 'running' AND active`)
+		WHERE type = 'runde' AND runde_modus = 'paarung' AND status IN ('planned','running') AND active`)
 	if err != nil {
 		return nil, err
 	}

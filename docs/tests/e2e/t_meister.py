@@ -127,9 +127,9 @@ def m2(api, rep, sh):
                  "series_mode": "praezision", "series_time_s": 150},
                 {"name": "Schnellfeuer", "target_id": sf, "trial_shots": 5, "scoring_shots": 20, "shots_per_series": 5,
                  "series_mode": "schnellfeuer", "sf_pause_s": 7, "sf_window_s": 3}]})["id"]
-    mid = q(f"SELECT id FROM events WHERE name = '{PREFIX} Gaumeisterschaft 2026 (Meyton)' AND type='meister' LIMIT 1") or \
-        api.post("/api/meisterschaften", {"name": f"{PREFIX} Gaumeisterschaft 2026 (Meyton)", "ebene": "gau", "team_size": 3,
-                                          "starts_on": TODAY, "status": "running"})["id"]
+    # je Lauf eine eigene Meisterschaft (die 2.17-Starts einer frueheren sind schon geschossen)
+    mid = api.post("/api/meisterschaften", {"name": f"{PREFIX} Gaumeisterschaft 2026 (Meyton) {time.strftime('%H%M')}", "ebene": "gau",
+                                            "team_size": 3, "starts_on": TODAY, "status": "running"})["id"]
     pv, r = ms_import(api, mid, f"{INPUT}/Starterliste_Meyton_2026.txt")
     z = {d["ext_no"]: d["discipline_id"] for d in pv["disziplinen"]}
     rep.check("M2 Meyton-Import, 2.17 → Mehrkampf-Disziplin", z.get("2.17") == mk and r["starter"] == 250,
@@ -196,7 +196,7 @@ def m2(api, rep, sh):
 if __name__ == "__main__":
     api = Api().admin()
     rep = Report("Meisterschaften (M1–M2)")
-    free_lanes(api, [4, 5, 6, 7])
+    free_lanes(api, list(range(4, 20)))  # Meyton-Planung belegt auch Staende ab 8
     sh = test_shooters(api)
     only = set(sys.argv[2:])
     for f in (m1, m2):
@@ -204,5 +204,5 @@ if __name__ == "__main__":
             continue
         print(f"== {f.__name__}")
         rep.step(f.__name__ + " (Ablauf)", lambda f=f: f(api, rep, sh))
-        free_lanes(api, [4, 5, 6, 7])
+        free_lanes(api, list(range(4, 20)))  # Meyton-Planung belegt auch Staende ab 8
     rep.write(sys.argv[1] if len(sys.argv) > 1 else "report.md")

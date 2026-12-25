@@ -19,10 +19,17 @@ PREFIX = "E2E"
 
 
 def dsn():
+    if os.environ.get("E2E_DSN_DB"):
+        # Tests auf einer Datenbank-Kopie (t_archiv.py): gleicher Server, andere DB
+        return dsn_base() + "/" + os.environ["E2E_DSN_DB"]
+    return dsn_base(full=True)
+
+
+def dsn_base(full=False):
     for f in glob.glob("/etc/schiessstand/*.env"):
         m = re.search(r"postgres://[^\" \n]*", open(f).read())
         if m:
-            return m.group(0)
+            return m.group(0) if full else m.group(0).rsplit("/", 1)[0]
     raise SystemExit("kein DSN gefunden")
 
 
@@ -202,14 +209,19 @@ TEST_SHOOTERS = [
     ("Anna", "W", "1990-03-01"), ("Bernd", "M", "1985-07-12"), ("Clara", "W", "2008-05-20"),
     ("Dieter", "M", "1960-11-02"), ("Eva", "W", "1975-01-30"), ("Franz", "M", "1952-09-09"),
     ("Greta", "W", "2011-02-14"), ("Hans", "M", "1999-12-24"),
+    # ab hier fuer Parallel- und Lasttests (16 Staende)
+    ("Ida", "W", "1993-04-04"), ("Jonas", "M", "2001-06-06"), ("Karin", "W", "1968-08-08"),
+    ("Lukas", "M", "1988-10-10"), ("Maria", "W", "1979-03-03"), ("Niklas", "M", "2006-07-07"),
+    ("Olga", "W", "1958-05-05"), ("Paul", "M", "1971-09-19"), ("Quirin", "M", "1995-11-11"),
+    ("Rosa", "W", "1983-02-02"), ("Sepp", "M", "1949-12-12"), ("Theresa", "W", "2004-01-21"),
 ]
 
 
-def test_shooters(api):
-    """8 Testschuetzen "E2E-<Vorname>" im Testverein, Passnummern 99000001.."""
+def test_shooters(api, n=8):
+    """n (max. 20) Testschuetzen "E2E-<Vorname>" im Testverein, Passnummern 99000001.."""
     cid = test_club(api)
     out = []
-    for i, (fn, g, bd) in enumerate(TEST_SHOOTERS, 1):
+    for i, (fn, g, bd) in enumerate(TEST_SHOOTERS[:n], 1):
         last = f"{PREFIX}-{fn}"
         sid = q(f"SELECT id FROM shooters WHERE last_name = '{last}' AND first_name = 'Test' LIMIT 1")
         if not sid:
@@ -253,3 +265,74 @@ def pdf_text(data):
     """Text eines PDF (pdftotext)."""
     r = subprocess.run(["pdftotext", "-", "-"], input=data, capture_output=True)
     return r.stdout.decode(errors="replace")
+
+
+# ── gemeinsame Ablaeufe (Parallel-, Robustheits-, Kombinationstests) ─────
+
+def today():
+    import datetime
+    return datetime.date.today().isoformat()
+
+
+def comp(api, name, typ, disc, **extra):
+    """Wettkampf anlegen (laufend, aktiv)."""
+    body = {"name": name, "type": typ, "starts_on": today(), "discipline_id": disc, "status": "running", "active": True}
+    body.update(extra)
+    return api.post("/api/competitions", body)["id"]
+
+
+def shoot_lane(lane, name, probe=3, wertung=40, delay=0.15):
+    """auf den Schuetzen warten, Probe, Wertung schiessen."""
+    wait_shooter(lane, name, 20)
+    shoot(lane, probe, delay=delay)
+    mode(lane, "wertung")
+    shoot(lane, wertung, delay=delay)
+
+
+def einzel_belegen(api, eid, disc, lanes, shooters):
+    for s in shooters:
+        api.post(f"/api/competitions/{eid}/starters", {"shooter_id": s["id"], "discipline_id": disc})
+    for lane, s in zip(lanes, shooters):
+        api.post(f"/api/lanes/{lane}/assign", {"shooter_id": s["id"], "discipline_id": disc, "event_id": eid})
+
+
+def session_counts(sid):
+    """(gueltige Wertungsschuesse, doppelte Schussnummern) einer Session."""
+    n = q(f"SELECT COUNT(*) FROM shots WHERE session_id='{sid}' AND kind='match' AND status='valid'")
+    dup = q(f"SELECT COUNT(*) FROM (SELECT shot_no FROM shots WHERE session_id='{sid}' GROUP BY shot_no HAVING COUNT(*)>1) t")
+    return int(n or 0), int(dup or 0)
+
+
+def ms_plan_belegen(api, mid, lanes, dis_filter=None):
+    """Lokalen Durchgang einer Meisterschaft, dessen Starts noch keine
+    Schuesse haben, auf die Staende legen und belegen. Liefert
+    (durchgang_id, {lane: (name, match_shots)})."""
+    D = api.get(f"/api/meisterschaften/{mid}")
+    lok = {d["id"] for d in D["durchgaenge"] if d["lokal"]}
+    dis = {d["id"]: d for d in D["disziplinen"]}
+    by = {}
+    for s in D["starter"]:
+        if s["durchgang_id"] in lok and not s["shot_count"] and not s["active_lane"] and not s["ak"] \
+                and (dis_filter is None or dis_filter(dis[s["ms_disziplin_id"]])):
+            by.setdefault(s["durchgang_id"], []).append(s)
+    alle = {}
+    for s in D["starter"]:
+        alle.setdefault(s["durchgang_id"], []).append(s)
+    # Durchgang, in dem noch niemand geschossen hat und genug Starts sind
+    cand = [k for k, v in by.items() if len(v) >= len(lanes) and len(v) == len(alle[k])]
+    if not cand:
+        cand = [k for k, v in by.items() if len(v) >= len(lanes)]
+    dg = max(cand, key=lambda k: len(by[k]))
+    starts = sorted(alle[dg], key=lambda s: (s["shot_count"] > 0, s["lane_no"] or 99))
+    plan = {}
+    for i, s in enumerate(starts):
+        lane = lanes[i] if i < len(lanes) and s in by[dg] else 0
+        api.put(f"/api/meisterschaften/{mid}/starter/{s['id']}", {
+            "ms_disziplin_id": s["ms_disziplin_id"], "class_id": s["class_id"], "team_class_id": s["team_class_id"],
+            "club_id": s["club_id"], "start_no": s["start_no"], "durchgang_id": s["durchgang_id"], "lane_no": lane,
+            "ak": s["ak"]})
+        if lane:
+            plan[lane] = (s, dis[s["ms_disziplin_id"]]["match_shots"])
+    bel = api.post(f"/api/meisterschaften/{mid}/durchgaenge/{dg}/belegen")["ergebnis"]
+    ok = {b["lane_no"]: b["name"] for b in bel if b["ok"]}
+    return dg, {l: (ok.get(l), plan[l][1], plan[l][0]) for l in plan}

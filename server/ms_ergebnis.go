@@ -359,7 +359,14 @@ func rankEinzel(g *msGroup) {
 		if c := msCompare(a.Total, b.Total, a.Series, b.Series, a.Tens, b.Tens); c != 0 {
 			return c < 0
 		}
-		return a.LastName+a.FirstName < b.LastName+b.FirstName
+		if a.LastName+a.FirstName != b.LastName+b.FirstName {
+			return a.LastName+a.FirstName < b.LastName+b.FirstName
+		}
+		// gleichnamige Starts: feste Reihenfolge (sonst wechselt sie je Abruf)
+		if a.ClubName != b.ClubName {
+			return a.ClubName < b.ClubName
+		}
+		return a.ID < b.ID
 	})
 	for i := range g.Einzel {
 		e := &g.Einzel[i]
@@ -389,7 +396,10 @@ func rankTeams(g *msGroup) {
 		if c := msCompare(a.Total, b.Total, a.Series, b.Series, a.Tens, b.Tens); c != 0 {
 			return c < 0
 		}
-		return a.Name < b.Name
+		if a.Name != b.Name {
+			return a.Name < b.Name
+		}
+		return a.ID < b.ID
 	})
 	for i := range g.Teams {
 		t := &g.Teams[i]

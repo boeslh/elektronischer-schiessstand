@@ -48,6 +48,7 @@ var webFS embed.FS
 type APIServer struct {
 	store               *Store
 	live                *LiveHub
+	lanePush            *LanePushHub // Weckruf an die Stand-PCs (lane_push.go)
 	listen              string
 	dsn                 string // fuer pg_dump/pg_restore (Import/Export-Kachel, siehe backup.go)
 	backupDir           string
@@ -196,6 +197,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("GET /api/lanes", a.h(a.listLanes))
 	mux.HandleFunc("POST /api/lanes/init", a.h(a.initLanes))
 	mux.HandleFunc("GET /api/lanes/{no}/session", a.h(a.laneSession))
+	mux.HandleFunc("GET /api/lanes/{no}/events", a.laneEvents) // Weckruf-Verbindung (lane_push.go)
 	mux.HandleFunc("PUT /api/lanes/{no}/livestate", a.h(a.standpcOnly(a.setLiveState)))
 	// Staende hinzufuegen/loeschen (lanes_admin.go)
 	mux.HandleFunc("GET /api/lane-admin", a.h(a.withAdmin(a.getLaneAdmin)))

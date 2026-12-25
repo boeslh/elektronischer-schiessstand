@@ -162,6 +162,7 @@ type StatusInfo struct {
 	Notification   string         `json:"notification,omitempty"` // einmaliger Hinweis fuer den Browser
 	HistoryGen     int            `json:"history_gen"`            // aendert sich bei jedem ResetHistory (Session-/Modus-/Disziplinwechsel)
 	DevMode        bool           `json:"dev_mode"`               // Entwicklermodus (Schuesse per Mausklick), global vom Server
+	Push           bool           `json:"push,omitempty"`         // stehende Verbindung zum Server (push.go)
 	Standalone     bool           `json:"standalone,omitempty"`   // Betrieb ohne Server (lokale Durchgaenge)
 	SessionID      string         `json:"session_id,omitempty"`   // nur im Standalone-Betrieb (lokale Session)
 }
@@ -217,6 +218,15 @@ type SessionManager struct {
 	// Disziplinwechsel die State-Datei (sonst ueberschriebe die Start-
 	// Disziplin aus main() den wiederherzustellenden Zustand).
 	standaloneReady bool
+	// Serverbetrieb: firstPollDone = erster Abruf beim Server versucht (vorher
+	// wird die State-Datei nicht ueberschrieben); serverSeen = Server hat
+	// mindestens einmal geantwortet (danach keine Offline-Wiederherstellung).
+	firstPollDone bool
+	serverSeen    bool
+	// Weckruf vom Server (push.go): wakeCh stoesst einen Abfragezyklus an,
+	// pushConnected = stehende Verbindung aktiv (Abfrage dann nur alle 10 s)
+	wakeCh        chan struct{}
+	pushConnected bool
 
 	// fuer PollNow() (sofortiges Nachziehen nach lokaler Aktion, ohne auf
 	// den naechsten 3s-Tick zu warten) - in Run() gesetzt.
@@ -244,6 +254,7 @@ func NewSessionManager(cfg *Config, web *WebServer, disciplines []DisciplineDef)
 		web:         web,
 		disciplines: disciplines,
 		solver:      NewTDOASolver(cfg),
+		wakeCh:      make(chan struct{}, 1),
 		mode:        ModeProbe,
 	}
 }
@@ -408,6 +419,60 @@ func (m *SessionManager) runStandalone() {
 	m.web.BroadcastStatus(st)
 	log.Printf("Session (Standalone): WIEDERHERGESTELLT %s | %s | %d Schüsse",
 		saved.SessionID, saved.RawDiscipline, len(shots))
+}
+
+// restoreOffline: Serverbetrieb, Server beim Start nicht erreichbar - den
+// zuletzt laufenden Durchgang (State-Datei + Schussprotokoll) fortsetzen,
+// damit weitere Schuesse in dieselbe Session gehen (DB-Warteschlange bzw.
+// Nachschreiben aus dem Protokoll). Meldet sich der Server spaeter mit
+// derselben Session, laeuft alles nahtlos weiter; mit einer anderen (oder
+// keiner) Session gilt wie immer der Server.
+func (m *SessionManager) restoreOffline() {
+	defer func() {
+		m.mu.Lock()
+		m.firstPollDone = true
+		m.mu.Unlock()
+	}()
+	saved, err := LoadRecoverState(m.cfg.ShotLogDir, m.cfg.LaneNo)
+	if err != nil || saved == nil || saved.SessionID == "" {
+		return
+	}
+	shots := LoadShotsForSession(m.cfg.ShotLogDir, m.cfg.LaneNo, saved.SessionID)
+	if len(shots) == 0 {
+		return
+	}
+	m.mu.Lock()
+	def := saved.Discipline
+	if def == nil {
+		def = m.LookupDiscipline(saved.RawDiscipline)
+	}
+	if def != nil {
+		m.rawDiscipline = saved.RawDiscipline
+		m.setDisciplineLocked(def)
+	}
+	m.sessionID = saved.SessionID
+	m.shooter = saved.Shooter
+	if m.hasPartsLocked() && saved.PartIdx != m.partIdx {
+		m.enterPartLocked(saved.PartIdx)
+	}
+	m.shotNo = saved.ShotNo
+	m.probeCount = saved.ProbeCount
+	m.wertungCount = saved.WertungCount
+	m.wertungShotsFired = saved.WertungShotsFired
+	m.mode = ModeProbe
+	if saved.Mode == ModeWertung {
+		m.mode = ModeWertung
+	}
+	m.restoreSeriesLocked(saved, shots)
+	visible := m.partShotsLocked(shots)
+	m.mu.Unlock()
+	m.web.RestoreHistory(visible)
+	m.mu.RLock()
+	st := m.statusLocked()
+	m.mu.RUnlock()
+	m.web.BroadcastStatus(st)
+	log.Printf("Session (Server nicht erreichbar): WIEDERHERGESTELLT %s | %s | Probe %d | Wertung %d | %d Schüsse",
+		saved.SessionID, saved.RawDiscipline, saved.ProbeCount, saved.WertungCount, len(shots))
 }
 
 // Solver liefert den aktuell gueltigen TDOA-Solver (lokal oder vom Server)
@@ -639,6 +704,7 @@ func (m *SessionManager) statusLocked() StatusInfo {
 		WertungCount:   m.wertungCount,
 		HistoryGen:     m.web.HistoryGen(),
 		DevMode:        m.devMode || m.cfg.DevMode,
+		Push:           m.pushConnected,
 		Standalone:     m.cfg.Standalone,
 		SessionID:      standaloneSessionID(m.cfg, m.sessionID),
 	}
@@ -655,7 +721,21 @@ func standaloneSessionID(cfg *Config, sid string) string {
 // Darf von beliebigen Goroutinen ohne gehaltenen Lock aufgerufen werden.
 func (m *SessionManager) SaveState() {
 	m.mu.RLock()
+	if !m.cfg.Standalone && m.cfg.ServerURL != "" && !m.firstPollDone {
+		// Start im Serverbetrieb: erst nach dem ersten Server-Abruf (bzw. der
+		// Offline-Wiederherstellung) schreiben, sonst ginge der Zustand des
+		// laufenden Durchgangs verloren
+		m.mu.RUnlock()
+		return
+	}
+	def := m.discipline
+	if m.baseDiscipline != nil {
+		def = m.baseDiscipline
+	}
 	state := RecoverState{
+		Discipline:        def,
+		SeriesStartMs:     m.seriesStartMs,
+		SeriesFilled:      m.seriesFilled,
 		SessionID:         m.sessionID,
 		Shooter:           m.shooter,
 		RawDiscipline:     m.rawDiscipline,
@@ -698,6 +778,7 @@ func (m *SessionManager) tryRestoreLocked(sessionID string) bool {
 	if saved.Mode == ModeWertung {
 		m.mode = ModeWertung
 	}
+	m.restoreSeriesLocked(saved, shots)
 	m.web.RestoreHistory(m.partShotsLocked(shots)) // greift intern auf ws.mu – muss OHNE m.mu aufgerufen werden
 	log.Printf("Session: WIEDERHERGESTELLT %s | Probe %d | Wertung %d | %d Schüsse",
 		sessionID, m.probeCount, m.wertungCount, len(shots))
@@ -814,18 +895,39 @@ func (m *SessionManager) Run(ctx context.Context) {
 	client := &http.Client{Timeout: 3 * time.Second}
 	m.pollClient, m.sessionURL, m.psURL, m.devModeURL = client, url, psURL, devModeURL
 	go m.runSpielPoll(ctx) // Spiele der Kachel "Spiele" (spiel.go)
+	go m.runPush(ctx) // Weckruf vom Server (push.go)
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 
 	m.pollCycle(client, url, psURL, devModeURL)
+	lastFull := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-m.wakeCh:
 			m.pollCycle(client, url, psURL, devModeURL)
+			lastFull = time.Now()
+		case <-ticker.C:
+			if m.PushConnected() && time.Since(lastFull) < pushFallback {
+				// Push steht: nur die lokalen Zeitregeln, keine Abfrage
+				m.localTick()
+				continue
+			}
+			m.pollCycle(client, url, psURL, devModeURL)
+			lastFull = time.Now()
 		}
 	}
+}
+
+// localTick: zeitabhaengige Regeln ohne Server-Abfrage (automatische
+// Umschaltung nach Probezeit, Fehlschuesse verpasster Schnellfeuer-Fenster).
+func (m *SessionManager) localTick() {
+	m.pollCycleMu.Lock()
+	defer m.pollCycleMu.Unlock()
+	m.flushMissed()
+	m.tickTiming()
+	m.flushMissed()
 }
 
 // pollCycle fuehrt einen kompletten Poll-Zyklus (Session, Preisschiessen,
@@ -925,9 +1027,21 @@ func (m *SessionManager) PSInfo() *PSLaneInfoLocal {
 func (m *SessionManager) poll(client *http.Client, url string) {
 	resp, err := client.Get(url)
 	if err != nil {
+		m.mu.Lock()
+		first := !m.serverSeen && !m.firstPollDone
+		m.mu.Unlock()
+		if first {
+			// Stand-PC startet, Server nicht erreichbar (z. B. nach
+			// Stromausfall faehrt der Server langsamer hoch): laufenden
+			// Durchgang aus State-Datei + Schussprotokoll fortsetzen
+			m.restoreOffline()
+		}
 		return
 	}
 	defer resp.Body.Close()
+	m.mu.Lock()
+	m.serverSeen, m.firstPollDone = true, true
+	m.mu.Unlock()
 	if resp.StatusCode != http.StatusOK {
 		return
 	}
@@ -1125,6 +1239,15 @@ func (m *SessionManager) poll(client *http.Client, url string) {
 	if !m.tryRestoreLocked(newID) && len(serverShots) > 0 {
 		m.web.RestoreHistory(m.partShotsLocked(serverShots))
 		log.Printf("Session: Trefferliste vom Server wiederhergestellt (%d Schuesse)", len(serverShots))
+	}
+	if m.seriesStartMs > 0 {
+		// laufende Serie (Serienstart vom Server uebernommen): Schuesse
+		// seit Serienbeginn nachzaehlen
+		hist := LoadShotsForSession(m.cfg.ShotLogDir, m.cfg.LaneNo, newID)
+		if len(hist) == 0 {
+			hist = serverShots
+		}
+		m.recountSeriesLocked(hist)
 	}
 	m.web.BroadcastStatus(m.statusLocked())
 	log.Printf("Session: NEU %s | %s | %s | v=%.0f m/s | Modus: %s",

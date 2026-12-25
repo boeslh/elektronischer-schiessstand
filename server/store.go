@@ -2420,16 +2420,27 @@ func (s *Store) CreateCompetition(ctx context.Context, c Competition) (string, e
 	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO events (name, type, starts_on, ends_on, discipline_id, location, liga, notes, active, runde_modus,
-		                    time_mode, switch_mode, best_of)
+		                    time_mode, switch_mode, best_of, status)
 		VALUES ($1, $2, $3, $4, NULLIF($5,'')::uuid, NULLIF($6,''), NULLIF($7,''), NULLIF($8,''), $9, $10,
 		        COALESCE(NULLIF($11,''), (SELECT default_time_mode FROM app_settings WHERE id=1), 'soft'),
 		        COALESCE(NULLIF($12,''), (SELECT default_switch_mode FROM app_settings WHERE id=1), 'individuell'),
-		        COALESCE($13::smallint, 5))
+		        COALESCE($13::smallint, 5),
+		        COALESCE(NULLIF($14,''), 'planned')::event_status)
 		RETURNING id`,
 		c.Name, c.Type, nullTime(sd), nullTime(ed),
 		c.DisciplineID, c.Location, c.Liga, c.Notes, c.Active, rundeModus(c.RundeModus), timeMode(c.TimeMode), switchMode(c.SwitchMode), c.BestOf,
+		createStatus(c.Status),
 	).Scan(&id)
 	return id, err
+}
+
+// createStatus: Status beim Anlegen (Formular "Status"); nur planned/running,
+// unbekannt -> planned.
+func createStatus(st string) string {
+	if st == "running" {
+		return st
+	}
+	return "planned"
 }
 
 func (s *Store) UpdateCompetition(ctx context.Context, c Competition) error {

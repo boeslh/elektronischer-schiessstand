@@ -168,7 +168,10 @@ func msAnzRank(rows []msAnzRow) {
 		if c := msAnzCompare(a, b); c != 0 {
 			return c < 0
 		}
-		return a.Name < b.Name
+		if a.Name != b.Name {
+			return a.Name < b.Name
+		}
+		return a.Sub < b.Sub // gleichnamige: feste Reihenfolge (Verein)
 	})
 	for i := range rows {
 		if rank(rows[i]) != 0 {

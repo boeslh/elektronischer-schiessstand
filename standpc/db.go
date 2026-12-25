@@ -38,6 +38,9 @@ type DBWriter struct {
 
 	pool *pgxpool.Pool
 	wake chan struct{}
+	// onWritten: nach jedem erfolgreich geschriebenen Schub (main.go ->
+	// SessionManager.ShotsStored, Weckruf fuer Preisschiessen/Selbstbedienung)
+	onWritten func()
 }
 
 // NewDBWriter startet den DB-Writer. Ausserdem werden beim Start alle
@@ -59,6 +62,7 @@ func NewDBWriter(ctx context.Context, dsn, shotLogDir string, laneNo int) *DBWri
 	w.queue = ResyncShotsFromLog(shotLogDir, laneNo)
 	if n := len(w.queue); n > 0 {
 		log.Printf("DB: %d Schuss/Schuesse aus heutigem Log zum Nachschreiben vorgemerkt", n)
+		w.wake <- struct{}{} // sofort schreiben, nicht erst nach 10 s
 	}
 	go w.run()
 	return w
@@ -80,6 +84,13 @@ func (w *DBWriter) Enqueue(shot *Shot, sessionID string, shotNo int) {
 	case w.wake <- struct{}{}:
 	default:
 	}
+}
+
+// SetOnWritten: Rueckruf nach geschriebenen Schuessen (vor dem ersten Schuss setzen).
+func (w *DBWriter) SetOnWritten(fn func()) {
+	w.mu.Lock()
+	w.onWritten = fn
+	w.mu.Unlock()
 }
 
 func (w *DBWriter) run() {
@@ -140,7 +151,11 @@ func (w *DBWriter) flush() error {
 	if written > 0 {
 		w.mu.Lock()
 		w.queue = w.queue[written:]
+		cb := w.onWritten
 		w.mu.Unlock()
+		if cb != nil {
+			cb()
+		}
 	}
 	if written < len(pending) {
 		return errQueueIncomplete

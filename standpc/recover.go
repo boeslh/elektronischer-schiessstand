@@ -34,6 +34,15 @@ type RecoverState struct {
 	WertungCount      int       `json:"wertung_count"`
 	WertungShotsFired int       `json:"wertung_shots_fired"`
 	PartIdx           int       `json:"part_idx,omitempty"` // mehrteilige Disziplin (series.go)
+	// Disziplin wie vom Server geliefert (bei mehrteiligen die Gesamt-
+	// Disziplin) - fuer die Wiederherstellung ohne Server (session.go
+	// restoreOffline), wenn der Name lokal nicht bekannt ist.
+	Discipline *DisciplineDef `json:"discipline,omitempty"`
+	// laufende Serie (series.go): Start (lokale Uhr) und ob die Fehlschuesse
+	// verpasster Schnellfeuer-Fenster schon eingetragen sind - der vom
+	// Schuetzen gestartete Serien-Takt ist nur hier bekannt
+	SeriesStartMs int64 `json:"series_start_ms,omitempty"`
+	SeriesFilled  bool  `json:"series_filled,omitempty"`
 	SavedAt           time.Time `json:"saved_at"`
 }
 
