@@ -397,6 +397,10 @@ type RawShot struct {
 	// Zone (Rev 4.17.0): bei aktiver Zonen-Kalibrierung die Zone mit dem
 	// groessten Anteil an der Lage ("A"|"B"|"C").
 	Zone string `json:"zone"`
+	// Synthetic (Rev 4.9.1): 1 = synthetischer Testschuss (TESTSHOOT), bei
+	// echten Schuessen fehlt das Feld. Klick-Schuesse (POST /dev/shot) setzen
+	// es ebenfalls. Zaehlt nur im Entwicklermodus, siehe testshoot.go.
+	Synthetic int `json:"synthetic"`
 
 	// RawEdges: vollstaendiges "raw"-Telegramm (SET RAWLOG=1, Rev 4.16.0) -
 	// bei Type=="raw" die Zeile selbst, bei Type=="shot" das von
@@ -444,6 +448,9 @@ type Shot struct {
 	RawEdges json.RawMessage `json:"raw_edges,omitempty"`
 	// Zone der Zonen-Kalibrierung (Firmware Rev 4.17.0), "" = ohne Zonen
 	Zone string `json:"zone,omitempty"`
+	// Synthetic: Testschuss (TESTSHOOT der Firmware oder Klick-Schuss im
+	// Entwicklermodus), kein echter Treffer
+	Synthetic bool `json:"synthetic,omitempty"`
 
 	// ---- Fuer die Anzeige/Wertung (nur x_um/y_um sind dafuer relevant) ----
 	XMM            float64 `json:"x_mm"` // Scheibenkoordinaten, 0/0 = Mitte
@@ -714,6 +721,11 @@ func main() {
 			partNo := sessions.CurrentPartNo()
 			shot := processShot(raw, sc)
 			shot.PartNo = partNo
+			// Testschuesse zaehlen nur im Entwicklermodus (testshoot.go)
+			if msg := syntheticRejectMsg(&shot, sessions.DevMode()); msg != "" {
+				shot.Rejected = true
+				shot.RejectMsg = msg
+			}
 			shot.PaperFeedsBefore = web.ConsumeTargetChange()
 
 			// histGen VOR NextShot merken: NextShot kann ResetHistory ausloesen
@@ -778,6 +790,9 @@ func main() {
 
 			// 3. Live-Anzeige (Anzeige/index.html filtert rejected selbst heraus)
 			web.Broadcast(&shot, histGen)
+			if shot.Synthetic {
+				web.noteSyntheticShot(shot)
+			}
 
 			if shot.Rejected {
 				log.Printf("Schuss #%d VERWORFEN: %s", shot.Seq, shot.RejectMsg)
@@ -851,6 +866,7 @@ func processShot(raw RawShot, scorer *Scorer) Shot {
 		WalkK:       raw.Ctx.WalkK,
 		RawEdges:    raw.RawEdges,
 		Zone:        raw.Zone,
+		Synthetic:   raw.Synthetic != 0,
 	}
 	if raw.SoundActMps != nil { // Firmware >= 4.16.0: Wert genau dieses Schusses
 		shot.SoundActMps = raw.SoundActMps

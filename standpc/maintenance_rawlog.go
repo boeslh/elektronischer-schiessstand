@@ -102,7 +102,7 @@ func (ws *WebServer) runMaintenanceRawLog(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			ws.syncMaintenanceRawLog()
+			ws.syncMaintenance() // maintenance_paper.go
 		}
 	}
 }

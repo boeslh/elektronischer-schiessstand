@@ -41,6 +41,13 @@ Funktionen:
   für Probeschüsse zur Kalibrierung. Auswahl nach Scheibe (vorgewählt
   LP 10m ISSF) und Disziplin, ohne Glücksscheiben. Diese Ergebnisse erscheinen
   nicht in der normalen Ergebnisliste.
+  Mit **Papiervorschub abschalten (Fotokalibrierung)** schiebt der Messrahmen
+  nach den Schüssen kein Papier vor. So landen mehrere Schüsse auf demselben
+  Papier und lassen sich gemeinsam fotografieren. Beim Belegen wird vorher noch
+  einmal auf frisches Papier vorgeschoben. Während der Wartung lässt sich der
+  Vorschub in der Stand-Ansicht ein- und ausschalten, die Karte zeigt dann
+  „ohne Vorschub“. Nach dem Freigeben schaltet der Stand-PC den Vorschub
+  wieder ein, auch nach einem Neustart.
 - **Preisschießmodus beenden:** Ein Stand im Preisschießen (Selbstbedienung)
   lässt sich über seine Karte wieder freigeben; eine laufende Scheibe wird
   dabei beendet. Bei Wettkampf-Selbstbedienung heißt der Knopf

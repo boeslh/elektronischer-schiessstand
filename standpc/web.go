@@ -55,9 +55,12 @@ type WebServer struct {
 	announceURL   string                    // eigene HTTP-URL fuer Server-Discovery
 	devShotCh     chan<- RawShot            // gesetzt in main(), fuer POST /dev/shot (Entwicklermodus)
 	devSeq        int32                     // fortlaufende Seq-Nummer fuer Klick-Schuesse (atomic)
-	fontSizesFile string                    // Zieldatei fuer Persistenz eines Pushs (offline-robust)
-	serverPSK     []byte                    // server_psk_hex: Aufrufe des Servers pruefen (standpc_sig.go)
-	link          linkCfgState              // Anbindung der Messplatine aendern (linkconfig.go)
+	synthMu       sync.Mutex                // testshoot.go: Warten auf den naechsten Testschuss
+	synthWait     chan Shot
+	paperMu       sync.Mutex   // maintenance_paper.go: ein Abgleich zur Zeit
+	fontSizesFile string       // Zieldatei fuer Persistenz eines Pushs (offline-robust)
+	serverPSK     []byte       // server_psk_hex: Aufrufe des Servers pruefen (standpc_sig.go)
+	link          linkCfgState // Anbindung der Messplatine aendern (linkconfig.go)
 
 	cmds              *CommandManager // Befehlsversand an den ESP32 (siehe devicelink.go)
 	targetChange      targetChanger   // automatischer Leervorschub (targetchange.go)
@@ -149,6 +152,7 @@ func (ws *WebServer) Run(ctx context.Context) {
 	mux.HandleFunc("POST /mode", ws.lockable(ws.handleSetMode))
 	mux.HandleFunc("POST /series/start", ws.lockable(ws.handleStartSeries))
 	mux.HandleFunc("POST /dev/shot", ws.handleDevShot)
+	mux.HandleFunc("POST /dev/testshoot", ws.handleDevTestShoot)
 	mux.HandleFunc("GET /disciplines", ws.handleDisciplines)
 	mux.HandleFunc("POST /discipline", ws.lockable(ws.handleSetDiscipline))
 	mux.HandleFunc("GET /targets", ws.handleTargets)
@@ -466,13 +470,14 @@ func (ws *WebServer) handleDevShot(w http.ResponseWriter, r *http.Request) {
 	x, y := devShotScatter(body.XMM, body.YMM, ws.currentRingWidthMm(), rand.Float64(), rand.Float64())
 	seq := int(atomic.AddInt32(&ws.devSeq, 1))
 	ws.devShotCh <- RawShot{
-		Type:     "shot",
-		Seq:      seq,
-		XUm:      int64(math.Round(x * 1000)),
-		YUm:      int64(math.Round(y * 1000)),
-		PosValid: 1,
-		Hits:     4,
-		Clean:    1,
+		Type:      "shot",
+		Seq:       seq,
+		XUm:       int64(math.Round(x * 1000)),
+		YUm:       int64(math.Round(y * 1000)),
+		PosValid:  1,
+		Hits:      4,
+		Clean:     1,
+		Synthetic: 1,
 	}
 	w.WriteHeader(http.StatusOK)
 }

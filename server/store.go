@@ -67,6 +67,8 @@ type Lane struct {
 	SelfServiceEventID string `json:"selfservice_event_id,omitempty"`
 	// Belegung mit dem Wartungs-Schuetzen (sessions.maintenance, migrations/071)
 	Maintenance bool `json:"maintenance,omitempty"`
+	// Papiervorschub bei der Wartungsbelegung abgeschaltet (migrations/121)
+	PaperFeedOff bool `json:"paper_feed_off,omitempty"`
 	// Stechschuss-Session (rwk_stechen.go): Durchgang, 0 = keine
 	StechenNo int `json:"stechen_no,omitempty"`
 	// UILocked: Bedienung an der Schuetzenanzeige gesperrt (migrations/086)
@@ -153,7 +155,8 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 		       COALESCE(se.maintenance, false), COALESCE(se.stechen_no, 0), l.ui_locked, l.virtual,
 		       COALESCE(se.event_id::text,''),
 		       CASE WHEN lsv.event_id IS NOT NULL THEN 'wk' WHEN lsv.preisschiessen_id IS NOT NULL THEN 'ps' ELSE '' END,
-		       COALESCE(lsv.event_id::text,'')
+		       COALESCE(lsv.event_id::text,''),
+		       COALESCE(se.maintenance AND se.paper_feed_off, false)
 		FROM lanes l
 		LEFT JOIN LATERAL (
 		    SELECT * FROM sessions
@@ -182,7 +185,7 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 			&l.SessionID, &l.SessionState, &l.ShooterID, &l.ShooterName, &l.Discipline,
 			&l.ShotCount, &l.TotalRings, &l.EventName, &l.EventType,
 			&l.PSSelfServiceName, &l.Maintenance, &l.StechenNo, &l.UILocked, &l.Virtual,
-			&l.EventID, &l.SelfServiceKind, &l.SelfServiceEventID); err != nil {
+			&l.EventID, &l.SelfServiceKind, &l.SelfServiceEventID, &l.PaperFeedOff); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -633,8 +636,47 @@ const MaintenanceShooterName = "Wartungs-Schütze"
 // Veranstaltung mit maintenance=true. Die Schuesse werden vom Stand-PC wie
 // jede andere Session samt Rohdaten gespeichert und stehen danach im
 // Simulator fuer die Kalibrierung zur Verfuegung.
-func (s *Store) AssignLaneMaintenance(ctx context.Context, laneNo int, disciplineID string) (string, error) {
-	return s.assignLane(ctx, laneNo, "", disciplineID, "", false, true)
+func (s *Store) AssignLaneMaintenance(ctx context.Context, laneNo int, disciplineID string, paperFeedOff bool) (string, error) {
+	id, err := s.assignLane(ctx, laneNo, "", disciplineID, "", false, true)
+	if err != nil || !paperFeedOff {
+		return id, err
+	}
+	return id, s.SetMaintenancePaperFeed(ctx, laneNo, true)
+}
+
+// ErrNoMaintenance: Stand ist nicht mit dem Wartungs-Schuetzen belegt.
+var ErrNoMaintenance = errors.New("Stand ist nicht mit dem Wartungs-Schützen belegt")
+
+// SetMaintenancePaperFeed schaltet den Papiervorschub der laufenden
+// Wartungs-Session eines Stands ab (off=true) bzw. wieder ein - fuer die
+// Fotokalibrierung (mehrere Schuesse auf dasselbe Papier). Der Stand-PC setzt
+// am Messrahmen SET PAPERAUTO (standpc/maintenance_paper.go).
+func (s *Store) SetMaintenancePaperFeed(ctx context.Context, laneNo int, off bool) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var sessionID, laneID string
+	err = tx.QueryRow(ctx, `
+		UPDATE sessions se SET paper_feed_off = $2
+		FROM lanes l
+		WHERE l.id = se.lane_id AND l.lane_no = $1 AND se.maintenance
+		  AND se.status IN ('assigned','sighting','match','paused')
+		RETURNING se.id::text, l.id::text`, laneNo, off).Scan(&sessionID, &laneID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNoMaintenance
+	}
+	if err != nil {
+		return err
+	}
+	if err := writeAudit(ctx, tx, auditEntry{
+		Action: "maintenance_paper_feed", SessionID: &sessionID, LaneID: &laneID,
+		Details: map[string]any{"lane_no": laneNo, "paper_feed_off": off},
+	}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // AssignLaneSelfService ist die Preisschiessen-interne Variante von
@@ -805,7 +847,7 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 	var anzeige, glueckWertung string
 	var glueckNo *int
 	var lastShotNo, probeCount, wertungShotsFired int
-	var maintenance bool
+	var maintenance, paperFeedOff bool
 	var stechenNo, baseRings int
 	var baseDecimal float64
 	var stechenStart *time.Time
@@ -842,7 +884,8 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 		                 WHERE session_id=se.id AND kind='sighting' AND status='valid'), 0),
 		       COALESCE((SELECT COUNT(*) FROM shots
 		                 WHERE session_id=se.id AND kind='match' AND status='valid'), 0),
-		       d.parts, se.series_start_at, se.series_seq, se.match_part
+		       d.parts, se.series_start_at, se.series_seq, se.match_part,
+		       COALESCE(se.maintenance AND se.paper_feed_off, false)
 		FROM sessions se
 		JOIN lanes l        ON l.id  = se.lane_id
 		JOIN disciplines d  ON d.id  = se.discipline_id
@@ -860,7 +903,7 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 		&trialShots, &scoringShots, &shotsPerSeries, &decimalScoring, &targetName, &anzeige,
 		&glueckNo, &glueckWertung,
 		&lastShotNo, &probeCount, &wertungShotsFired,
-		&partsRaw, &seriesStart, &seriesSeq, &matchPart)
+		&partsRaw, &seriesStart, &seriesSeq, &matchPart, &paperFeedOff)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil // Stand frei -> Stand-PC arbeitet ohne Session
 	}
@@ -952,6 +995,9 @@ func (s *Store) ActiveSessionForLane(ctx context.Context, laneNo int) (map[strin
 		// automatisch die Rohdaten (SET RAWLOG=1) fuer die Kalibrierung ein,
 		// siehe standpc/maintenance_rawlog.go.
 		"maintenance":     maintenance,
+		// Fotokalibrierung: Papiervorschub am Messrahmen aus (migrations/121,
+		// standpc/maintenance_paper.go), nur bei Wartung
+		"paper_feed_off":  paperFeedOff,
 		"discipline":      discipline,
 		"shooter":         shooterName,
 		"sensor_pos":      jsonRaw(sensorPos),

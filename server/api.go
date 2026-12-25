@@ -215,6 +215,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("PUT /api/lanes/{no}/ui-lock", a.h(a.putLaneUILock))
 	mux.HandleFunc("GET /api/stechen/offen", a.h(a.listOpenStechen))
 	mux.HandleFunc("POST /api/lanes/{no}/assign-maintenance", a.h(a.assignLaneMaintenance))
+	mux.HandleFunc("PUT /api/lanes/{no}/maintenance-paper-feed", a.h(a.putMaintenancePaperFeed))
 	mux.HandleFunc("GET /api/lanes/{no}/preisschiessen", a.h(a.getLanePreisschiessenInfo))
 	// Wettkampf-Selbstbedienung (wk_selfservice.go)
 	mux.HandleFunc("GET /api/lanes/{no}/wettkampf-selbstbedienung", a.h(a.getLaneWKSelfService))
@@ -546,7 +547,7 @@ func (a *APIServer) h(fn handlerFunc) http.HandlerFunc {
 			if errors.Is(err, ErrDisciplinePaperOnly) {
 				status = http.StatusConflict
 			}
-			if errors.Is(err, ErrResultExists) {
+			if errors.Is(err, ErrResultExists) || errors.Is(err, ErrNoMaintenance) {
 				status = http.StatusConflict
 			}
 			if errors.Is(err, ErrWrongPassword) {
@@ -743,15 +744,39 @@ func (a *APIServer) assignLaneMaintenance(w http.ResponseWriter, r *http.Request
 	}
 	body, err := decodeBody[struct {
 		DisciplineID string `json:"discipline_id"`
+		PaperFeedOff bool   `json:"paper_feed_off"` // Fotokalibrierung: kein Papiervorschub
 	}](r)
 	if err != nil || body.DisciplineID == "" {
 		return nil, errors.New("discipline_id erforderlich")
 	}
-	id, err := a.store.AssignLaneMaintenance(r.Context(), no, body.DisciplineID)
+	id, err := a.store.AssignLaneMaintenance(r.Context(), no, body.DisciplineID, body.PaperFeedOff)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]string{"session_id": id}, nil
+}
+
+// putMaintenancePaperFeed: PUT /api/lanes/{no}/maintenance-paper-feed
+// {"paper_feed_off": true|false} - Papiervorschub waehrend einer
+// Wartungsbelegung ab- bzw. wieder einschalten (nur Admin).
+func (a *APIServer) putMaintenancePaperFeed(w http.ResponseWriter, r *http.Request) (any, error) {
+	if _, err := a.requireAdmin(w, r); err != nil {
+		return nil, err
+	}
+	no, err := strconv.Atoi(r.PathValue("no"))
+	if err != nil {
+		return nil, errors.New("ungueltige Standnummer")
+	}
+	body, err := decodeBody[struct {
+		PaperFeedOff bool `json:"paper_feed_off"`
+	}](r)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.store.SetMaintenancePaperFeed(r.Context(), no, body.PaperFeedOff); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"paper_feed_off": body.PaperFeedOff}, nil
 }
 
 func (a *APIServer) listShooters(w http.ResponseWriter, r *http.Request) (any, error) {

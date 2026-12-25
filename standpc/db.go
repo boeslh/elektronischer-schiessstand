@@ -246,7 +246,7 @@ func (w *DBWriter) insertShot(e dbEntry) error {
 			air_ns, x_um, y_um, pos_res_um, precision_um, cluster_hits,
 			pos_valid, piezo_ns, piezo_ok, clean, reject_reason, device_ts_ms,
 			air_w_ns, sound_act_mps, capture, walk_k, algo, raw_edges, zone,
-			paper_feeds_before, part_no
+			paper_feeds_before, part_no, synthetic
 		) VALUES (
 			$1::uuid, $2, $3::shot_kind, $4::shot_status, $5, $6,
 			$7, $8,
@@ -254,7 +254,7 @@ func (w *DBWriter) insertShot(e dbEntry) error {
 			$15::jsonb, $16::bigint, $17::bigint, $18::bigint, $19::bigint, $20::smallint,
 			$21::boolean, $22::bigint, $23::boolean, $24::boolean, $25, $26::bigint,
 			$27::jsonb, $28::numeric, $29, $30::numeric, $31, $32::jsonb, $33,
-			$34::smallint, NULLIF($35, 0)::smallint
+			$34::smallint, NULLIF($35, 0)::smallint, $36
 		)
 		ON CONFLICT (session_id, shot_no) DO NOTHING`,
 		e.sessionID, e.shotNo, kind, status, s.FiredAt, s.SeriesNo,
@@ -263,7 +263,7 @@ func (w *DBWriter) insertShot(e dbEntry) error {
 		airNs, s.XUm, s.YUm, s.PosResUm, s.PrecisionUm, s.ClusterHits,
 		s.PosValid, s.PiezoNs, s.PiezoOk, s.Clean, rejectMsg, s.DeviceTsMs,
 		airWNs, s.SoundActMps, nullStr(s.Capture), s.WalkK, nullStr(s.Algo), rawEdges, nullStr(s.Zone),
-		s.PaperFeedsBefore, s.PartNo,
+		s.PaperFeedsBefore, s.PartNo, s.Synthetic,
 	)
 	var pgErr *pgconn.PgError
 	if err != nil && !errors.As(err, &pgErr) {

@@ -26,6 +26,8 @@ Ergebnislisten / PDF → Anzeigen.
   Entwicklermodus): `POST http://127.0.0.1:90NN/dev/shot` erzeugt einen
   Testschuss, der wie ein echter Treffer verarbeitet wird (Lage zufällig um
   den angegebenen Punkt).
+  `POST /dev/testshoot` löst `TESTSHOOT` an der Messplatine aus (siehe
+  `t_testshoot.py`).
 - Python mit Playwright (`docs/.venv`), `psql` mit Zugriff auf die Datenbank
   (DSN aus `/etc/schiessstand/*.env`).
 - Admin-Passwort `Admin` (sonst `E2E_ADMIN_PW` setzen).
@@ -147,6 +149,26 @@ enthalten genau die eigenen Teilnehmer.
 
 C1 dauert durch die Schnellfeuer-Takte rund 7 Minuten, C3 durch die
 Stechen-Vorbereitung rund 5 Minuten.
+
+### Messrahmen-Nachbau: Testschüsse und Papiervorschub – `t_testshoot.py`
+
+Ein nachgebauter Messrahmen meldet sich wie die Firmware per TCP am
+Stand-PC von Stand 4 an. Er verwendet den Schlüssel aus
+`standpc/config-lane04.json` und beantwortet `TESTSHOOT` wie Firmware 4.27.
+Der Entwicklermodus wird dabei kurz aus- und danach wieder auf den alten
+Wert geschaltet.
+
+| Nr | Ablauf | Prüfungen |
+|---|---|---|
+| T1 | Entwicklermodus an, drei `POST /dev/testshoot`, ein Klick-Schuss | Antwort mit Lage und ausgewertetem Schuss (Lage = Vorgabe der Platine); alle vier gültig und in `shots.synthetic` markiert |
+| T2 | Entwicklermodus aus, `/dev/testshoot`; Platine meldet trotzdem einen Testschuss | 403; Schuss als verworfen gespeichert („zählt nur im Entwicklermodus“) |
+| T3 | Platine meldet einen echten Schuss | gültig, `synthetic` = false |
+| T4 | Platine antwortet `debounce active` | HTTP 409 mit der Meldung der Platine |
+| V5 | Wartungsbelegung ohne Option, Umschalten aus/ein | `PAPERAUTO` bleibt unberührt |
+| V1 | Wartungsbelegung mit „Papiervorschub abschalten“ | erst `ACTION TARGETCHANGE` (frisches Papier), dann `SET PAPERAUTO=0`; Standsteuerung zeigt `paper_feed_off`; `RAWLOG` wie bisher an |
+| V2 | drei Schüsse, dann in der Standsteuerung ein- und wieder ausschalten | Schüsse ändern nichts; Umschalten kommt jeweils am Rahmen an |
+| V3 | Stand freigeben | `PAPERAUTO=1` und `RAWLOG=0` wieder gesetzt |
+| V4 | Umschalten ohne Admin-Anmeldung bzw. ohne Wartungsbelegung | 403 bzw. 409 |
 
 ### Archiv und Import/Export auf einer DB-Kopie – `archiv_kopie.sh` / `t_archiv.py`
 

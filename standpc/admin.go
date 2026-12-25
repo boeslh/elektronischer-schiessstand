@@ -591,6 +591,10 @@ func (ws *WebServer) handleAdminAction(w http.ResponseWriter, r *http.Request) {
 	switch body.Cmd {
 	case "LIGHT=ON", "LIGHT=OFF", "LIGHT=AUTO", "TARGETCHANGE", "DISCIPLINE=LP", "DISCIPLINE=LG":
 		ws.sendAdminCommand(w, "ACTION "+body.Cmd)
+	case "TESTSHOOT":
+		// synthetischer Testschuss der Firmware (testshoot.go): prueft die
+		// Strecke Rahmen -> Stand-PC, zaehlt nur im Entwicklermodus
+		ws.sendAdminCommand(w, "TESTSHOOT")
 	case "REBOOT":
 		// Neustart des ESP32 - noetig, damit SET CAPTURE bzw. Netzwerk-
 		// Aenderungen wirksam werden (reboot_required in der SET-Antwort).

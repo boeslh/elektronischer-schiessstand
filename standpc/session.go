@@ -44,6 +44,8 @@ type serverSession struct {
 	Discipline  string `json:"discipline"`
 	Mode        string `json:"mode"`        // optionales Signal: "wertung" -> sofort umschalten
 	Maintenance bool   `json:"maintenance"` // Wartungs-Schuetze, siehe maintenance_rawlog.go
+	// Fotokalibrierung: Papiervorschub aus (nur bei Wartung), maintenance_paper.go
+	PaperFeedOff bool `json:"paper_feed_off"`
 	Shooter     string `json:"shooter"`
 	EventName   string `json:"event_name"`
 	EventType   string `json:"event_type"` // einzel | runde | gruppe
@@ -178,6 +180,7 @@ type SessionManager struct {
 	// maintenance: aktuelle Session ist eine Wartungs-Session (siehe
 	// maintenance_rawlog.go - dann werden die Rohdaten automatisch aktiviert)
 	maintenance bool
+	paperOff    bool // Wartung mit abgeschaltetem Papiervorschub (maintenance_paper.go)
 	solver      *TDOASolver
 	shotNo      int // PC-seitiger Zaehler, 1-basiert je Session
 
@@ -495,6 +498,14 @@ func (m *SessionManager) CurrentSessionID() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.sessionID
+}
+
+// MaintenancePaperOff: ob in der laufenden Wartungs-Session der
+// Papiervorschub abgeschaltet sein soll.
+func (m *SessionManager) MaintenancePaperOff() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.sessionID != "" && m.maintenance && m.paperOff
 }
 
 // IsMaintenance: ob gerade eine Wartungs-Session laeuft.
@@ -1074,6 +1085,14 @@ func (m *SessionManager) poll(client *http.Client, url string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// --- Papiervorschub der Wartung (jederzeit umschaltbar) ---
+	if off := s != nil && s.Maintenance && s.PaperFeedOff; off != m.paperOff {
+		m.paperOff = off
+		if m.web != nil {
+			go m.web.syncMaintenancePaper()
+		}
+	}
+
 	// --- Modus-Signal vom Server (unabhaengig vom Sessionwechsel) ---
 	if s != nil && s.Mode == ModeWertung && m.mode == ModeProbe &&
 		(!m.hasPartsLocked() || s.PartNo == m.partIdx+1) {
@@ -1118,7 +1137,7 @@ func (m *SessionManager) poll(client *http.Client, url string) {
 		m.shooter = ""
 		m.maintenance = false
 		if m.web != nil {
-			go m.web.syncMaintenanceRawLog()
+			go m.web.syncMaintenance()
 		}
 		m.rawDiscipline = ""
 		m.shotNo = 0
@@ -1185,7 +1204,7 @@ func (m *SessionManager) poll(client *http.Client, url string) {
 		// RAWLOG fuer Wartungs-Sessions sofort abgleichen (nicht erst beim
 		// naechsten Takt), damit schon der erste Schuss Rohdaten hat - laeuft
 		// nach Freigabe von m.mu (Goroutine).
-		go m.web.syncMaintenanceRawLog()
+		go m.web.syncMaintenance()
 	}
 	m.eventName = s.EventName
 	m.eventType = s.EventType

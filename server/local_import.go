@@ -59,7 +59,8 @@ type standpcLogShot struct {
 	SeriesNo       *int     `json:"series_no"`
 	SoundActMps    *float64 `json:"sound_act_mps"`
 	// Leervorschuebe vor diesem Schuss (Scheibenwechsel, standpc/targetchange.go)
-	PaperFeedsBefore int `json:"paper_feeds_before"`
+	PaperFeedsBefore int  `json:"paper_feeds_before"`
+	Synthetic        bool `json:"synthetic"`
 }
 
 // LocalImportTarget: wohin ein lokaler Durchgang uebernommen wird.
@@ -201,19 +202,19 @@ func (s *Store) writeImportedShots(ctx context.Context, sessionID, localSID stri
 				device_seq, sensor_hits, x_um, y_um, pos_valid, clean, device_ts_ms,
 				zone, algo, sound_act_mps,
 				x_mm, y_mm, ring, decimal_value, is_inner_ten, center_distance,
-				paper_feeds_before
+				paper_feeds_before, synthetic
 			) VALUES (
 				$1::uuid, $2, $3::shot_kind, 'valid', $4, $5,
 				$6, $7, $8, $9, $10, $11, $12,
 				$13, $14, $15,
 				$16, $17, $18, $19, $20, $21,
-				$22
+				$22, $23
 			)`,
 			sessionID, i+1, kind, seriesNo, firedAt,
 			sh.Seq, sh.Hits, sh.XUm, sh.YUm, sh.PosValid, sh.Clean, sh.DeviceTsMs,
 			zone, algo, sh.SoundActMps,
 			sh.XMM, sh.YMM, sh.Ring, sh.Decimal, sh.InnerTen, sh.CenterDistance,
-			sh.PaperFeedsBefore,
+			sh.PaperFeedsBefore, sh.Synthetic,
 		); err != nil {
 			return fmt.Errorf("Schuss %d: %w", i+1, err)
 		}

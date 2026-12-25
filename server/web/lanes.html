@@ -287,6 +287,10 @@
         <label>Disziplin <select id="maintDiscSel"></select></label>
         <button class="warn" onclick="assignMaintenance()">Mit Wartungs-Schützen belegen</button>
       </div>
+      <div class="row">
+        <label title="Für die Fotokalibrierung: mehrere Schüsse auf dasselbe Papier. Der Vorschub auf frisches Papier beim Belegen läuft noch, danach schiebt der Messrahmen nicht mehr vor. Nach dem Freigeben wird der Vorschub wieder eingeschaltet.">
+          <input type="checkbox" id="maintPaperOff"> Papiervorschub abschalten (Fotokalibrierung)</label>
+      </div>
     </div>
   </div>
 
@@ -294,7 +298,9 @@
   <div id="controlBox" style="display:none">
     <div id="maintHint">🔧 Wartungsbelegung – die Schüsse werden für die Kalibrierung gespeichert.
       Nach dem Freigeben im <a href="/simulator?wartung=1">Simulator</a> unter
-      „Wartungs-Schütze" auswählbar.</div>
+      „Wartungs-Schütze" auswählbar.
+      <label id="maintPaperToggle" style="display:none;margin-top:6px" title="Für die Fotokalibrierung: kein Papiervorschub nach den Schüssen. Nach dem Freigeben wird der Vorschub wieder eingeschaltet.">
+        <input type="checkbox" id="maintPaperOffRun" onchange="setMaintPaperFeed(this.checked)"> Papiervorschub abgeschaltet (Fotokalibrierung)</label></div>
     <div class="row">
       <button onclick="timeStart([current.lane_no])" title="Schießzeit jetzt starten (sonst ab Beginn der Probe)">⏱ Zeit starten</button>
       <button onclick="seriesStart([current.lane_no])" title="Nächste Serie starten (mehrteilige Disziplin mit Serien-Takt)">▶ Serie starten</button>
@@ -351,7 +357,7 @@ function laneStatus(l) {
   if (l.stechen_no) return {cls: 'stechen', label: `Stechschuss ${l.stechen_no}`};
   if (l.maintenance) {
     const sub = l.live_mode === 'probe' ? ' · Probe' : l.live_mode === 'wertung' ? ' · Wertung' : '';
-    return {cls: 'maint', label: 'Wartung' + sub};
+    return {cls: 'maint', label: 'Wartung' + sub + (l.paper_feed_off ? ' · ohne Vorschub' : '')};
   }
   if (l.live_mode === 'probe')   return {cls: 'sighting', label: 'Probe'};
   if (l.live_mode === 'wertung') return {cls: 'match',    label: 'Wertung'};
@@ -682,6 +688,8 @@ function renderDetail() {
   document.getElementById('assignBox').style.display = l.session_id || ps ? 'none' : '';
   document.getElementById('controlBox').style.display = l.session_id && !ps ? '' : 'none';
   document.getElementById('maintHint').style.display = l.maintenance ? 'block' : 'none';
+  document.getElementById('maintPaperToggle').style.display = l.maintenance && isAdmin() ? 'block' : 'none';
+  document.getElementById('maintPaperOffRun').checked = !!l.paper_feed_off;
   updateMaintVisibility();
 }
 
@@ -718,16 +726,34 @@ async function assignMaintenance() {
   const discSel = document.getElementById('maintDiscSel');
   if (!discSel.value) { alert('Keine elektronische Disziplin für diese Scheibe vorhanden.'); return; }
   const target = document.getElementById('maintTargetSel').value;
+  const paperOff = document.getElementById('maintPaperOff').checked;
   if (!confirm(`Stand ${current.lane_no} mit dem Wartungs-Schützen belegen?\n` +
-               `Scheibe: ${target}, Disziplin: ${discSel.selectedOptions[0].textContent}`)) return;
+               `Scheibe: ${target}, Disziplin: ${discSel.selectedOptions[0].textContent}` +
+               (paperOff ? '\nPapiervorschub: abgeschaltet (Fotokalibrierung)' : ''))) return;
   try {
     await api(`/lanes/${current.lane_no}/assign-maintenance`,
       {method:'POST', headers:{'Content-Type':'application/json'},
-       body: JSON.stringify({discipline_id: document.getElementById('maintDiscSel').value})});
+       body: JSON.stringify({discipline_id: document.getElementById('maintDiscSel').value,
+                             paper_feed_off: paperOff})});
     await refreshLanes();
     current = lanes.find(x => x.lane_no === current.lane_no);
     renderDetail(); loadShots();
   } catch (e) { alert(e.message); }
+}
+
+// Papiervorschub waehrend der Wartung umschalten (nur Admin, Server prueft)
+async function setMaintPaperFeed(off) {
+  try {
+    await api(`/lanes/${current.lane_no}/maintenance-paper-feed`,
+      {method:'PUT', headers:{'Content-Type':'application/json'},
+       body: JSON.stringify({paper_feed_off: off})});
+    await refreshLanes();
+    current = lanes.find(x => x.lane_no === current.lane_no);
+    renderDetail();
+  } catch (e) {
+    alert(e.message);
+    document.getElementById('maintPaperOffRun').checked = !off;
+  }
 }
 
 async function loadShots() {
