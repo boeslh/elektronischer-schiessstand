@@ -392,7 +392,11 @@ als TCP-Client zum Adapter. Details zum Betrieb:
 Stand geht das direkt beim Hinzufügen. Alternativ in der Admin-Oberfläche
 des Stand-PCs (Netzwerk → Anbindung an diesen Stand-PC).
 
-**4. Messplatine umstellen** (USB-Konsole):
+**4. Messplatine umstellen** – am einfachsten in der Admin-Oberfläche des
+Stand-PCs (Netzwerk → **Übertragungsweg Messrahmen ↔ Stand-PC**, Ziel wählen,
+**Automatisch umschalten**; Ablauf siehe
+[Technik](07-technik.md)). Das setzt voraus, dass der Stand-PC das Gerät schon
+erreicht (z.B. per WLAN). Von Hand über die USB-Konsole:
 
 - **Stand mit WLAN** – zuerst beide Wege parallel:
 

@@ -2560,6 +2560,7 @@ type PSLaneOverviewRow struct {
 	SelfService bool `json:"self_service,omitempty"`
 	// Live-Zustand vom Stand-PC (siehe Lane.LiveLastSeen / Lane.Frame)
 	LiveLastSeen int64  `json:"live_last_seen,omitempty"`
+	LiveAgeMs    *int64 `json:"live_age_ms,omitempty"` // siehe Lane.LiveAgeMs
 	Frame        string `json:"frame,omitempty"`
 }
 
@@ -3293,7 +3294,7 @@ func (a *APIServer) listPSLaneOverview(w http.ResponseWriter, r *http.Request) (
 		return nil, err
 	}
 	for i := range rows {
-		rows[i].LiveLastSeen, rows[i].Frame = a.laneLive(rows[i].LaneNo)
+		rows[i].LiveLastSeen, rows[i].LiveAgeMs, rows[i].Frame = a.laneLive(rows[i].LaneNo)
 	}
 	return rows, nil
 }

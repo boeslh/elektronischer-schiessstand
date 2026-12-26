@@ -4,14 +4,16 @@
 
 Die Standsteuerung ist die Übersicht für die Aufsicht: Jeder Stand ist eine
 Karte mit Schütze, Disziplin bzw. Scheibe, aktuellem Ergebnis und Status.
-Der Punkt oben rechts zeigt, ob der Stand-PC erreichbar ist. Darunter steht,
-ob am Stand-PC ein Messrahmen verbunden ist: **◉ Messrahmen** (grün),
-**○ kein Messrahmen** (rot) oder **○ Stand-PC offline**. Bei Anbindung über
+Der Punkt oben rechts zeigt Stand-PC und Messrahmen zusammen: **grün** =
+Stand-PC und Messrahmen verbunden, **gelb** = Stand-PC verbunden, aber kein
+Messrahmen, **rot** = keine Verbindung zum Stand-PC (meldet sich seit mehr als
+10 s nicht), **grau** = Stand-PC hat sich nie gemeldet. Mit der Maus über dem
+Punkt steht der Zustand als Text. Bei Anbindung über
 WLAN oder USB gilt der Messrahmen als verbunden, solange die Verbindung
 steht. Beim Serial-to-Ethernet-Adapter genügt die Verbindung zum Adapter
 nicht: Die Platine muss auch ihre Lebenszeichen schicken (alle 30 s, ab
-Firmware 4.23). Dieselbe Kennzeichnung erscheint in den Stand-Leisten bei
-Wettkämpfen und beim Preisschießen; in der Standauswahl der Spiele steht
+Firmware 4.23). Denselben Punkt zeigen die Stand-Leisten bei Wettkämpfen
+und beim Preisschießen neben der Standnummer; in der Standauswahl der Spiele steht
 „(kein Messrahmen)“ bzw. „(Stand-PC offline)“ hinter der Standnummer. Stände
 ohne Messrahmen lassen sich in den
 [Einstellungen](08-verwaltung.md#einstellungen) ausblenden.

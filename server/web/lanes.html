@@ -30,16 +30,16 @@
   .lane:hover{border-color:var(--acc)}
   .lane .no{font-size:13px;color:var(--dim)}
   /* Verbindungs-Statusdot rechts oben */
-  .conn-dot{position:absolute;top:10px;right:10px;width:9px;height:9px;
-            border-radius:50%;transition:background .4s}
+  .conn-dot{position:absolute;top:9px;right:9px;width:11px;height:11px;
+            border-radius:50%;transition:background .4s;cursor:help}
   .conn-dot.gray  {background:#555}
   .conn-dot.green {background:#3dcc6e;box-shadow:0 0 5px #3dcc6e88}
   .conn-dot.red   {background:#e04040;box-shadow:0 0 5px #e0404088}
+  .conn-dot.yellow{background:#e0b23a;box-shadow:0 0 5px #e0b23a88}
   .lane .who{font-size:15px;font-weight:600;margin:4px 0;min-height:20px}
   .lane .disc{font-size:12px;color:var(--dim);min-height:16px}
   .lane .event{font-size:11px;color:var(--acc);min-height:14px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .lane .score{font-size:22px;font-weight:700;margin-top:6px}
-  .lane .frame{min-height:14px;margin-top:2px}
   .lane .state{display:inline-block;font-size:10px;text-transform:uppercase;
     letter-spacing:1px;padding:2px 8px;border-radius:3px;margin-top:8px}
   .state.frei{background:var(--free);color:var(--dim)}
@@ -377,18 +377,38 @@ function eventLabel(l) {
   return type ? `${l.event_name} · ${type}` : l.event_name;
 }
 
-function connDotClass(l) {
-  const seen = l.live_last_seen; // Unix-Sekunden, 0 = nie
-  if (!seen) return 'gray';
-  const age = Math.floor(Date.now() / 1000) - seen;
-  return age <= 10 ? 'green' : 'red';
+// Statuspunkt der Kachel: Stand-PC und Messrahmen zusammen (settings.js)
+function connDot(l) { return laneConnDot(l); }
+function connDotClass(l) { return connDot(l).cls; }
+
+// Verbindungsstand alle 3 s nachladen (nur die Live-Felder, ohne die Kacheln
+// neu aufzubauen) - sonst altern die Daten zwischen zwei Abrufen um bis zu
+// 10 s und die Punkte gehen kurz auf rot, obwohl der Stand-PC laufend meldet.
+async function refreshConnDots() {
+  let fresh;
+  try { fresh = await api('/lanes'); } catch (e) { return; }
+  if (!Array.isArray(fresh)) return;
+  const now = Date.now();
+  const byNo = new Map(fresh.map(l => [l.lane_no, l]));
+  for (const l of lanes) {
+    const f = byNo.get(l.lane_no);
+    if (!f) continue;
+    l.live_last_seen = f.live_last_seen;
+    l.live_age_ms = f.live_age_ms;
+    l.frame = f.frame;
+    l._fetched = now;
+  }
+  updateConnDots();
 }
 
 // Dots ohne API-Aufruf sekündlich aktualisieren
 function updateConnDots() {
   for (const l of lanes) {
     const dot = document.querySelector(`[data-lane-status="${l.lane_no}"]`);
-    if (dot) dot.className = 'conn-dot ' + connDotClass(l);
+    if (!dot) continue;
+    const c = connDot(l);
+    dot.className = 'conn-dot ' + c.cls;
+    dot.title = c.title;
   }
 }
 
@@ -409,6 +429,7 @@ async function refreshLanes() {
   const { laneFrom, laneTo } = getSettings();
 
   lanes = await api('/lanes') || [];
+  { const now = Date.now(); lanes.forEach(l => { l._fetched = now; }); }
   // Stände bis zum konfigurierten Maximum initialisieren falls nötig
   const maxExisting = lanes.reduce((m, l) => Math.max(m, l.lane_no), 0);
   if (maxExisting < laneTo) {
@@ -427,7 +448,8 @@ async function refreshLanes() {
     const d = document.createElement('div');
     d.className = 'lane' + (l.maintenance ? ' maint' : '') +
       (marked.has(l.lane_no) ? ' marked' : '');
-    d.innerHTML = `<div class="conn-dot ${connDotClass(l)}" data-lane-status="${l.lane_no}"></div>
+    const cd = connDot(l);
+    d.innerHTML = `<div class="conn-dot ${cd.cls}" data-lane-status="${l.lane_no}" title="${esc(cd.title)}"></div>
       ${`<input type="checkbox" class="mark" title="Stand markieren (gemeinsame Standaktionen)"
         ${marked.has(l.lane_no) ? 'checked' : ''} onclick="event.stopPropagation(); toggleMark(${l.lane_no}, this.checked)">`}
       <div class="no">Stand ${l.lane_no}${l.ui_locked ? ' <span title="Bedienung an der Schützenanzeige gesperrt">🔒</span>' : ''}</div>
@@ -435,7 +457,6 @@ async function refreshLanes() {
       <div class="disc">${laneSBWaiting(l) ? (l.selfservice_kind === 'wk' ? 'wartet auf Starterwahl am Stand' : 'wartet auf Teilnehmerwahl am Stand') : (l.discipline || '')}</div>
       <div class="event">${eventLabel(l)}</div>
       <div class="score">${laneScore(l)}</div>
-      <div class="frame">${laneFrameBadge(l)}</div>
       <div class="state ${cls}">${label}</div>`;
     d.onclick = () => openLane(l);
     el.appendChild(d);
@@ -1349,6 +1370,7 @@ function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;'
   await loadWKCompetitions();
   setInterval(refreshLanes, 10000);   // Fallback-Poll
   setInterval(updateConnDots, 1000);  // Dots ohne API-Aufruf aktualisieren
+  setInterval(refreshConnDots, 3000); // Verbindungsstand frisch halten
 
   // Direktsprung aus der Wettkampf-Bearbeitung (?wettkampf=<id>, siehe dortigen
   // "Standbelegung"-Link): Schnellbelegung aufklappen und den Wettkampf gleich

@@ -81,6 +81,10 @@ type Lane struct {
 	LiveTotalRings   int     `json:"live_total_rings,omitempty"`
 	LiveTotalDecimal float64 `json:"live_total_decimal,omitempty"`
 	LiveLastSeen     int64   `json:"live_last_seen,omitempty"` // Unix-Sekunden; 0 = nie gemeldet
+	// LiveAgeMs: Alter der letzten Meldung in ms, auf dem Server gerechnet -
+	// die Seiten werten das statt live_last_seen aus, damit eine falsch
+	// gehende Uhr des Browsers (Tablet) die Anzeige nicht auf rot stellt
+	LiveAgeMs *int64 `json:"live_age_ms,omitempty"`
 	// Frame: Messrahmen am Stand-PC verbunden - "ok" | "none"; leer, wenn der
 	// Stand-PC nicht aktuell meldet oder es (aeltere Version) nicht mitteilt
 	Frame string `json:"frame,omitempty"`

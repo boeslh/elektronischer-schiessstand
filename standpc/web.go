@@ -61,6 +61,7 @@ type WebServer struct {
 	fontSizesFile string       // Zieldatei fuer Persistenz eines Pushs (offline-robust)
 	serverPSK     []byte       // server_psk_hex: Aufrufe des Servers pruefen (standpc_sig.go)
 	link          linkCfgState // Anbindung der Messplatine aendern (linkconfig.go)
+	sw            switchState  // automatische Umschaltung des Uebertragungswegs (transport_switch.go)
 
 	cmds              *CommandManager // Befehlsversand an den ESP32 (siehe devicelink.go)
 	targetChange      targetChanger   // automatischer Leervorschub (targetchange.go)

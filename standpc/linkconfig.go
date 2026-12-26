@@ -56,6 +56,8 @@ type LinkReport struct {
 	Frame       *bool  `json:"frame,omitempty"`    // Messrahmen erreichbar (linkstate.go FrameConnected)
 	ErrorID     int64  `json:"error_id,omitempty"` // Auftrag, der nicht ausgefuehrt werden konnte
 	Error       string `json:"error,omitempty"`
+	// Switch: automatische Umschaltung des Uebertragungswegs (transport_switch.go)
+	Switch *switchReport `json:"switch,omitempty"`
 }
 
 // LinkRequest kommt als Antwort auf den Live-Status vom Server.
@@ -101,6 +103,7 @@ func (ws *WebServer) linkReport() LinkReport {
 	rep.ErrorID, rep.Error = ws.link.errID, ws.link.errMsg
 	ws.link.mu.Unlock()
 	rep.Editable, rep.Restart, rep.Reason = ws.linkEditable()
+	rep.Switch = ws.switchReportNow()
 	if ws.deviceState != nil {
 		f := ws.deviceState.FrameConnected()
 		rep.Frame = &f
@@ -155,6 +158,34 @@ func (ws *WebServer) applyLink(transport, addr, who string) (restart bool, err e
 	if !canRestart {
 		return false, nil
 	}
+	ws.restartForLinkLocked()
+	return true, nil
+}
+
+// relinkAndRestart: Anbindung ohne die Pruefungen von applyLink schreiben
+// und neu starten (Umschaltung, transport_switch.go - die prueft vorher).
+func (ws *WebServer) relinkAndRestart(transport, addr, who string) error {
+	if err := validateLink(transport, addr); err != nil {
+		return err
+	}
+	if _, canRestart, reason := ws.linkEditable(); !canRestart {
+		return errors.New(reason)
+	}
+	ws.link.mu.Lock()
+	defer ws.link.mu.Unlock()
+	if ws.link.applying {
+		return errors.New("Stand-PC startet bereits neu")
+	}
+	if err := rewriteConfigLink(ws.link.cfgPath, transport, addr); err != nil {
+		return err
+	}
+	log.Printf("Anbindung geaendert (%s): transport=%s adapter_addr=%q -> %s", who, transport, addr, ws.link.cfgPath)
+	ws.restartForLinkLocked()
+	return nil
+}
+
+// restartForLinkLocked: geordnet beenden, systemd startet neu (unter ws.link.mu).
+func (ws *WebServer) restartForLinkLocked() {
 	ws.link.applying = true
 	restartRequested.Store(true)
 	go func() {
@@ -164,7 +195,6 @@ func (ws *WebServer) applyLink(transport, addr, who string) (restart bool, err e
 		time.Sleep(15 * time.Second)
 		os.Exit(restartExitCode) // falls das geordnete Beenden haengt
 	}()
-	return true, nil
 }
 
 // handleServerLinkRequest: Auftrag aus der Antwort auf den Live-Status.
@@ -175,12 +205,28 @@ func (ws *WebServer) handleServerLinkRequest(req *LinkRequest) {
 	ws.link.mu.Lock()
 	skip := ws.link.applying || ws.link.busyID == req.ID || ws.link.errID == req.ID
 	ws.link.mu.Unlock()
-	if skip || (req.Transport == ws.cfg.Transport && req.AdapterAddr == ws.cfg.AdapterAddr) {
+	if skip || ws.SwitchRunning() || (req.Transport == ws.cfg.Transport && req.AdapterAddr == ws.cfg.AdapterAddr) {
 		return
 	}
 	ws.link.mu.Lock()
 	ws.link.busyID = req.ID
 	ws.link.mu.Unlock()
+	// Wechsel des Uebertragungswegs (WLAN/HYBRID/SERIAL) bei erreichbarem
+	// Geraet automatisch mit umstellen (transport_switch.go); ist das Geraet
+	// nicht erreichbar (z.B. falsche Adapter-Adresse), nur die Anbindung
+	// des Stand-PC aendern wie bisher.
+	if mode := linkModeOf(req.Transport); mode != "" && ws.deviceState != nil {
+		if cn := ws.deviceState.Snapshot().Confignet; cn != nil && cn.TransportActive != "" &&
+			ws.deviceState.FrameConnected() && !strings.EqualFold(cn.TransportActive, mode) {
+			if err := ws.StartTransportSwitch(mode, req.AdapterAddr, "Server", "", time.Time{}, req.ID); err != nil {
+				log.Printf("Umschaltung vom Server nicht gestartet: %v", err)
+				ws.link.mu.Lock()
+				ws.link.errID, ws.link.errMsg = req.ID, err.Error()
+				ws.link.mu.Unlock()
+			}
+			return
+		}
+	}
 	if _, err := ws.applyLink(req.Transport, req.AdapterAddr, "Server"); err != nil {
 		log.Printf("Anbindung vom Server nicht uebernommen: %v", err)
 		ws.link.mu.Lock()
@@ -309,6 +355,10 @@ func (ws *WebServer) handleAdminLinkSet(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "ungueltiger Body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if ws.SwitchRunning() {
+		http.Error(w, "Es läuft gerade eine automatische Umschaltung", http.StatusConflict)
 		return
 	}
 	if strings.TrimSpace(body.Transport) == ws.cfg.Transport && strings.TrimSpace(body.AdapterAddr) == ws.cfg.AdapterAddr {

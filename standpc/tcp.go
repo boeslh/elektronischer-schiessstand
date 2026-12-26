@@ -69,6 +69,7 @@ func runTCPReader(ctx context.Context, cfg *Config, out chan<- RawShot, link *De
 		if link != nil {
 			if state != nil {
 				state.PathConnected(link.HasOtherPath(PathTCP))
+				state.NoteTCPConnected()
 			}
 			link.SetActive(conn, true)
 		}

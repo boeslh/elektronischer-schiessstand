@@ -1243,7 +1243,7 @@ function wklRender() {
     }
     if (l.session_id && l.selfservice_event_id === activeComp.id) who += '<div class="t2" style="color:#9a7ad0;font-size:.7rem">Selbstbedienung</div>';
     return `<div class="wkl-tile ${cls}" data-wkl-lane="${l.lane_no}" onclick="wklTileClick(${l.lane_no})">
-      <div class="t1"><b>Stand ${l.lane_no}</b><span>${st}</span></div>${who}<div>${laneFrameBadge(l)}</div>${x}</div>`;
+      <div class="t1"><b>Stand ${l.lane_no}${laneConnDotHtml(l)}</b><span>${st}</span></div>${who}${x}</div>`;
   }).join('') : '<p class="hint">Keine Stände im eingestellten Bereich (Einstellungen → Standbereich).</p>';
   const pend = starters.filter(s => !wklLaneOf(s)).length;
   const free = tiles.filter(wklIsFree).length;

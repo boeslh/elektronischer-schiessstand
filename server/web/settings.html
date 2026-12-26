@@ -1011,7 +1011,8 @@ function stRender(lanes, adm, links) {
     prev = tb;
 
     // Zeile 1: Stand, Stand-PC-URL, lokaler Dienst, Durchgänge, Löschen
-    const seenAgo = l.live_last_seen ? (now - l.live_last_seen) : null;
+    const ageS = laneSeenAgeS(l); // settings.js: Alter laut Server-Uhr
+    const seenAgo = ageS === null ? null : Math.max(0, Math.round(ageS));
     const online = seenAgo !== null && seenAgo < 10;
     const dot = tb.querySelector('.dot');
     dot.style.background = online ? 'var(--acc)' : (seenAgo ? '#e05c5c' : '#3a4a5a');
@@ -1051,7 +1052,9 @@ function stRenderLink(tb, row) {
   }
   tb.querySelector('.l-t').disabled = tb.querySelector('.l-a').disabled = tb.querySelector('.l-sug').disabled = !editable || !!row.request;
   let st = '';
-  if (row.request) st = `<span style="color:var(--warn)">wird übernommen … (${esc(LINK_LABEL[row.request.transport] || row.request.transport)}${row.request.adapter_addr ? ' ' + esc(row.request.adapter_addr) : ''})</span>
+  const sw = rep && rep.switch;
+  if (sw && sw.running) st = `<span style="color:var(--warn)">Umschaltung auf ${esc(sw.target)} läuft … ${esc(sw.msg || '')}</span>`;
+  else if (row.request) st = `<span style="color:var(--warn)">wird übernommen … (${esc(LINK_LABEL[row.request.transport] || row.request.transport)}${row.request.adapter_addr ? ' ' + esc(row.request.adapter_addr) : ''})</span>
     <a href="#" onclick="linkCancel(${no});return false" style="color:var(--dim);margin-left:4px">verwerfen</a>`;
   else if (row.result) st = row.result.ok ? '<span style="color:var(--acc)">✓ übernommen</span>' : `<span style="color:var(--err)">✗ ${esc(row.result.msg)}</span>`;
   else if (!rep) st = '<span style="color:var(--dim)" title="Stand-PC nicht verbunden oder ältere Stand-PC-Version">keine Meldung vom Stand-PC</span>';
@@ -1090,7 +1093,11 @@ function linkSuggest(no) {
 async function linkApply(no) {
   const tb = document.getElementById('st-' + no);
   const transport = tb.querySelector('.l-t').value, adapter_addr = tb.querySelector('.l-a').value.trim();
-  if (!confirm(`Messrahmen von Stand ${no} auf „${LINK_LABEL[transport]}“${adapter_addr ? ' (' + adapter_addr + ')' : ''} umstellen?\n\nDer Stand-PC startet dafür neu.`)) return;
+  const mode = {tcp: 'WLAN', 'tcp+adapter': 'HYBRID', adapter: 'SERIAL'}[transport];
+  if (!confirm(`Messrahmen von Stand ${no} auf „${LINK_LABEL[transport]}“${adapter_addr ? ' (' + adapter_addr + ')' : ''} umstellen?\n\n` +
+    (mode ? `Ist der Messrahmen erreichbar, stellt der Stand-PC ihn automatisch mit um (TRANSPORTMODE ${mode}, ` +
+            'mehrere Neustarts, etwa 1–2 Minuten, Stand muss frei sein). Sonst ändert er nur seine eigene Einstellung.'
+          : 'Der Stand-PC startet dafür neu.'))) return;
   try {
     const r = await fetch(`/api/lane-links/${no}`, { method: 'PUT', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({transport, adapter_addr}) });

@@ -36,6 +36,17 @@ type LaneLinkReport struct {
 	Error       string `json:"error,omitempty"`
 	// Frame: Messrahmen (ESP32) erreichbar - nil bei Stand-PCs vor 1.2.2
 	Frame *bool `json:"frame,omitempty"`
+	// Switch: automatische Umschaltung des Uebertragungswegs am Stand-PC
+	// (standpc/transport_switch.go) - Geraet und Stand-PC gemeinsam
+	Switch *LaneLinkSwitch `json:"switch,omitempty"`
+}
+
+type LaneLinkSwitch struct {
+	Target  string `json:"target"`
+	Running bool   `json:"running"`
+	OK      bool   `json:"ok"`
+	Msg     string `json:"msg,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 type laneLinkRequest struct {
@@ -89,6 +100,8 @@ func (a *APIServer) linkOnLiveState(no int, rep *LaneLinkReport) *laneLinkReques
 	}
 	now := time.Now()
 	switch {
+	case rep.Switch != nil && rep.Switch.Running:
+		return nil // Umschaltung laeuft (mit Neustarts) - Auftrag erst danach abschliessen
 	case rep.Transport == req.Transport && rep.AdapterAddr == req.AdapterAddr:
 		l.res[no] = laneLinkResult{OK: true, Msg: "übernommen", At: now}
 		delete(l.req, no)

@@ -247,13 +247,12 @@ Scheiben (z. B. Glücksscheiben) bleibt die Stellung unverändert.
 In der Übersicht der Admin-Oberfläche zeigt der Abschnitt
 **Scheibenwechsler LP/LG** die aktuelle Stellung und den Servo-Winkel:
 
-- **LP-/LG-Stellung anfahren** stellt den Wechsler von Hand um. Passt das
-  nicht zur laufenden Disziplin, stellt der Stand-PC ihn nach wenigen
-  Sekunden zurück.
+- **LP-/LG-Stellung anfahren** stellt den Wechsler von Hand um.
 - **Winkel testen** fährt einen beliebigen Winkel (0–180°) an, um die
   richtige Stellung zu finden. **als LP-/LG-Winkel speichern** übernimmt ihn.
-  Nach einem Test stellt der Stand-PC den Wechsler 10 Minuten lang nicht
-  selbst um, oder bis eine Stellung angefahren wird.
+- Nach einer Handbedienung stellt der Stand-PC den Wechsler 10 Minuten lang
+  nicht selbst passend zur Disziplin zurück, oder bis die Disziplin des
+  Stands wechselt (z. B. neue Belegung).
 - Die Winkel stehen außerdem unter Konfiguration in der Gruppe
   **Scheibenwechsler LP/LG** (Standard LP 30°, LG 150°) und werden mit der
   Gerätekonfiguration gesichert.
@@ -317,16 +316,36 @@ nach dem Schema ein (192.168.9.75:1000); eine abweichende Adresse geht mit
 dafür das Feld „Serial-to-Ethernet-Adapter“; WLAN bleibt dort zusätzlich
 aktiv.
 
-**Umstellen eines Geräts** (Admin-Seite → Netzwerk):
+**Umstellen eines Geräts** (Admin-Seite → Netzwerk → **Übertragungsweg
+Messrahmen ↔ Stand-PC**): Ziel WLAN, HYBRID oder SERIAL wählen, bei Bedarf
+die Adapter-Adresse (**Vorschlag** trägt das Schema ein), **Automatisch
+umschalten**. Dasselbe Dropdown steht in der Netzwerk-Tabelle bei
+`TRANSPORTMODE` (**Umschalten**). Der Stand muss frei sein; die Umschaltung
+dauert etwa 1–2 Minuten, der Fortschritt steht darunter. Der Stand-PC führt
+die Schritte selbst nacheinander aus und setzt sie nach seinen eigenen
+Neustarts fort (die Anmeldung bleibt erhalten):
 
-1. Stand-PC auf „WLAN + Serial-to-Ethernet-Adapter“ (`tcp+adapter`) umstellen
-   (siehe oben, er startet dabei neu).
-2. `TRANSPORTMODE=HYBRID`, Neustart des Geräts, **Bestätigen**. Die
-   Statuszeile „Verbindung Stand-PC“ muss jetzt Lebenszeichen über den
-   Adapter zeigen.
-3. Optional `TRANSPORTMODE=SERIAL` (WLAN aus), Neustart, **Bestätigen** – die
-   Admin-Seite lässt das erst zu, wenn über den Adapter Lebenszeichen
-   ankommen. Danach kann der Stand-PC auf `adapter` umgestellt werden.
+1. Stand-PC auf „WLAN + Adapter“ (`tcp+adapter`) – so erreicht er das Gerät
+   in jedem Modus. Neustart des Stand-PC.
+2. Gerät schrittweise über `HYBRID` zum Ziel: je Schritt `SET TRANSPORTMODE`,
+   Neustart des Geräts, warten bis der neue Weg nachweislich steht
+   (Lebenszeichen über den Adapter nach dem Neustart bzw. neue
+   WLAN-Verbindung), dann `NET CONFIRM` über genau diesen Weg.
+3. Stand-PC auf den passenden Weg (`tcp`, `tcp+adapter` bzw. `adapter`),
+   Neustart, Verbindung prüfen.
+
+Kommt ein Weg nicht zustande (Adapter-UART nicht verdrahtet, falsche
+`LINKBAUD`, WLAN-Zugang falsch), bestätigt der Stand-PC nicht – das Gerät
+springt nach 3 Minuten von selbst auf den vorherigen Modus zurück, die
+Meldung nennt den Grund. Wurde das Gerät noch gar nicht umgestellt, stellt
+sich auch der Stand-PC wieder wie vorher ein. Für `WLAN` und `HYBRID` muss am
+Gerät ein WLAN eingerichtet sein (`SSID`).
+
+In **Einstellungen → Stände** am Server (Messrahmen, **Setzen**) läuft
+dieselbe Umschaltung, wenn der Messrahmen erreichbar ist; ist er es nicht
+(z.B. falsche Adapter-Adresse), ändert der Stand-PC wie bisher nur seine
+eigene Einstellung. Der Abschnitt **Anbindung an diesen Stand-PC** ändert
+immer nur den Stand-PC (USB-Kabel, Adresse korrigieren).
 
 Der Stand-PC quittiert das Lebenszeichen des Geräts (alle 30 s); bei
 `SERIAL` hängt das Licht davon ab. Kommt zwei Mal kein Lebenszeichen, gilt

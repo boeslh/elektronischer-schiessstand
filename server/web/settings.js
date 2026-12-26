@@ -14,6 +14,18 @@ function saveSettings(patch) {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(Object.assign(cur, patch)));
 }
 
+// laneSeenAgeS: Alter der letzten Meldung des Stand-PC in Sekunden (null =
+// nie gemeldet). Bevorzugt live_age_ms, das der Server selbst rechnet - so
+// spielt die Uhr des Browsers keine Rolle. l._fetched (Date.now() beim Abruf,
+// optional) rechnet die seitdem vergangene Zeit dazu.
+function laneSeenAgeS(l) {
+  if (!l || !l.live_last_seen) return null;
+  if (l.live_age_ms != null) {
+    return l.live_age_ms / 1000 + (l._fetched ? (Date.now() - l._fetched) / 1000 : 0);
+  }
+  return Date.now() / 1000 - l.live_last_seen;
+}
+
 // ── Messrahmen je Stand ────────────────────────────────────────────────────
 // Der Stand-PC meldet mit dem Live-Status, ob ein Messrahmen (Platine mit
 // Messsystem) erreichbar ist; /api/lanes liefert das als l.frame
@@ -26,22 +38,35 @@ function saveSettings(patch) {
 function laneFrameState(l) {
   if (!l) return 'unknown';
   if (l.virtual) return 'virtual';
-  const seen = l.live_last_seen || 0;
-  if (!seen || Date.now() / 1000 - seen > 10) return 'offline';
+  const age = laneSeenAgeS(l);
+  if (age === null || age > 10) return 'offline';
   if (l.frame === 'ok') return 'ok';
   if (l.frame === 'none') return 'none';
   return 'unknown';
 }
 
-// Kennzeichnung fuer Stand-Kacheln (leer, wenn nichts Sinnvolles zu sagen ist)
-function laneFrameBadge(l) {
-  const st = laneFrameState(l);
-  const b = (color, text, title) =>
-    `<span class="frame-badge frame-${st}" style="font-size:.68rem;font-weight:600;color:${color};white-space:nowrap" title="${title}">${text}</span>`;
-  if (st === 'ok')      return b('#3dcc6e', '◉ Messrahmen', 'Messrahmen verbunden');
-  if (st === 'none')    return b('#e05c5c', '○ kein Messrahmen', 'Am Stand-PC ist kein Messrahmen verbunden');
-  if (st === 'offline') return b('#75879a', '○ Stand-PC offline', 'Der Stand-PC meldet sich nicht');
-  return '';
+// laneConnDot: Statuspunkt fuer Stand-PC und Messrahmen zusammen
+// (Standsteuerung, Stand-Leisten bei Wettkampf und Preisschiessen)
+//   gray   Stand-PC hat sich nie gemeldet (bzw. virtueller Stand)
+//   red    keine Verbindung zum Stand-PC
+//   yellow Stand-PC OK, kein Messrahmen
+//   green  Stand-PC und Messrahmen OK (bzw. Stand-PC vor 1.2.2 ohne Angabe)
+function laneConnDot(l) {
+  if (l.virtual) return {cls: 'gray', title: 'Virtueller Stand (manuelle Erfassung)'};
+  const age = laneSeenAgeS(l);
+  if (age === null) return {cls: 'gray', title: 'Stand-PC hat sich noch nie gemeldet'};
+  if (age > 10) return {cls: 'red', title: `Keine Verbindung zum Stand-PC (letzte Meldung vor ${Math.round(age)} s)`};
+  if (l.frame === 'none') return {cls: 'yellow', title: 'Stand-PC verbunden, kein Messrahmen'};
+  if (l.frame === 'ok') return {cls: 'green', title: 'Stand-PC und Messrahmen verbunden'};
+  return {cls: 'green', title: 'Stand-PC verbunden (Messrahmen unbekannt – ältere Stand-PC-Version)'};
+}
+const LANE_DOT_COLOR = {gray: '#555', red: '#e04040', yellow: '#e0b23a', green: '#3dcc6e'};
+// laneConnDotHtml: Punkt als Inline-Element (z.B. neben "Stand N")
+function laneConnDotHtml(l) {
+  const d = laneConnDot(l), c = LANE_DOT_COLOR[d.cls];
+  const t = String(d.title).replace(/"/g, '&quot;');
+  return `<span class="lane-dot lane-dot-${d.cls}" title="${t}" style="display:inline-block;width:9px;height:9px;border-radius:50%;` +
+    `background:${c};${d.cls === 'gray' ? '' : `box-shadow:0 0 4px ${c}88;`}vertical-align:middle;margin-left:6px;cursor:help;flex:none"></span>`;
 }
 
 // Reservierung fuer Selbstbedienung (Preisschiessen bzw. Wettkampf), fuer

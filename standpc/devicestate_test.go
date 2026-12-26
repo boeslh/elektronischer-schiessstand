@@ -160,3 +160,26 @@ func TestServoManualHold(t *testing.T) {
 	}
 	servoManualRemaining("lg", now) // zuruecksetzen
 }
+
+func TestServoAdminHold(t *testing.T) {
+	ws := &WebServer{}
+	now := time.Now()
+	ws.noteManualServo()
+	if !servoAdminHold("lg", now) {
+		t.Fatal("nach Handbedienung muss gehalten werden")
+	}
+	if !servoAdminHold("lg", now.Add(time.Minute)) {
+		t.Fatal("gleiche Disziplin: weiter halten")
+	}
+	if servoAdminHold("lp", now.Add(2*time.Minute)) {
+		t.Fatal("Disziplinwechsel muss die Haltezeit beenden")
+	}
+	if servoAdminHold("lp", now.Add(3*time.Minute)) {
+		t.Fatal("nach Ende darf nicht mehr gehalten werden")
+	}
+	ws.noteManualServo()
+	if servoAdminHold("lg", now.Add(servoManualHold+time.Minute)) {
+		t.Fatal("Haltezeit muss ablaufen")
+	}
+	servoManualRemaining("lg", now) // zuruecksetzen
+}

@@ -592,6 +592,8 @@ func (a *APIServer) listLanes(w http.ResponseWriter, r *http.Request) (any, erro
 			lanes[i].LiveTotalRings = ls.TotalRings
 			lanes[i].LiveTotalDecimal = ls.TotalDecimal
 			lanes[i].LiveLastSeen = ls.LastSeenAt.Unix()
+			age := time.Since(ls.LastSeenAt).Milliseconds()
+			lanes[i].LiveAgeMs = &age
 			lanes[i].Frame = laneFrameOf(ls)
 		}
 	}
@@ -612,12 +614,13 @@ func laneFrameOf(ls LaneLiveState) string {
 
 // laneLive: letzte Meldung und Messrahmen eines Stands (fuer Stand-Leisten
 // ausserhalb von /api/lanes, z.B. Preisschiessen).
-func (a *APIServer) laneLive(no int) (lastSeen int64, frame string) {
+func (a *APIServer) laneLive(no int) (lastSeen int64, ageMs *int64, frame string) {
 	if v, ok := a.liveStates.Load(no); ok {
 		ls := v.(LaneLiveState)
-		return ls.LastSeenAt.Unix(), laneFrameOf(ls)
+		age := time.Since(ls.LastSeenAt).Milliseconds()
+		return ls.LastSeenAt.Unix(), &age, laneFrameOf(ls)
 	}
-	return 0, ""
+	return 0, nil, ""
 }
 
 func (a *APIServer) setLiveState(w http.ResponseWriter, r *http.Request) (any, error) {

@@ -596,6 +596,7 @@ func main() {
 	cmds := NewCommandManager(link)
 	deviceState := NewDeviceState()
 	deviceState.SetPathsFunc(link.Paths)
+	wireStaleTCP(deviceState, link)
 
 	// Scorer-Map: je Scheibe einen eigenen Scorer
 	scorers := make(map[int]*Scorer)
@@ -665,6 +666,7 @@ func main() {
 	go runStatusPoll(ctx, cmds, deviceState)
 	go web.runMaintenanceRawLog(ctx)
 	go web.runZoneHoleSync(ctx)
+	web.loadSwitchJob() // offene Umschaltung des Uebertragungswegs fortsetzen
 
 	// Session + Kalibrierung vom zentralen Server (oder statisch/lokal)
 	sessions := NewSessionManager(cfg, web, dc.Disciplines)

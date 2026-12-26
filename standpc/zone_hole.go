@@ -13,7 +13,9 @@
 // "discipline" im status) sendet der Stand-PC stattdessen ACTION
 // DISCIPLINE=LP|LG: das faehrt den Wechsler in die passende Stellung und setzt
 // ZHOLE in der Firmware mit. Steht der Wechsler auf "manual" (ACTION SERVO zum
-// Einstellen der Winkel), wartet der Abgleich servoManualHold lang.
+// Einstellen der Winkel) oder wurde er in der Admin-GUI von Hand gestellt
+// (Winkel testen, LP-/LG-Stellung anfahren), wartet der Abgleich
+// servoManualHold lang - bzw. bis die Disziplin des Stands wechselt.
 // ============================================================================
 package main
 
@@ -41,13 +43,41 @@ var servoSync struct {
 	mu          sync.Mutex
 	manualSince time.Time // erstes Mal "manual" gesehen bzw. ACTION SERVO aus der Admin-GUI
 	failedAt    time.Time
+	adminUntil  time.Time // Handbedienung in der Admin-GUI: bis dahin nicht zurueckstellen
+	adminWant   string    // Disziplin des Stands waehrend der Handbedienung ("" = noch unbekannt)
 }
 
-// noteManualServo: ACTION SERVO aus der Admin-GUI - Haltezeit neu starten.
+// noteManualServo: ACTION SERVO / DISCIPLINE aus der Admin-GUI - Haltezeit
+// neu starten.
 func (ws *WebServer) noteManualServo() {
+	now := time.Now()
 	servoSync.mu.Lock()
-	servoSync.manualSince = time.Now()
+	servoSync.manualSince = now
+	servoSync.adminUntil = now.Add(servoManualHold)
+	servoSync.adminWant = ""
 	servoSync.mu.Unlock()
+}
+
+// servoAdminHold: true, solange eine Handbedienung aus der Admin-GUI gilt.
+// Wechselt die Disziplin des Stands (neue Belegung), endet die Haltezeit.
+func servoAdminHold(want string, now time.Time) bool {
+	servoSync.mu.Lock()
+	defer servoSync.mu.Unlock()
+	if servoSync.adminUntil.IsZero() {
+		return false
+	}
+	if !now.Before(servoSync.adminUntil) {
+		servoSync.adminUntil, servoSync.adminWant = time.Time{}, ""
+		return false
+	}
+	if servoSync.adminWant == "" {
+		servoSync.adminWant = want
+	} else if servoSync.adminWant != want {
+		servoSync.adminUntil, servoSync.adminWant = time.Time{}, ""
+		servoSync.manualSince = time.Time{}
+		return false
+	}
+	return true
 }
 
 // servoManualRemaining: verbleibende Haltezeit bei Stellung "manual"
@@ -130,7 +160,11 @@ func (ws *WebServer) syncDiscipline(target string) bool {
 		return false // Firmware vor 4.25.0
 	}
 	want := strings.ToLower(target)
-	if cur == want || servoManualRemaining(cur, time.Now()) > 0 {
+	now := time.Now()
+	if servoAdminHold(want, now) {
+		return true
+	}
+	if cur == want || servoManualRemaining(cur, now) > 0 {
 		return true
 	}
 	servoSync.mu.Lock()

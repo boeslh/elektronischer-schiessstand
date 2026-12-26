@@ -185,6 +185,8 @@ func (ws *WebServer) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/api/net", ws.requireAdmin(ws.handleAdminNet))
 	mux.HandleFunc("GET /admin/api/link", ws.requireAdmin(ws.handleAdminLinkGet))
 	mux.HandleFunc("POST /admin/api/link", ws.requireAdmin(ws.handleAdminLinkSet))
+	mux.HandleFunc("GET /admin/api/transport-switch", ws.requireAdmin(ws.handleAdminSwitchGet))
+	mux.HandleFunc("POST /admin/api/transport-switch", ws.requireAdmin(ws.handleAdminSwitchStart))
 }
 
 // handleAdminPage liefert die Seite immer aus (kein serverseitiges Gating) -
@@ -350,6 +352,13 @@ func (ws *WebServer) handleAdminSet(w http.ResponseWriter, r *http.Request) {
 // das Geraet nicht mehr erreicht (Firmware 4.23.0, Adapter). "" = erlaubt.
 func (ws *WebServer) checkTransportSetting(key, value string) string {
 	v := strings.ToUpper(strings.TrimSpace(value))
+	if ws.SwitchRunning() {
+		for _, k := range adminNetworkKeys {
+			if strings.EqualFold(k.Key, key) {
+				return "Es läuft gerade eine automatische Umschaltung des Übertragungswegs"
+			}
+		}
+	}
 	switch strings.ToUpper(key) {
 	case "TRANSPORTMODE":
 		if v != "SERIAL" { // HYBRID ist ohne Adapter am Stand-PC harmlos (laeuft ueber WLAN weiter)
@@ -589,13 +598,22 @@ func (ws *WebServer) handleAdminAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.Cmd {
-	case "LIGHT=ON", "LIGHT=OFF", "LIGHT=AUTO", "TARGETCHANGE", "DISCIPLINE=LP", "DISCIPLINE=LG":
+	case "DISCIPLINE=LP", "DISCIPLINE=LG":
+		// von Hand angefahren: der Abgleich mit der Disziplin des Stands
+		// (zone_hole.go) stellt erst nach der Haltezeit zurueck
+		ws.noteManualServo()
+		ws.sendAdminCommand(w, "ACTION "+body.Cmd)
+	case "LIGHT=ON", "LIGHT=OFF", "LIGHT=AUTO", "TARGETCHANGE":
 		ws.sendAdminCommand(w, "ACTION "+body.Cmd)
 	case "TESTSHOOT":
 		// synthetischer Testschuss der Firmware (testshoot.go): prueft die
 		// Strecke Rahmen -> Stand-PC, zaehlt nur im Entwicklermodus
 		ws.sendAdminCommand(w, "TESTSHOOT")
 	case "REBOOT":
+		if ws.SwitchRunning() {
+			http.Error(w, "Es läuft gerade eine automatische Umschaltung des Übertragungswegs", http.StatusConflict)
+			return
+		}
 		// Neustart des ESP32 - noetig, damit SET CAPTURE bzw. Netzwerk-
 		// Aenderungen wirksam werden (reboot_required in der SET-Antwort).
 		ws.sendAdminCommand(w, "REBOOT")

@@ -134,7 +134,7 @@
     </div>
     <p style="color:var(--dim);font-size:13px;margin:10px 0 0">Der Stand-PC stellt den Wechsler bei jedem
       Disziplinwechsel selbst passend zur Scheibe (LG/LP) um (ACTION DISCIPLINE, setzt auch ZHOLE).
-      Nach „Winkel testen“ wartet er damit 10 Minuten bzw. bis eine Stellung angefahren wird.
+      Nach „Winkel testen“ oder „LP-/LG-Stellung anfahren“ wartet er damit 10 Minuten bzw. bis die Disziplin des Stands wechselt.
       Die Winkel der Stellungen stehen auch unter Konfiguration → Scheibenwechsler LP/LG.</p>
     <div id="msg-servo" class="msg"></div>
   </div>
@@ -232,13 +232,39 @@
 </div>
 <div class="tab-panel" id="tab-network">
 
+  <div class="section" id="sw-section">
+    <h2>Übertragungsweg Messrahmen ↔ Stand-PC</h2>
+    <p style="font-size:12px;color:var(--dim);margin-bottom:10px">
+      Stellt Messrahmen (TRANSPORTMODE) und Stand-PC gemeinsam um – alle Schritte
+      laufen automatisch nacheinander: Stand-PC hört auf WLAN und Adapter, Gerät
+      wechselt über HYBRID zum Ziel (jeweils Neustart und Bestätigung über den
+      neuen Weg), zum Schluss stellt sich der Stand-PC passend ein. Kommt ein
+      Weg nicht zustande, wird nicht bestätigt und das Gerät springt nach
+      3&nbsp;Minuten von selbst zurück. Dauer etwa 1–2&nbsp;Minuten, der Stand
+      muss frei sein. Adapter nach IP-Schema: Stand N = 192.168.9.(70+N), Port 1000.
+    </p>
+    <div id="sw-cur" class="kv" style="font-size:13px;margin-bottom:8px"></div>
+    <div class="row">
+      <select id="sw-target" onchange="swFormChanged()" style="background:#0d1117;border:1px solid var(--line);border-radius:6px;color:var(--text);font-size:14px;padding:8px 12px">
+        <option value="WLAN">WLAN</option>
+        <option value="HYBRID">HYBRID (WLAN + Serial-to-Ethernet-Adapter)</option>
+        <option value="SERIAL">SERIAL (nur Serial-to-Ethernet-Adapter, WLAN aus)</option>
+      </select>
+      <input type="text" id="sw-addr" placeholder="192.168.9.71:1000" style="width:200px" oninput="swFormChanged()">
+      <button class="secondary" id="sw-suggest" onclick="swSuggest()" title="Adresse nach IP-Schema eintragen">Vorschlag</button>
+      <button id="sw-go" onclick="swStart()">Automatisch umschalten</button>
+    </div>
+    <div id="sw-log" style="display:none;margin-top:10px;font-size:12px;font-family:ui-monospace,monospace;background:#0d1117;border:1px solid var(--line);border-radius:6px;padding:8px 10px;max-height:260px;overflow:auto"></div>
+    <div id="msg-sw" class="msg"></div>
+  </div>
+
   <div class="section">
     <h2>Anbindung an diesen Stand-PC</h2>
     <p style="font-size:12px;color:var(--dim);margin-bottom:10px">
-      Wie der Stand-PC den Messrahmen erreicht. Die Einstellung steht in der
-      Konfigurationsdatei des Stands; nach dem Speichern startet der Stand-PC
-      neu (etwa 10&nbsp;s, danach neu anmelden). Adapter nach IP-Schema:
-      Stand N = 192.168.9.(70+N), Port 1000.
+      Ändert nur die Einstellung des Stand-PC, nicht das Gerät – z.B. für das
+      USB-Kabel oder um eine falsche Adapter-Adresse zu korrigieren. Für einen
+      Wechsel zwischen WLAN, HYBRID und SERIAL die automatische Umschaltung oben
+      verwenden. Nach dem Speichern startet der Stand-PC neu (etwa 10&nbsp;s).
     </p>
     <div class="row">
       <select id="link-transport" onchange="linkFormChanged()" style="background:#0d1117;border:1px solid var(--line);border-radius:6px;color:var(--text);font-size:14px;padding:8px 12px">
@@ -331,6 +357,7 @@ async function showApp() {
   await refreshStatus();
   loadTransferConfigs();
   loadLink();
+  loadSwitch();
 }
 
 // ── Anbindung (transport / adapter_addr, linkconfig.go) ─────────────────
@@ -398,6 +425,91 @@ async function waitForRestart(n = 0) {
   else showMsg('msg-link', 'Stand-PC antwortet nicht – Dienst prüfen (systemctl status …).', 'err');
 }
 
+// ── Automatische Umschaltung des Übertragungswegs (transport_switch.go) ──
+const SW_LINK = {tcp: 'WLAN', 'tcp+adapter': 'WLAN + Adapter', adapter: 'nur Adapter', serial: 'USB-Kabel', both: 'USB-Kabel + WLAN'};
+let swData = null, swTimer = null, swFormTouched = false;
+async function loadSwitch() {
+  let d;
+  try {
+    const r = await fetch('/admin/api/transport-switch');
+    if (r.status === 401) { if (swData && swData.job && !swData.job.finished) swPollLater(); return; }
+    if (!r.ok) { swPollLater(); return; }
+    d = await r.json();
+  } catch (e) { swPollLater(); return; } // Stand-PC startet gerade neu
+  swData = d;
+  const dev = d.device || {};
+  const box = document.getElementById('sw-section');
+  box.style.display = (dev.transport_active || (d.job)) ? '' : 'none';
+  const devMode = (dev.transport_active || '').toUpperCase();
+  let cur = `<b>Aktuell</b>Gerät ${devMode ? esc(devMode) : '–'}` +
+    (dev.transport && dev.transport.toUpperCase() !== devMode ? ` (gespeichert ${esc(dev.transport.toUpperCase())})` : '') +
+    (dev.net_pending ? ' <span style="color:var(--warn)">– Netzwerkänderung offen</span>' : '') +
+    ` · Stand-PC ${esc(SW_LINK[d.link] || d.link)}${d.adapter_addr ? ' · Adapter ' + esc(d.adapter_addr) : ''}`;
+  if (dev.wlan === false) cur += '<br><span style="color:var(--dim)">Am Gerät ist kein WLAN eingerichtet (SSID leer) – nur SERIAL möglich.</span>';
+  document.getElementById('sw-cur').innerHTML = cur;
+  if (!swFormTouched) {
+    if (devMode) document.getElementById('sw-target').value = devMode;
+    document.getElementById('sw-addr').value = d.adapter_addr || '';
+  }
+  swRenderJob(d.job);
+  swFormChanged();
+  if (d.job && !d.job.finished) swPollLater();
+}
+function swPollLater() {
+  clearTimeout(swTimer);
+  swTimer = setTimeout(loadSwitch, 2000);
+}
+function swRenderJob(j) {
+  const el = document.getElementById('sw-log');
+  if (!j) { el.style.display = 'none'; return; }
+  el.style.display = '';
+  const t = s => new Date(s).toLocaleTimeString('de-DE');
+  let h = j.log.map(l => `<div style="color:${l.err ? 'var(--err)' : 'var(--text)'}">${t(l.at)}  ${esc(l.msg)}</div>`).join('');
+  if (!j.finished) h += '<div style="color:var(--warn)">… läuft</div>';
+  else if (j.ok) h += '<div style="color:var(--acc);font-weight:600">✓ Umschaltung abgeschlossen</div>';
+  else h += `<div style="color:var(--err);font-weight:600">✗ ${esc(j.error)}</div>`;
+  el.innerHTML = h;
+  el.scrollTop = el.scrollHeight;
+  if (j.finished && swData && swData._wasRunning) { swData._wasRunning = false; refreshStatus(); loadLink(); }
+  if (!j.finished && swData) swData._wasRunning = true;
+}
+function swFormChanged(touched) {
+  if (touched !== false && document.activeElement && ['sw-target', 'sw-addr'].includes(document.activeElement.id)) swFormTouched = true;
+  if (!swData) return;
+  const t = document.getElementById('sw-target').value;
+  const a = document.getElementById('sw-addr').value.trim();
+  const dev = (swData.device || {});
+  const devMode = (dev.transport_active || '').toUpperCase();
+  const running = swData.job && !swData.job.finished;
+  const needAddr = t !== 'WLAN' || devMode !== 'WLAN';
+  const same = t === devMode && swData.link === ({WLAN: 'tcp', HYBRID: 'tcp+adapter', SERIAL: 'adapter'})[t] &&
+    (!needAddr || a === (swData.adapter_addr || ''));
+  document.getElementById('sw-addr').disabled = running;
+  document.getElementById('sw-target').disabled = running;
+  document.getElementById('sw-suggest').disabled = running || !swData.lane || swData.lane > 50;
+  document.getElementById('sw-go').disabled = running || same || (needAddr && !a);
+}
+function swSuggest() {
+  if (!swData || !swData.lane) return;
+  document.getElementById('sw-addr').value = `192.168.9.${70 + swData.lane}:1000`;
+  swFormTouched = true;
+  swFormChanged(false);
+}
+async function swStart(target) {
+  if (target) document.getElementById('sw-target').value = target;
+  target = document.getElementById('sw-target').value;
+  const adapter_addr = document.getElementById('sw-addr').value.trim();
+  if (!confirm(`Übertragungsweg auf ${target} umstellen?\n\nGerät und Stand-PC starten dabei neu (etwa 1–2 Minuten). ` +
+               'Der Stand muss frei sein; währenddessen keine Schüsse.')) return;
+  try {
+    const d = await api('/admin/api/transport-switch', {target, adapter_addr});
+    swFormTouched = false;
+    swData = d; swData._wasRunning = true;
+    showMsg('msg-sw', 'Umschaltung läuft – der Fortschritt erscheint unten.', 'ok');
+    swRenderJob(d.job); swFormChanged(false); swPollLater();
+  } catch (e) { showMsg('msg-sw', 'Fehler: ' + e.message, 'err'); }
+}
+
 // ── Reiter ──────────────────────────────────────────────────────────────
 function showTab(name) {
   if (!document.getElementById('tab-' + name)) name = 'overview';
@@ -443,6 +555,18 @@ function setAllGroups(open) {
   document.querySelectorAll('#config-groups details.group').forEach(d => { d.open = open; rememberGroup(d.dataset.id, open); });
 }
 
+// valueInput: Eingabefeld eines Schluessels - bei fester Auswahl (Bereich
+// "A|B|C", z.B. TRANSPORTMODE oder 0|1) ein Dropdown.
+function valueInput(k, curStr, extra) {
+  const opts = /^[A-Za-z0-9]+(\|[A-Za-z0-9]+)+$/.test(k.range) ? k.range.split('|') : null;
+  if (!opts) return `<input type="text" id="cfg-${k.key}" placeholder="${esc(k.default)}" value="${esc(curStr)}"${extra || ''}>`;
+  const cur = String(curStr).toUpperCase();
+  const all = cur && !opts.some(o => o.toUpperCase() === cur) ? [curStr, ...opts] : opts;
+  return `<select id="cfg-${k.key}" style="background:#0d1117;border:1px solid var(--line);border-radius:6px;color:var(--text);font-size:13px;padding:6px 8px">` +
+    (curStr === '' ? '<option value="">–</option>' : '') +
+    all.map(o => `<option value="${esc(o)}"${o.toUpperCase() === cur ? ' selected' : ''}>${esc(o)}</option>`).join('') + '</select>';
+}
+
 function configRow(k, msgId) {
   const cur = lastCfg ? currentConfigValue(k.key, lastCfg) : undefined;
   const curStr = (cur === undefined || cur === null) ? '' : String(cur);
@@ -451,7 +575,7 @@ function configRow(k, msgId) {
     <tr>
       <td class="key">${k.key}${k.reboot ? '<span class="reboot-tag">Reboot</span>' : ''}</td>
       <td class="desc">${esc(k.desc)}<br>${esc(k.range)} (Default ${esc(k.default)})</td>
-      <td><input type="text" id="cfg-${k.key}" placeholder="${esc(k.default)}" value="${esc(curStr)}"${wide ? ' style="width:260px"' : ''}${k.key === 'TEMP' ? ` title="${esc(soundSpeedTooltip())}"` : ''}></td>
+      <td>${valueInput(k, curStr, (wide ? ' style="width:260px"' : '') + (k.key === 'TEMP' ? ` title="${esc(soundSpeedTooltip())}"` : ''))}</td>
       <td><button onclick="setKey('${k.key}', '${msgId}')">Speichern</button></td>
     </tr>`;
 }
@@ -553,8 +677,10 @@ function renderTable(tableId, keys, msgId, valueFn) {
     <tr>
       <td class="key">${k.key}${k.reboot ? '<span class="reboot-tag">Reboot</span>' : ''}</td>
       <td class="desc">${esc(k.desc)}<br>${esc(k.range)} (Default ${esc(k.default)})</td>
-      <td><input type="text" id="cfg-${k.key}" placeholder="${esc(k.default)}" value="${esc(curStr)}"${k.key === 'TEMP' ? ` title="${esc(soundSpeedTooltip())}"` : ''}></td>
-      <td><button onclick="setKey('${k.key}', '${msgId}')">Speichern</button></td>
+      <td>${valueInput(k, curStr, k.key === 'TEMP' ? ` title="${esc(soundSpeedTooltip())}"` : '')}</td>
+      <td>${k.key === 'TRANSPORTMODE'
+        ? `<button onclick="swStart(document.getElementById('cfg-TRANSPORTMODE').value)" title="Gerät und Stand-PC automatisch umstellen (siehe oben)">Umschalten</button>`
+        : `<button onclick="setKey('${k.key}', '${msgId}')">Speichern</button>`}</td>
     </tr>`;
   }).join('');
 }

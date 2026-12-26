@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log"
+	"regexp"
 )
 
 // dispatchLine dekodiert eine Telegrammzeile und reicht Schuesse in die
@@ -24,11 +25,15 @@ func dispatchLine(line []byte, out chan<- RawShot, cmds *CommandManager, state *
 
 	var hdr telegramHeader
 	truncated := false
-	if bytes.HasPrefix(line, []byte(`{"type":"config"`)) && !json.Valid(line) {
+	if (bytes.HasPrefix(line, []byte(`{"type":"config`)) || bytes.HasPrefix(line, []byte(`{"type":"status"`))) && !json.Valid(line) {
 		// Firmware 4.16.0 schneidet das config-Telegramm nach ~900 Zeichen ab
-		// (Puffergrenze) - die vollstaendigen Felder retten, siehe salvageJSON.
-		if fixed := salvageJSON(line); fixed != nil {
-			log.Printf("WARNUNG: config-Telegramm von der Firmware abgeschnitten (%d Zeichen) - vollstaendige Felder uebernommen", len(line))
+		// (Puffergrenze), Firmware 4.27 confignet bei HYBRID + offener
+		// Netzwerkaenderung mitten in "net_confirm_deadline_s" - haengt aber
+		// noch ",\"corr\":N}" an. Die vollstaendigen Felder retten (siehe
+		// salvageJSON) und die Korrelations-ID erhalten, damit die Antwort
+		// beim wartenden Befehl ankommt.
+		if fixed := salvageJSONKeepCorr(line); fixed != nil {
+			log.Printf("WARNUNG: Telegramm von der Firmware abgeschnitten (%d Zeichen) - vollstaendige Felder uebernommen: %.40s", len(line), line)
 			line, truncated = fixed, true
 		}
 	}
@@ -186,6 +191,30 @@ func salvageJSON(line []byte) []byte {
 		end = i
 	}
 	return nil
+}
+
+var corrTailRe = regexp.MustCompile(`,"corr":(\d+)\}$`)
+
+// salvageJSONKeepCorr: wie salvageJSON, eine angehaengte Korrelations-ID
+// (",\"corr\":N}" am Zeilenende) bleibt erhalten.
+func salvageJSONKeepCorr(line []byte) []byte {
+	m := corrTailRe.FindSubmatchIndex(line)
+	if m == nil {
+		return salvageJSON(line)
+	}
+	body := append(append([]byte(nil), line[:m[0]]...), '}')
+	fixed := body
+	if !json.Valid(body) {
+		if fixed = salvageJSON(line[:m[0]]); fixed == nil {
+			return nil
+		}
+	}
+	out := append([]byte(nil), fixed[:len(fixed)-1]...)
+	out = append(out, line[m[0]:]...)
+	if !json.Valid(out) {
+		return nil
+	}
+	return out
 }
 
 // aliveTelegram: {"type":"alive","n":12,"lane":1,"uptime_s":363,"host_ok":1}

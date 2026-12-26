@@ -175,11 +175,12 @@ body.sl-open #sl-open-btn{display:none}
   font-weight:600;padding:5px 6px;cursor:pointer;line-height:1.25}
 #sl-bulk button:hover:not(:disabled){border-color:#9a7ad0}
 #sl-bulk button:disabled{opacity:.35;cursor:default}
-#sl-lanes{flex:1;overflow-y:auto;padding:0 12px 12px;display:flex;flex-direction:column;gap:6px}
-.sl-lane{position:relative;border:1px solid var(--line);border-left:4px solid var(--line);border-radius:7px;
-    background:#151b23;padding:7px 9px;font-size:.8rem;min-height:46px}
+#sl-lanes{flex:1;overflow-y:auto;padding:0 12px 12px;display:flex;flex-direction:column;gap:5px}
+/* gleiche Hoehe wie die Stand-Leiste der Wettkaempfe (.wkl-tile) */
+.sl-lane{position:relative;border:1px solid var(--line);border-left:4px solid var(--line);border-radius:6px;
+    background:#151b23;padding:6px 8px;font-size:.78rem}
 .sl-lane .sl-top{display:flex;align-items:center;gap:6px}
-.sl-lane .sl-no{font-weight:700;font-size:.9rem;min-width:56px}
+.sl-lane .sl-no{font-weight:700;min-width:54px}
 .sl-lane .sl-state{flex:1;color:var(--dim);font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sl-lane .sl-name{margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sl-lane .sl-name .nr{color:var(--acc);font-weight:700;margin-right:5px}
@@ -2151,8 +2152,8 @@ function slRender() {
     const menuBtn = (st === 'pending' || st === 'shooting') ?
       `<button type="button" class="sl-menu-btn" title="Aktionen" onclick="slToggleMenu(${l.lane_no},event)">⋯</button>` : '';
     return `<div class="sl-lane ${st}" data-lane="${l.lane_no}"${drag} onclick="slLaneClick(${l.lane_no},event)">
-      <div class="sl-top"><span class="sl-no">Stand ${l.lane_no}</span><span class="sl-state">${state}</span>${menuBtn}</div>
-      ${name}${sub}<div>${laneFrameBadge(l)}</div>${sbBtn}${slMenuHtml(l, st)}</div>`;
+      <div class="sl-top"><span class="sl-no">Stand ${l.lane_no}${laneConnDotHtml(l)}</span><span class="sl-state">${state}</span>${menuBtn}</div>
+      ${name}${sub}${sbBtn}${slMenuHtml(l, st)}</div>`;
   }).join('');
 }
 

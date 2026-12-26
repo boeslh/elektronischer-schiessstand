@@ -65,6 +65,39 @@ type linkState struct {
 
 	lastShot     time.Time
 	shotHasSound bool
+
+	tcpSince time.Time // letzter Verbindungsaufbau des ESP32 per WLAN (tcp.go)
+	onReboot func()    // siehe SetStaleTCPHandler
+}
+
+// NoteTCPConnected: der ESP32 hat sich per WLAN (neu) verbunden.
+func (d *DeviceState) NoteTCPConnected() {
+	d.link.mu.Lock()
+	d.link.tcpSince = time.Now()
+	d.link.mu.Unlock()
+}
+
+// AliveSince: ueber den Adapter kam nach t ein alive (Geraet nach einem
+// Neustart ueber den Adapter erreichbar, transport_switch.go).
+func (d *DeviceState) AliveSince(t time.Time) bool {
+	l := &d.link
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.adapterConnected && l.aliveSeen && l.lastAlive.After(t)
+}
+
+// TCPSince: der ESP32 hat sich nach t per WLAN verbunden.
+func (d *DeviceState) TCPSince(t time.Time) bool {
+	d.link.mu.Lock()
+	defer d.link.mu.Unlock()
+	return d.link.tcpSince.After(t)
+}
+
+// AdapterConnected: TCP-Verbindung zum Serial-to-Ethernet-Adapter steht.
+func (d *DeviceState) AdapterConnected() bool {
+	d.link.mu.Lock()
+	defer d.link.mu.Unlock()
+	return d.link.adapterConnected
 }
 
 // SetAdapter: Verbindungszustand des Adapters (adapter.go).
@@ -104,8 +137,32 @@ func (d *DeviceState) NoteUptime(uptimeS int) {
 func (l *linkState) noteUptimeLocked(uptimeS int) {
 	if l.lastUptime > 0 && uptimeS < l.lastUptime {
 		l.resetSeqLocked("Geraet neu gestartet")
+		boot := time.Now().Add(-time.Duration(uptimeS+1) * time.Second) // uptime ist abgerundet
+		if l.onReboot != nil && !l.tcpSince.IsZero() && l.tcpSince.Before(boot) {
+			// WLAN-Verbindung von vor dem Neustart: der ESP32 kennt sie nicht
+			// mehr (bei SERIAL kommt auch keine neue) - Befehle gingen sonst
+			// ins Leere, weil TCP bevorzugt wird
+			go l.onReboot()
+		}
 	}
 	l.lastUptime = uptimeS
+}
+
+// wireStaleTCP: WLAN-Verbindung von vor einem Neustart des Geraets schliessen.
+func wireStaleTCP(state *DeviceState, link *DeviceLink) {
+	state.SetStaleTCPHandler(func() {
+		if link.DropPath(PathTCP) {
+			log.Printf("TCP: Verbindung stammt von vor dem Neustart des Geraets - geschlossen")
+		}
+	})
+}
+
+// SetStaleTCPHandler: wird aufgerufen, wenn das Geraet neu gestartet ist und
+// die WLAN-Verbindung noch von vorher stammt (main.go: TCP-Weg schliessen).
+func (d *DeviceState) SetStaleTCPHandler(f func()) {
+	d.link.mu.Lock()
+	d.link.onReboot = f
+	d.link.mu.Unlock()
 }
 
 // PathConnected: ein Weg wurde (neu) verbunden. Ist kein anderer Weg

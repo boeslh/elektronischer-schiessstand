@@ -161,6 +161,22 @@ func (d *DeviceLink) ActivePath() string {
 	return ""
 }
 
+// DropPath schliesst die Verbindung eines Wegs (z.B. eine nach einem
+// Neustart des Geraets tote WLAN-Verbindung); der Leser raeumt dann auf.
+func (d *DeviceLink) DropPath(name string) bool {
+	d.mu.Lock()
+	p, ok := d.paths[name]
+	if ok {
+		delete(d.paths, name)
+	}
+	d.mu.Unlock()
+	if c, isCloser := p.w.(io.Closer); ok && isCloser {
+		c.Close()
+		return true
+	}
+	return ok
+}
+
 // SendVia schreibt gezielt ueber einen Weg (z.B. ALIVE-Quittung ueber den
 // Adapter, auf dem das alive kam).
 func (d *DeviceLink) SendVia(name, line string) error {
@@ -266,6 +282,17 @@ const commandQuietPeriod = 250 * time.Millisecond
 // erreicht ist oder commandQuietPeriod lang keine neue Zeile mehr ankam
 // (robust fuer Ein- wie Mehrzeilen-Antworten, ohne Sonderfaelle je Befehl).
 func (c *CommandManager) SendCommand(cmd string, timeout time.Duration) ([]json.RawMessage, error) {
+	return c.sendCommand(c.link.Send, cmd, timeout)
+}
+
+// SendCommandVia: wie SendCommand, aber gezielt ueber einen Weg (z.B. NET
+// CONFIRM ueber den Adapter nach dem Wechsel auf TRANSPORTMODE=SERIAL,
+// transport_switch.go).
+func (c *CommandManager) SendCommandVia(path, cmd string, timeout time.Duration) ([]json.RawMessage, error) {
+	return c.sendCommand(func(line string) error { return c.link.SendVia(path, line) }, cmd, timeout)
+}
+
+func (c *CommandManager) sendCommand(send func(string) error, cmd string, timeout time.Duration) ([]json.RawMessage, error) {
 	if timeout <= 0 {
 		timeout = defaultCommandTimeout
 	}
@@ -281,7 +308,7 @@ func (c *CommandManager) SendCommand(cmd string, timeout time.Duration) ([]json.
 		c.mu.Unlock()
 	}()
 
-	if err := c.link.Send(fmt.Sprintf("%s #%d", cmd, id)); err != nil {
+	if err := send(fmt.Sprintf("%s #%d", cmd, id)); err != nil {
 		return nil, err
 	}
 
