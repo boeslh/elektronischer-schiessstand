@@ -2,8 +2,31 @@
   "_kommentar": "Versionsdatei fuer die Update-Kachel (server/update.go). Bei jedem Release: neuen Eintrag OBEN in releases anlegen, version anpassen, committen und Tag v<version> pushen. firmware.min = aeltere Firmware wird nicht mehr unterstuetzt (leer = keine Untergrenze), firmware.empfohlen = fuer alle Funktionen noetig, firmware.funktionen = welche Funktion ab welcher Firmware.",
   "repo": "boeslh/elektronischer-schiessstand",
   "firmware_repo": "boeslh/schiessstand-firmware",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "releases": [
+    {
+      "version": "1.3.2",
+      "datum": "2026-12-26",
+      "aenderungen": [
+        "Übertragungsweg Messrahmen ↔ Stand-PC (WLAN, HYBRID, SERIAL) wird automatisch umgestellt: Auswahl im Dropdown, Stand-PC und Gerät durchlaufen alle Schritte selbst (Neustarts, Bestätigung über den neuen Weg, Rücksprung bei Fehlern); auch über Einstellungen → Stände am Server.",
+        "Stand-PC verarbeitet von der Firmware abgeschnittene Telegramme und schließt nach einem Neustart des Geräts dessen alte WLAN-Verbindung – Befehle gehen nicht mehr ins Leere.",
+        "Testschüsse der Firmware (TESTSHOOT) werden erkannt und gekennzeichnet; sie zählen nur im Entwicklermodus (Migration 120). Wartungsschütze mit Option „Papiervorschub abschalten“ für die Fotokalibrierung (Migration 121).",
+        "Standsteuerung und Stand-Leisten (Wettkampf, Preisschießen): ein Farbpunkt für Stand-PC und Messrahmen (grün, gelb, rot) mit Erklärung beim Darüberfahren; kein kurzzeitiges Rot mehr bei laufenden Stand-PCs; gleiche Kachelhöhe in beiden Leisten.",
+        "Scheibenwechsler: „LP-/LG-Stellung anfahren“ wird nicht mehr sofort zurückgestellt (10 Minuten bzw. bis zum Disziplinwechsel)."
+      ],
+      "firmware": {
+        "min": "",
+        "empfohlen": "4.25.0",
+        "hinweis": "Ältere Firmware funktioniert weiter (WLAN-Betrieb); einzelne Funktionen brauchen die angegebene Version.",
+        "funktionen": [
+          {"ab": "4.20.0", "funktion": "neue Mikrofon-Anordnung mit Entfernungskalibrierung (DIST0–5)"},
+          {"ab": "4.21.0", "funktion": "Erfassung und Rechenweg getrennt (SET BUFFER)"},
+          {"ab": "4.22.0", "funktion": "Leervorschub beim Scheibenwechsel wird bei laufendem Vorschub vorgemerkt"},
+          {"ab": "4.23.0", "funktion": "Anbindung über Serial-to-Ethernet-Adapter (TRANSPORTMODE, Lebenszeichen), automatische Umschaltung des Übertragungswegs"},
+          {"ab": "4.25.0", "funktion": "Scheibenwechsler LP/LG per Servo (ACTION DISCIPLINE)"}
+        ]
+      }
+    },
     {
       "version": "1.3.1",
       "datum": "2026-12-25",
