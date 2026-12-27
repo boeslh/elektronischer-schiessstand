@@ -254,8 +254,20 @@ In der Übersicht der Admin-Oberfläche zeigt der Abschnitt
   nicht selbst passend zur Disziplin zurück, oder bis die Disziplin des
   Stands wechselt (z. B. neue Belegung).
 - Die Winkel stehen außerdem unter Konfiguration in der Gruppe
-  **Scheibenwechsler LP/LG** (Standard LP 30°, LG 150°) und werden mit der
+  **Scheibenwechsler LP/LG** (Standard LP 45°, LG 133°) und werden mit der
   Gerätekonfiguration gesichert.
+- **LGFEED** (ab Firmware 4.29.1, gleiche Gruppe): Vorschub in mm, den die
+  Platine 2 s nach dem Umschalten auf LG ausführt (Standard 5 mm, 0 = kein
+  Vorschub, nur bei PAPERAUTO=1).
+
+### Frontplatten-Sensor
+
+Ab Firmware 4.28.0 lässt sich der Frontplatten-Sensor mit **FRONT**
+abschalten (Konfiguration, Gruppe **Piezo & Frontplatte**, Standard 0 = aus).
+Ist er eingeschaltet, meldet die Platine einen Treffer auf die Frontplatte als
+Schuss mit 0 an der festen Position 110 mm rechts, 110 mm unten. Ohne
+angeschlossenen Sensor muss FRONT auf 0 bleiben – der offene Eingang löst
+sonst Fehltreffer aus, z. B. beim Verschieben des Stands.
 
 ## Anbindung über Serial-to-Ethernet-Adapter
 

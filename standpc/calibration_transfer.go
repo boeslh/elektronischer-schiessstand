@@ -264,6 +264,13 @@ func currentSettingValue(c *ConfigTelegram, key string) (string, bool) {
 		return optItoa(c.ServoLpDeg)
 	case "SERVOLG":
 		return optItoa(c.ServoLgDeg)
+	case "FRONT": // Frontplatten-Sensor, Firmware Rev 4.28.0
+		return optItoa(c.Front)
+	case "LGFEED": // Vorschub nach Umschalten auf LG, Firmware Rev 4.29.1
+		if c.LgFeedMm == nil {
+			return "", false
+		}
+		return f2(*c.LgFeedMm), true
 	}
 	return "", false
 }
@@ -336,7 +343,7 @@ var firmwareOptionalKeys = map[string]bool{
 	"CLUSTERCORR": true, "CLUSTERITER": true, "LSQ": true, "LSQPELLETR": true,
 	"CAPTURE": true, "WALKK": true, "WALKCAL": true, "WALKMAX": true, "DHT": true, "RAWLOG": true,
 	"ZONES": true, "ZHOLE": true, "ZBAND": true, "ZBLEND": true, "ZCALA": true, "ZCALB": true, "ZCALC": true,
-	"BUFFER": true, "SERVOLP": true, "SERVOLG": true,
+	"BUFFER": true, "SERVOLP": true, "SERVOLG": true, "FRONT": true, "LGFEED": true,
 }
 
 // layoutMismatch: Fehlermeldung, wenn die Freigabe fuer eine andere

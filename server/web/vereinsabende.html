@@ -150,6 +150,8 @@ th .sort-ind.sec{opacity:.45}
 /* Eingebettet als Reiter "Vereinsabend" in der Preisschießen-Oberfläche (?embed=1) */
 body.embed header, body.embed #card-ps-link, body.embed #ssrole-badge{display:none !important}
 body.embed main{padding-top:4px}
+  tr.sw-streich td{color:var(--dim);text-decoration:line-through;text-decoration-color:#e0404099}
+  tr.sw-streich td .sw-sch, tr.sw-streich td a{text-decoration:none}
 </style>
 </head>
 <body>
@@ -412,8 +414,6 @@ body.embed main{padding-top:4px}
             </label>
           </div>
         </div>
-        <label for="pf-beste-x">Beste X Abende zählen (leer = alle)</label>
-        <input type="number" id="pf-beste-x" min="1" placeholder="alle">
         <div class="form-actions">
           <button type="submit" class="btn-save">Speichern</button>
         </div>
@@ -764,16 +764,17 @@ async function swDetail(ev, wid, tid) {
     const ringFrac = d.wertungsfeld === 'ring_decimal' ? 1 : 2;
     const fmtD = t => t.split('-').reverse().join('.');
     const sum = {r: 0, t: 0, a: 0, p: 0};
+    const nStreich = d.abende.filter(a => a.streich).length;
     const rows = d.abende.map(a => {
-      sum.r += a.ring_punkte; sum.t += a.teiler_punkte; sum.a += a.anwesenheit_punkte; sum.p += a.punkte;
+      if (!a.streich) { sum.r += a.ring_punkte; sum.t += a.teiler_punkte; sum.a += a.anwesenheit_punkte; sum.p += a.punkte; }
       const sch = a.scheiben.map(sc => {
         const teil = sc.teilnahme || (sc.ring == null && sc.teiler == null);
         const werte = teil ? '' : ` ${fmtNum(sc.ring, ringFrac)} / ${fmtTeiler(sc.teiler)}`;
         const link = teil ? '' : ` <a href="${scorecardURL({...sc, nachname: e?.nachname || '', vorname: e?.vorname || ''})}" target="_blank" title="Trefferbild">👁</a>`;
         return `<span>${esc(sc.scheibe_name)}${sc.vor_nachschuss ? ' <span class="dim">(V/N)</span>' : ''}<span class="dim">${werte}</span>${link}</span>`;
       }).join('');
-      return `<tr>
-        <td class="nowrap">${fmtD(a.tag)}</td>
+      return `<tr${a.streich ? ' class="sw-streich" title="Streichergebnis – zählt nicht für die Jahreswertung"' : ''}>
+        <td class="nowrap">${fmtD(a.tag)}${a.streich ? ' <span class="dim">(gestrichen)</span>' : ''}</td>
         <td><div class="sw-sch">${sch || '<span class="dim">–</span>'}</div></td>
         <td class="num">${fmtNum(a.ring, ringFrac)}</td>
         <td class="num">${fmtTeiler(a.teiler)}</td>
@@ -783,14 +784,15 @@ async function swDetail(ev, wid, tid) {
         <td class="num strong">${fmtNum(a.punkte)}</td>
       </tr>`;
     }).join('');
+    const abTxt = `${d.abende.length} Abende` + (nStreich ? `, davon ${d.abende.length - nStreich} gewertet, ${nStreich} gestrichen` : '');
     document.getElementById('sw-m-info').textContent = e
-      ? `${e.platz}. Platz · ${e.verein || ''}${e.klasse ? ' · ' + e.klasse : ''} · ${d.abende.length} Abende`
-      : `${d.abende.length} Abende`;
+      ? `${e.platz}. Platz · ${e.verein || ''}${e.klasse ? ' · ' + e.klasse : ''} · ${abTxt}`
+      : abTxt;
     body.innerHTML = `<table>
       <thead><tr><th>Datum</th><th>Scheiben (Ring / Teiler)</th><th class="num">Bester Ring</th><th class="num">Bester Teiler</th>
         <th class="num">Ring-Pkt.</th><th class="num">Teiler-Pkt.</th><th class="num">Anw.-Pkt.</th><th class="num">Tagespunkte</th></tr></thead>
       <tbody>${rows || '<tr><td colspan="8" class="empty">Keine Ergebnisse</td></tr>'}</tbody>
-      <tfoot><tr><td colspan="4" class="strong">Summe</td>
+      <tfoot><tr><td colspan="4" class="strong">Summe${nStreich ? ' (ohne Streichergebnisse)' : ''}</td>
         <td class="num">${fmtNum(sum.r)}</td><td class="num">${fmtNum(sum.t)}</td><td class="num">${fmtNum(sum.a)}</td>
         <td class="num strong">${fmtNum(sum.p)}</td></tr></tfoot>
     </table>`;
@@ -947,6 +949,10 @@ async function loadSaisonwertung() {
     const info = `Zeitraum ${fmtD(res.von)} – ${fmtD(res.bis)} · ${tage} · Punkte aller Abende addiert, Ring/Teiler jeweils bestes Ergebnis`;
     box.innerHTML = wl.map(w => {
       const ringFrac = w.wertungsfeld === 'ring_decimal' ? 1 : 2;
+      const wInfo = w.max_abende ? `${info} · höchstens ${w.max_abende} Abende zählen (übrige = Streichergebnisse)` : info;
+      const abendeZelle = e => e.gestrichen
+        ? `${e.abende} <span class="dim" title="${e.gestrichen} Streichergebnis${e.gestrichen === 1 ? '' : 'se'} – es zählen die ${e.abende - e.gestrichen} besten Abende">(−${e.gestrichen})</span>`
+        : String(e.abende);
       const rows = w.eintraege.length ? w.eintraege.map(e => `<tr>
           <td class="num strong">${e.platz}.</td>
           <td class="num dim">${e.teilnehmer_nr}</td>
@@ -954,7 +960,7 @@ async function loadSaisonwertung() {
               onclick="swDetail(event,'${w.wertung_id}','${e.teilnehmer_id}')">${esc(e.nachname)}, ${esc(e.vorname)}</a></td>
           <td class="dim">${esc(e.verein)}</td>
           <td class="dim">${esc(e.klasse)}</td>
-          <td class="num">${e.abende}</td>
+          <td class="num nowrap">${abendeZelle(e)}</td>
           <td class="num">${fmtNum(e.bester_ring, ringFrac)}</td>
           <td class="num">${fmtTeiler(e.bester_teiler)}</td>
           <td class="num dim">${fmtNum(e.ring_punkte)}</td>
@@ -975,13 +981,13 @@ async function loadSaisonwertung() {
       ];
       exportMeta[key] = {
         title: `${saison?.name || ''} – Saisonwertung ${w.short_desc}`,
-        subtitle: info, summary,
+        subtitle: wInfo, summary,
         legend: 'Anwesende = Teilnehmer mit Ergebnis am Abend (reiner Vor-/Nachschuss zählt nicht)',
         file: `Saisonwertung_${w.short_desc}`,
       };
       return `<div class="card">
         <h2><span>${esc(w.short_desc)}${w.long_desc ? ' – ' + esc(w.long_desc) : ''}</span>${exportButtons(key)}</h2>
-        <p class="hint" style="margin:-4px 0 8px">${esc(info)}</p>
+        <p class="hint" style="margin:-4px 0 8px">${esc(wInfo)}</p>
         ${summaryHTML(summary)}
         <div style="overflow-x:auto"><table data-sort-key="${key}">
           <thead><tr>
@@ -1152,7 +1158,6 @@ async function load() {
   document.getElementById('pf-end').value = (saison.ends_on || '').slice(0, 10);
   document.getElementById('pf-vorschiessen').checked = !!saison.vorschiessen_erlaubt;
   document.getElementById('pf-nachschiessen').checked = !!saison.nachschiessen_erlaubt;
-  document.getElementById('pf-beste-x').value = saison.beste_x_abende ?? '';
   const wt = new Set(saison.saison_wochentage || []);
   document.querySelectorAll('.pf-wt').forEach(el => el.checked = wt.has(parseInt(el.value, 10)));
 }
@@ -1164,7 +1169,6 @@ async function saveSaison(e) {
     showMsg('pf-msg', 'Bitte mindestens einen Wochentag wählen.', 'err');
     return;
   }
-  const besteX = document.getElementById('pf-beste-x').value.trim();
   const body = {
     name: document.getElementById('pf-name').value.trim(),
     starts_on: document.getElementById('pf-start').value,
@@ -1180,7 +1184,9 @@ async function saveSaison(e) {
     saison_wochentage: wochentage,
     vorschiessen_erlaubt: document.getElementById('pf-vorschiessen').checked,
     nachschiessen_erlaubt: document.getElementById('pf-nachschiessen').checked,
-    beste_x_abende: besteX !== '' ? parseInt(besteX, 10) : null,
+    // "Beste X Abende" steht jetzt je Wertung (max_ergebnisse); einen
+    // alten Wert hier unveraendert lassen (Rueckfall)
+    beste_x_abende: saison.beste_x_abende ?? null,
   };
   try {
     await api('/preisschiessen/' + id, jsonOpts('PUT', body));

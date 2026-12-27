@@ -110,6 +110,8 @@ var adminConfigKeys = []adminConfigKey{
 	{"PAPERJOGSPEED", "1.0-100.0 (mm/s)", "75.0", false, "Geschwindigkeit manueller Dauerbetrieb"},
 	{"SERVOLP", "0-180 (Grad)", "45", false, "Scheibenwechsler: Servo-Winkel der LP-Stellung - steht der Wechsler gerade auf LP, faehrt der Servo sofort nach (ab Firmware 4.25.0)"},
 	{"SERVOLG", "0-180 (Grad)", "133", false, "Scheibenwechsler: Servo-Winkel der LG-Stellung - steht der Wechsler gerade auf LG, faehrt der Servo sofort nach (ab Firmware 4.25.0)"},
+	{"LGFEED", "0.0-50.0 (mm)", "5.0", false, "Scheibenwechsler: Vorschub 2 s nach dem Umschalten auf LG, nur bei PAPERAUTO=1; 0 = kein Vorschub (ab Firmware 4.29.1)"},
+	{"FRONT", "0|1", "0", false, "Frontplatten-Sensor auswerten (Treffer neben die Scheibe = 0 an fester Position rechts unten); ohne angeschlossenen Sensor auf 0 lassen, der offene Eingang loest sonst Fehltreffer aus (ab Firmware 4.28.0)"},
 	{"CALSHOTS", "3-20", "10", false, "Anzahl Kalibrier-Schuesse fuer CAL START"},
 	{"MICEN0", "0|1", "1", false, "Mikrofonkanal 0 beruecksichtigen"},
 	{"MICEN1", "0|1", "1", false, "Mikrofonkanal 1 beruecksichtigen"},
@@ -163,6 +165,8 @@ var adminNetworkKeys = []adminConfigKey{
 var adminKeysFrom421 = map[string]bool{"BUFFER": true}
 var adminKeysFrom423 = map[string]bool{"TRANSPORTMODE": true, "LINKBAUD": true, "LINKAUTH": true}
 var adminKeysFrom425 = map[string]bool{"SERVOLP": true, "SERVOLG": true} // Scheibenwechsler
+var adminKeysFrom428 = map[string]bool{"FRONT": true}                   // Frontplatten-Sensor abschaltbar
+var adminKeysFrom429 = map[string]bool{"LGFEED": true}                  // Vorschub nach Umschalten auf LG (4.29.1)
 
 func (ws *WebServer) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin", ws.handleAdminPage)
@@ -283,6 +287,8 @@ func (ws *WebServer) handleAdminKeys(w http.ResponseWriter, r *http.Request) {
 		"from_421":  keyList(adminKeysFrom421),
 		"from_423":  keyList(adminKeysFrom423),
 		"from_425":  keyList(adminKeysFrom425),
+		"from_428":  keyList(adminKeysFrom428),
+		"from_429":  keyList(adminKeysFrom429),
 	})
 }
 

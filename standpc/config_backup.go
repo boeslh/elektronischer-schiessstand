@@ -257,3 +257,66 @@ func (ws *WebServer) handleAdminConfigRestoreApply(w http.ResponseWriter, r *htt
 	// eintrag mit den zurueckgesetzten Werten).
 	writeJSON(w, http.StatusOK, res)
 }
+
+// handleDeviceConfigSnapshot: GET /api/device-config (nur vom Server,
+// signiert) - liest die Konfiguration frisch per SHOW (und SHOWZONES) aus
+// und liefert sie fuer eine manuelle Sicherung beim Server (Einstellungen →
+// Schießstände → "Konfig sichern"). Settings = dieselben SET-Schluessel wie
+// der Verlauf, Raw = komplettes config-Telegramm, Confignet ohne Passwort.
+func (ws *WebServer) handleDeviceConfigSnapshot(w http.ResponseWriter, r *http.Request) {
+	if ws.deviceState == nil {
+		http.Error(w, "kein Messrahmen konfiguriert", http.StatusServiceUnavailable)
+		return
+	}
+	if cal := ws.deviceState.Snapshot().Cal; cal != nil && (cal.State == "waiting" || cal.State == "start") {
+		http.Error(w, "Kalibrierung läuft – bitte danach erneut versuchen", http.StatusConflict)
+		return
+	}
+	var cfg ConfigTelegram
+	if err := ws.queryTelegram("SHOW", "config", &cfg); err != nil {
+		http.Error(w, "Messrahmen antwortet nicht: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	if cfg.Zones != nil && cfg.ZoneSets == nil {
+		var z ZonesTelegram
+		if err := ws.queryTelegram("SHOWZONES", "zones", &z); err == nil {
+			cfg.ZoneSets = &z
+		}
+	}
+	settings := deviceConfigSettings(&cfg)
+	// Reihenfolge wie die Konfigurationstabelle der Admin-GUI (JSON-Maps
+	// verlieren sie)
+	var order []string
+	defaults := map[string]string{} // Firmware-Standardwerte (Text wie in der Admin-GUI)
+	for _, k := range adminConfigKeys {
+		if _, ok := settings[k.Key]; ok {
+			order = append(order, k.Key)
+			defaults[k.Key] = k.Default
+		}
+	}
+	if _, ok := settings["MICLAYOUT"]; ok {
+		order = append(order, "MICLAYOUT")
+	}
+	snap := ws.deviceState.Snapshot()
+	resp := map[string]any{
+		"lane_no":  ws.cfg.LaneNo,
+		"mac":      cfg.MAC,
+		"settings": settings,
+		"order":    order,
+		"defaults": defaults,
+		"config":   cfg,
+		"zones":    cfg.ZoneSets,
+	}
+	if snap.Status != nil {
+		resp["firmware"] = snap.Status.Version
+		resp["board"] = snap.Status.Board
+	}
+	if snap.Confignet != nil {
+		cn := *snap.Confignet
+		if cn.Pass != "" {
+			cn.Pass = "***"
+		}
+		resp["confignet"] = cn
+	}
+	writeJSON(w, http.StatusOK, resp)
+}

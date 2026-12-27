@@ -180,6 +180,7 @@ func (ws *WebServer) Run(ctx context.Context) {
 	mux.HandleFunc("GET /font-sizes", ws.handleFontSizes)
 	mux.HandleFunc("PUT /api/font-sizes", ws.fromServer(ws.handlePutFontSizes))
 	mux.HandleFunc("PUT /api/admin-password-hash", ws.fromServer(ws.handlePutAdminPasswordHash))
+	mux.HandleFunc("GET /api/device-config", ws.fromServer(ws.handleDeviceConfigSnapshot))
 	ws.registerAdminRoutes(mux)
 
 	srv := &http.Server{Addr: ws.cfg.HTTPListen, Handler: mux}

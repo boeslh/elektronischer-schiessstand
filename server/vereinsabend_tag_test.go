@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 )
@@ -77,7 +78,7 @@ func TestSaisonwertungFromTage(t *testing.T) {
 		{teilnehmerID: "b", nachname: "Beta", schiesstag: fr1, ringWert: f(89), teilerWert: f(34.4)},  // 8+5+3 = 16
 		{teilnehmerID: "c", nachname: "Gamma", schiesstag: fr2},                                       // nur Anwesenheit: 3
 	}
-	got := saisonwertungFromTage(aggregatePunkteSaisonTage(raw, w, []int{5}), "2026-09-01", "2027-08-30")
+	got := saisonwertungFromTage(aggregatePunkteSaisonTage(raw, w, []int{5}), "2026-09-01", "2027-08-30", math.MaxInt32)
 	want := []struct {
 		id            string
 		platz, abende int
@@ -103,6 +104,52 @@ func TestSaisonwertungFromTage(t *testing.T) {
 		if g.TeilnehmerID != w.id || g.Platz != w.platz || g.Abende != w.abende || g.Punkte != w.punkte || ring != w.ring || teiler != w.teiler {
 			t.Errorf("Platz %d: %+v (Ring %v, Teiler %v), erwartet %+v", i+1, g, ring, teiler, w)
 		}
+	}
+}
+
+// TestSaisonwertungStreichergebnisse: hoechstens 2 Abende werten - je
+// Teilnehmer zaehlen die punktbesten, die uebrigen sind Streichergebnisse
+// (auch in Ring-/Teiler-/Anwesenheitspunkten); bester Ring/Teiler und die
+// Zahl der Abende beziehen sich weiter auf alle Abende.
+func TestSaisonwertungStreichergebnisse(t *testing.T) {
+	w := PSWertung{
+		AnwesenheitPunkte: 3,
+		PunkteRing:        []PSWertungPunktStufe{{Schwelle: 85, Punkte: 6}, {Schwelle: 89, Punkte: 8}},
+	}
+	fr := time.Date(2026, 9, 25, 0, 0, 0, 0, time.Local) // Freitag
+	f := func(v float64) *float64 { return &v }
+	raw := []saisonRawRow{
+		{teilnehmerID: "a", nachname: "Alpha", schiesstag: fr, ringWert: f(80)},                   // 0+3 = 3 -> Streich
+		{teilnehmerID: "a", nachname: "Alpha", schiesstag: fr.AddDate(0, 0, 7), ringWert: f(90)},  // 8+3 = 11
+		{teilnehmerID: "a", nachname: "Alpha", schiesstag: fr.AddDate(0, 0, 14), ringWert: f(86)}, // 6+3 = 9
+		{teilnehmerID: "a", nachname: "Alpha", schiesstag: fr.AddDate(0, 0, 21), ringWert: f(86)}, // 6+3 = 9 -> Streich (spaeter)
+		{teilnehmerID: "b", nachname: "Beta", schiesstag: fr, ringWert: f(89)},                    // 11
+		{teilnehmerID: "b", nachname: "Beta", schiesstag: fr.AddDate(0, 0, 7), ringWert: f(89)},   // 11
+	}
+	tage := aggregatePunkteSaisonTage(raw, w, []int{5})
+	got := saisonwertungFromTage(tage, "", "", 2)
+	if len(got) != 2 || got[0].TeilnehmerID != "b" || got[0].Punkte != 22 || got[0].Gestrichen != 0 {
+		t.Fatalf("Beta vorn mit 22 Punkten erwartet: %+v", got)
+	}
+	a := got[1]
+	if a.Punkte != 20 || a.Abende != 4 || a.Gestrichen != 2 || a.RingPunkte != 14 || a.AnwesenheitPunkte != 6 ||
+		a.BesterRing == nil || *a.BesterRing != 90 {
+		t.Fatalf("Alpha: %+v", a)
+	}
+	st := streichTage(tage, 2)
+	if !st[streichKey{"a", "2026-09-25"}] || !st[streichKey{"a", "2026-10-16"}] || st[streichKey{"a", "2026-10-09"}] || len(st) != 2 {
+		t.Fatalf("Streichergebnisse falsch: %v", st)
+	}
+	// Wertung vor Saison, sonst alle
+	two, five := 2, 5
+	if n := punkteSaisonMaxN(PSWertung{MaxErgebnisse: &two}, Preisschiessen{BesteXAbende: &five}); n != 2 {
+		t.Fatalf("Wertung muss Vorrang haben: %d", n)
+	}
+	if n := punkteSaisonMaxN(PSWertung{}, Preisschiessen{BesteXAbende: &five}); n != 5 {
+		t.Fatalf("Rueckfall Saison: %d", n)
+	}
+	if n := punkteSaisonMaxN(PSWertung{}, Preisschiessen{}); n != math.MaxInt32 {
+		t.Fatalf("ohne Angabe alle: %d", n)
 	}
 }
 

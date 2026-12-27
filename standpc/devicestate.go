@@ -137,6 +137,11 @@ type ConfigTelegram struct {
 	// (SET SERVOLP/SERVOLG) - nil bei aelterer Firmware.
 	ServoLpDeg *int `json:"servo_lp_deg,omitempty"`
 	ServoLgDeg *int `json:"servo_lg_deg,omitempty"`
+	// Seit Rev 4.28.0: Frontplatten-Sensor ein/aus (SET FRONT), seit Rev
+	// 4.29.1: Vorschub nach dem Umschalten auf LG (SET LGFEED) - nil bei
+	// aelterer Firmware.
+	Front    *int     `json:"front,omitempty"`
+	LgFeedMm *float64 `json:"lg_feed_mm,omitempty"`
 	// ZoneSets: Antwort auf SHOWZONES (nicht Teil von config) - nur bei
 	// Bedarf gelesen, siehe WebServer.readDeviceConfig.
 	ZoneSets *ZonesTelegram `json:"-"`

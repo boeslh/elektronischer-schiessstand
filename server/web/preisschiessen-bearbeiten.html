@@ -99,8 +99,8 @@ input:focus,select:focus{outline:none;border-color:var(--acc)}
         </label>
       </div>
     </div>
-    <label for="pf-beste-x">Beste X Abende zählen (leer = alle)</label>
-    <input type="number" id="pf-beste-x" min="1" placeholder="alle">
+    <p class="hint">Wie viele Abende je Teilnehmer zählen (Streichergebnisse), wird je Wertung festgelegt
+      (Auswertung → Wertung vom Typ Punkte-Saison → „Höchstens … Ergebnisse werten“).</p>
   </div>
 
   <div class="card">
@@ -150,8 +150,6 @@ async function createPS(e) {
     body.saison_wochentage = [...document.querySelectorAll('.pf-wt:checked')].map(el => parseInt(el.value, 10));
     body.vorschiessen_erlaubt = document.getElementById('pf-vorschiessen').checked;
     body.nachschiessen_erlaubt = document.getElementById('pf-nachschiessen').checked;
-    const besteX = document.getElementById('pf-beste-x').value.trim();
-    body.beste_x_abende = besteX !== '' ? parseInt(besteX, 10) : null;
     if (body.saison_wochentage.length === 0) {
       showMsg('pf-msg', 'Bitte mindestens einen Wochentag wählen.', 'err');
       return;

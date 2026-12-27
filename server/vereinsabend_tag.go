@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"sort"
 	"time"
@@ -255,6 +256,7 @@ type VASaisonwertungEintrag struct {
 	Verein            string   `json:"verein"`
 	Klasse            string   `json:"klasse"`
 	Abende            int      `json:"abende"`
+	Gestrichen        int      `json:"gestrichen"` // Streichergebnisse (Abende ohne Wertung, siehe streichTage)
 	BesterRing        *float64 `json:"bester_ring"`
 	BesterTeiler      *float64 `json:"bester_teiler"`
 	RingPunkte        float64  `json:"ring_punkte"`
@@ -270,19 +272,27 @@ type VASaisonwertung struct {
 	Wertungsfeld string                   `json:"wertungsfeld"`
 	Eintraege    []VASaisonwertungEintrag `json:"eintraege"`
 	Summary      VASaisonSummary          `json:"summary"`
+	MaxAbende    *int                     `json:"max_abende"` // hoechstens so viele Abende zaehlen (nil = alle)
 }
 
 // saisonwertungFromTage summiert die Tagesergebnisse (aggregatePunkteSaisonTage,
 // bereits auf die Saison-Wochentage gefiltert) je Teilnehmer ueber den
-// Zeitraum von..bis (JJJJ-MM-TT, leer = offen): Punkte addiert, Ring/Teiler
-// jeweils der beste Tageswert. Platzierung nach Punkten (gleich = gleicher Platz).
-func saisonwertungFromTage(tage []saisonTag, von, bis string) []VASaisonwertungEintrag {
-	idx := map[string]int{}
-	out := []VASaisonwertungEintrag{}
+// Zeitraum von..bis (JJJJ-MM-TT, leer = offen): Punkte der besten maxN Abende
+// addiert (uebrige = Streichergebnisse, siehe streichTage), Ring/Teiler
+// jeweils der beste Tageswert aller Abende. Platzierung nach Punkten
+// (gleich = gleicher Platz).
+func saisonwertungFromTage(tage []saisonTag, von, bis string, maxN int) []VASaisonwertungEintrag {
+	var imZeitraum []saisonTag
 	for _, t := range tage {
 		if (von != "" && t.tag < von) || (bis != "" && t.tag > bis) {
 			continue
 		}
+		imZeitraum = append(imZeitraum, t)
+	}
+	streich := streichTage(imZeitraum, maxN)
+	idx := map[string]int{}
+	out := []VASaisonwertungEintrag{}
+	for _, t := range imZeitraum {
 		i, ok := idx[t.meta.teilnehmerID]
 		if !ok {
 			i = len(out)
@@ -300,6 +310,10 @@ func saisonwertungFromTage(tage []saisonTag, von, bis string) []VASaisonwertungE
 		}
 		if t.teilerWert != nil && (e.BesterTeiler == nil || *t.teilerWert < *e.BesterTeiler) {
 			e.BesterTeiler = t.teilerWert
+		}
+		if streich[streichKey{t.meta.teilnehmerID, t.tag}] {
+			e.Gestrichen++
+			continue
 		}
 		e.RingPunkte += t.ringPunkte
 		e.TeilerPunkte += t.teilerPunkte
@@ -346,16 +360,26 @@ func (a *APIServer) getVereinsabendSaisonwertung(w http.ResponseWriter, r *http.
 			return nil, fmt.Errorf("Wertung %q: %w", wt.ShortDesc, err)
 		}
 		tage := aggregatePunkteSaisonTage(raw, wt, ps.SaisonWochentage)
+		maxN := punkteSaisonMaxN(wt, ps)
 		out = append(out, VASaisonwertung{
 			WertungID: wt.ID, ShortDesc: wt.ShortDesc, LongDesc: wt.LongDesc, Wertungsfeld: wt.Wertungsfeld,
-			Eintraege: saisonwertungFromTage(tage, von, bis),
+			Eintraege: saisonwertungFromTage(tage, von, bis, maxN),
 			Summary:   saisonSummary(tage, von, bis),
+			MaxAbende: maxPtrOf(maxN),
 		})
 	}
 	return map[string]any{
 		"von": von, "bis": bis, "wochentage": ps.SaisonWochentage,
 		"wertungen": out,
 	}, nil
+}
+
+// maxPtrOf: nil fuer "alle Abende".
+func maxPtrOf(n int) *int {
+	if n >= math.MaxInt32 {
+		return nil
+	}
+	return &n
 }
 
 // dateOnly kuerzt ein Datum/Zeitstempel auf JJJJ-MM-TT (leer bleibt leer).
@@ -718,6 +742,7 @@ type VASaisonDetailAbend struct {
 	TeilerPunkte      float64                 `json:"teiler_punkte"`
 	AnwesenheitPunkte float64                 `json:"anwesenheit_punkte"`
 	Punkte            float64                 `json:"punkte"`
+	Streich           bool                    `json:"streich"` // Streichergebnis (zaehlt nicht, siehe streichTage)
 	Scheiben          []VASaisonDetailScheibe `json:"scheiben"`
 }
 
@@ -775,12 +800,15 @@ func (a *APIServer) getVereinsabendSaisonDetail(w http.ResponseWriter, r *http.R
 	}
 
 	tage := aggregatePunkteSaisonTage(raw, wt, ps.SaisonWochentage)
+	maxN := punkteSaisonMaxN(wt, ps)
+	streich := streichTage(tage, maxN)
 	abende := make([]VASaisonDetailAbend, 0, len(tage))
 	for _, t := range tage {
 		ab := VASaisonDetailAbend{
 			Tag: t.tag, Ring: t.ringWert, Teiler: t.teilerWert,
 			RingPunkte: t.ringPunkte, TeilerPunkte: t.teilerPunkte, AnwesenheitPunkte: t.anwPunkte,
-			Punkte: t.punkte(), Scheiben: []VASaisonDetailScheibe{},
+			Punkte: t.punkte(), Streich: streich[streichKey{t.meta.teilnehmerID, t.tag}],
+			Scheiben: []VASaisonDetailScheibe{},
 		}
 		for _, k := range reihenfolge {
 			if k.tag == t.tag {
@@ -799,6 +827,6 @@ func (a *APIServer) getVereinsabendSaisonDetail(w http.ResponseWriter, r *http.R
 	sort.Slice(abende, func(i, j int) bool { return abende[i].Tag < abende[j].Tag })
 	return map[string]any{
 		"wertung_id": wt.ID, "short_desc": wt.ShortDesc, "wertungsfeld": wt.Wertungsfeld,
-		"abende": abende,
+		"abende": abende, "max_abende": maxPtrOf(maxN),
 	}, nil
 }

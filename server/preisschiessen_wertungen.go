@@ -91,9 +91,13 @@ type PSWertung struct {
 	// nachgeschossen wurde). Wertungsfeld waehlt dabei die Ring-Basis
 	// ("ring" oder "ring_decimal"); Teiler wird immer unabhaengig davon
 	// aus dem besten Teiler des Tages ermittelt.
-	AnwesenheitPunkte float64               `json:"anwesenheit_punkte"`
-	PunkteRing        []PSWertungPunktStufe `json:"punkte_ring"`
-	PunkteTeiler      []PSWertungPunktStufe `json:"punkte_teiler"`
+	AnwesenheitPunkte float64 `json:"anwesenheit_punkte"`
+	// MaxErgebnisse: hoechstens so viele Abende je Teilnehmer werten, die
+	// uebrigen sind Streichergebnisse (Migration 122, nil = alle; Rueckfall
+	// preisschiessen.beste_x_abende, siehe punkteSaisonMaxN)
+	MaxErgebnisse *int                  `json:"max_ergebnisse"`
+	PunkteRing    []PSWertungPunktStufe `json:"punkte_ring"`
+	PunkteTeiler  []PSWertungPunktStufe `json:"punkte_teiler"`
 }
 
 // PSWertungPunktStufe ist eine Schwelle einer Punkte-Lookup-Tabelle
@@ -182,7 +186,7 @@ func (s *Store) ListWertungen(ctx context.Context, preisschiessenID string) ([]P
 		SELECT id, preisschiessen_id, disziplin_key, typ, short_desc, COALESCE(long_desc,''),
 		       COALESCE(wertungsfeld,''), klassen_ids::text[],
 		       anz_summe, adler_teiler_id::text, adler_meister_id::text,
-		       sort_order, visible, anwesenheit_punkte, serien_modus, serien_anzahl
+		       sort_order, visible, anwesenheit_punkte, serien_modus, serien_anzahl, max_ergebnisse
 		FROM ps_wertungen WHERE preisschiessen_id=$1 ORDER BY sort_order, short_desc`, preisschiessenID)
 	if err != nil {
 		return nil, err
@@ -193,7 +197,7 @@ func (s *Store) ListWertungen(ctx context.Context, preisschiessenID string) ([]P
 		if err := rows.Scan(&x.ID, &x.PreisschiessenID, &x.DisziplinKey, &x.Typ, &x.ShortDesc,
 			&x.LongDesc, &x.Wertungsfeld, &x.KlassenIDs,
 			&x.AnzSumme, &x.AdlerTeilerID, &x.AdlerMeisterID,
-			&x.SortOrder, &x.Visible, &x.AnwesenheitPunkte, &x.SerienModus, &x.SerienAnzahl); err != nil {
+			&x.SortOrder, &x.Visible, &x.AnwesenheitPunkte, &x.SerienModus, &x.SerienAnzahl, &x.MaxErgebnisse); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -223,12 +227,12 @@ func (s *Store) GetWertung(ctx context.Context, id string) (PSWertung, error) {
 		SELECT id, preisschiessen_id, disziplin_key, typ, short_desc, COALESCE(long_desc,''),
 		       COALESCE(wertungsfeld,''), klassen_ids::text[],
 		       anz_summe, adler_teiler_id::text, adler_meister_id::text,
-		       sort_order, visible, anwesenheit_punkte, serien_modus, serien_anzahl
+		       sort_order, visible, anwesenheit_punkte, serien_modus, serien_anzahl, max_ergebnisse
 		FROM ps_wertungen WHERE id=$1`, id).Scan(
 		&x.ID, &x.PreisschiessenID, &x.DisziplinKey, &x.Typ, &x.ShortDesc,
 		&x.LongDesc, &x.Wertungsfeld, &x.KlassenIDs,
 		&x.AnzSumme, &x.AdlerTeilerID, &x.AdlerMeisterID,
-		&x.SortOrder, &x.Visible, &x.AnwesenheitPunkte, &x.SerienModus, &x.SerienAnzahl)
+		&x.SortOrder, &x.Visible, &x.AnwesenheitPunkte, &x.SerienModus, &x.SerienAnzahl, &x.MaxErgebnisse)
 	if err != nil {
 		return x, err
 	}
@@ -340,6 +344,14 @@ func orEmptyStrs(s []string) []string {
 	return s
 }
 
+// maxErgebnisseOrNil: nur bei Punkte-Saison und nur Werte >= 1 speichern.
+func maxErgebnisseOrNil(x PSWertung) *int {
+	if x.Typ != "punkte_saison" || x.MaxErgebnisse == nil || *x.MaxErgebnisse < 1 {
+		return nil
+	}
+	return x.MaxErgebnisse
+}
+
 func (s *Store) CreateWertung(ctx context.Context, x PSWertung) (string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -356,12 +368,13 @@ func (s *Store) CreateWertung(ctx context.Context, x PSWertung) (string, error) 
 		INSERT INTO ps_wertungen
 		  (preisschiessen_id, disziplin_key, typ, short_desc, long_desc, wertungsfeld,
 		   klassen_ids, anz_summe, adler_teiler_id, adler_meister_id, sort_order, visible,
-		   anwesenheit_punkte, serien_modus, serien_anzahl)
-		VALUES ($1,$2,$3,$4,NULLIF($5,''),NULLIF($6,''),$7::uuid[],$8,$9,$10,$11,$12,$13,$14,$15)
+		   anwesenheit_punkte, serien_modus, serien_anzahl, max_ergebnisse)
+		VALUES ($1,$2,$3,$4,NULLIF($5,''),NULLIF($6,''),$7::uuid[],$8,$9,$10,$11,$12,$13,$14,$15,$16)
 		RETURNING id`,
 		x.PreisschiessenID, x.DisziplinKey, x.Typ, x.ShortDesc, x.LongDesc, x.Wertungsfeld,
 		orEmptyStrs(x.KlassenIDs), x.AnzSumme, x.AdlerTeilerID,
 		x.AdlerMeisterID, x.SortOrder, x.Visible, x.AnwesenheitPunkte, serienModus, x.SerienAnzahl,
+		maxErgebnisseOrNil(x),
 	).Scan(&id); err != nil {
 		return "", err
 	}
@@ -393,11 +406,12 @@ func (s *Store) UpdateWertung(ctx context.Context, x PSWertung) error {
 		  disziplin_key = $1, typ = $2, short_desc = $3, long_desc = NULLIF($4,''),
 		  wertungsfeld = NULLIF($5,''), klassen_ids = $6::uuid[], anz_summe = $7,
 		  adler_teiler_id = $8, adler_meister_id = $9, sort_order = $10, visible = $11,
-		  anwesenheit_punkte = $12, serien_modus = $13, serien_anzahl = $14
+		  anwesenheit_punkte = $12, serien_modus = $13, serien_anzahl = $14, max_ergebnisse = $16
 		WHERE id = $15`,
 		x.DisziplinKey, x.Typ, x.ShortDesc, x.LongDesc, x.Wertungsfeld,
 		orEmptyStrs(x.KlassenIDs), x.AnzSumme, x.AdlerTeilerID,
 		x.AdlerMeisterID, x.SortOrder, x.Visible, x.AnwesenheitPunkte, serienModus, x.SerienAnzahl, x.ID,
+		maxErgebnisseOrNil(x),
 	); err != nil {
 		return err
 	}
@@ -773,6 +787,7 @@ func loadWertungRows(ctx context.Context, pool *pgxpool.Pool, w PSWertung) ([]we
 //     materialisieren und ganz normal gegen ks joinen, statt sie pro
 //     Kauf-Scheiben-Zeile erneut auszuwerten (siehe loadWertungRows-
 //     Kommentar zum urspruenglich viel zu langsamen LATERAL-Ansatz).
+//
 // Der letzte Platzhalter (siehe Aufrufer) ist die serien_anzahl der Wertung
 // (0 wenn nicht relevant) - als gebundener Parameter statt einer
 // korrelierten Subquery gegen ps_wertungen, da der Wert dem Aufrufer

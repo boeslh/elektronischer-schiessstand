@@ -15,7 +15,7 @@
   header a{color:var(--dim);text-decoration:none;font-size:13px}
   header a:hover{color:var(--text)}
   header h1{font-size:20px;font-weight:700}
-  main{flex:1;padding:32px 24px;max-width:780px;width:100%}
+  main{flex:1;padding:32px 24px;max-width:1000px;width:100%}
 
   .section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:24px;margin-bottom:20px}
   .setup-help{margin-top:16px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;font-size:13px;color:var(--dim)}
@@ -49,7 +49,7 @@
   .on-table th{color:var(--dim);font-weight:600}
   .on-err{color:#e05c5c}.on-ok{color:#4ab8a0}
   .on-table button{padding:3px 8px;font-size:11px;margin:1px}
-  #wd-time,#wd-switch{width:100%;max-width:560px;background:#0e1218;border:1px solid var(--line);color:var(--text);border-radius:4px;padding:7px 10px;font-size:13px}
+  #wd-time,#wd-switch{width:100%;max-width:720px;background:#0e1218;border:1px solid var(--line);color:var(--text);border-radius:4px;padding:7px 10px;font-size:13px}
   .ea-sub{font-size:12px;font-weight:600;color:var(--text);margin:6px 0 12px}
 
   .range-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -75,6 +75,24 @@
   .mr .btn-sec{background:none;border:1px solid var(--line);color:var(--text)}
   .l-st{font-size:12px;margin-top:3px}
   .l-st:empty{display:none}
+  #cs-dlg{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:18px 20px;width:860px;max-width:94vw;max-height:88vh}
+  .st-table .cs-btn{padding:4px 10px;font-size:12px;background:none;border:1px solid var(--line);border-radius:6px;color:var(--text);margin-right:4px;cursor:pointer}
+  .st-table .cs-btn:disabled{opacity:.4;cursor:default}
+  #cs-dlg{margin:auto}
+  #cs-dlg .btn-sec{background:none;border:1px solid var(--line);color:var(--text)}
+  #cs-dlg::backdrop{background:rgba(0,0,0,.6)}
+  #cs-dlg .cs-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+  #cs-dlg h3{font-size:15px;flex:1}
+  #cs-dlg table{width:100%;border-collapse:collapse;font-size:12px}
+  #cs-dlg th,#cs-dlg td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  #cs-dlg th{color:var(--dim);font-weight:600}
+  #cs-dlg td.v{font-family:monospace;word-break:break-all}
+  #cs-dlg tr.chg td{background:#2a2614}
+  #cs-dlg tr.chg td.v{color:var(--warn)}
+  #cs-dlg .cs-meta{font-size:12px;color:var(--dim);margin-bottom:10px;line-height:1.5}
+  #cs-dlg details{margin-top:12px;font-size:12px}
+  #cs-dlg pre{background:#0e1218;border:1px solid var(--line);border-radius:6px;padding:10px;max-height:340px;overflow:auto;font-size:11px}
+  #cs-dlg button{padding:4px 10px;font-size:12px}
   .la-add{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:8px}
   .la-row{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px}
   .la-row label{display:block;font-size:11px;color:var(--dim);margin-bottom:4px}
@@ -288,7 +306,7 @@
       und der große Einzelschuss-Wert ganz oben bleiben automatisch im
       gleichen Abstand größer wie bisher.
     </p>
-    <div class="field" style="display:grid;grid-template-columns:1fr 90px;gap:10px 16px;align-items:center;margin-bottom:8px">
+    <div class="field" style="display:grid;grid-template-columns:1fr 120px;gap:10px 16px;align-items:center;margin-bottom:8px">
       <label for="fs-name" style="margin:0">Name</label>
       <input type="number" id="fs-name" min="6" max="72">
       <label for="fs-scheibe" style="margin:0">Scheibe/Disziplin</label>
@@ -475,6 +493,10 @@ printf '\002L\rD11\r1211000002000200TEST\rE\r' | lp -d Etiketten -o raw</pre>
   </div>
 
 </main>
+<dialog id="cs-dlg">
+  <div class="cs-head"><h3 id="cs-title"></h3><button class="btn-save btn-sec" onclick="document.getElementById('cs-dlg').close()">Schließen</button></div>
+  <div id="cs-body"></div>
+</dialog>
 
 <footer>Schießstand-Management &middot; Einstellungen</footer>
 
@@ -958,7 +980,7 @@ async function stRefresh() {
   stBusy = true;
   try {
     const [lanes, adm, links] = await Promise.all([fetch('/api/lanes').then(r => r.ok ? r.json() : Promise.reject(r.status)),
-      jsonOrNull('/api/lane-admin'), jsonOrNull('/api/lane-links')]);
+      jsonOrNull('/api/lane-admin'), jsonOrNull('/api/lane-links'), csLoadCounts()]);
     laData = adm;
     linkRows = links || [];
     stRender((lanes || []).filter(l => !l.virtual), adm, links);
@@ -994,7 +1016,10 @@ function stRender(lanes, adm, links) {
                 oninput="urlDirty.add(${no});stUrlBtn(${no})" onkeydown="if(event.key==='Enter')saveSingleURL(${no})">
               <button class="btn-save u-go" style="display:none" onclick="saveSingleURL(${no})">Speichern</button></div></td>
           <td class="st-adm st-dienst"></td><td class="st-adm st-sess" style="color:var(--dim)"></td>
-          <td class="st-adm" style="text-align:right"><button class="la-del" onclick="laDelete(${no})">Löschen</button></td>
+          <td class="st-adm nw" style="text-align:right">
+            <button class="btn-save btn-sec cs-btn cs-save" onclick="csSave(${no})" title="Konfiguration jetzt vom Messrahmen auslesen und beim Server speichern">Konfig sichern</button>
+            <button class="btn-save btn-sec cs-btn cs-list" onclick="csOpen(${no})" title="Gespeicherte Konfigurationen dieses Stands ansehen">Gesichert</button>
+            <button class="la-del" onclick="laDelete(${no})">Löschen</button></td>
         </tr>
         <tr class="st-b"><td></td><td colspan="4">
           <div class="mr"><span class="lbl">Messrahmen</span><span class="l-cur"></span>
@@ -1036,6 +1061,12 @@ function stRender(lanes, adm, links) {
     const row = linkBy.get(no);
     tb.querySelector('.st-b').style.display = row ? '' : 'none';
     if (row) stRenderLink(tb, row);
+    const nCs = csCount.get(no) || 0;
+    tb.querySelector('.cs-list').textContent = nCs ? `Gesichert (${nCs})` : 'Gesichert';
+    tb.querySelector('.cs-list').disabled = !nCs;
+    const csBtn = tb.querySelector('.cs-save');
+    csBtn.disabled = !row || !row.online || l.frame === 'none' || csBusy.has(no);
+    csBtn.title = l.frame === 'none' ? 'Kein Messrahmen verbunden' : 'Konfiguration jetzt vom Messrahmen auslesen und beim Server speichern';
   }
 }
 
@@ -1218,6 +1249,116 @@ async function laDelete(no) {
 }
 stRefresh();
 setInterval(stRefresh, 3000);
+
+// ── Messrahmen-Konfiguration sichern / ansehen ──────────────────────────
+const csCount = new Map();   // lane_no -> Anzahl Sicherungen
+const csBusy = new Set();
+let csLane = 0;
+async function csLoadCounts() {
+  const list = await jsonOrNull('/api/config-snapshots');
+  csCount.clear();
+  (list || []).forEach(c => csCount.set(c.lane_no, (csCount.get(c.lane_no) || 0) + 1));
+}
+function csFmt(t) { return new Date(t).toLocaleString('de-DE', {dateStyle: 'medium', timeStyle: 'medium'}); }
+async function csErr(r) { try { const j = await r.json(); return j.error || r.statusText; } catch { return r.statusText; } }
+async function csSave(no) {
+  const note = prompt(`Konfiguration von Stand ${no} auslesen und speichern.\nNotiz (optional):`, '');
+  if (note === null) return;
+  csBusy.add(no);
+  const btn = document.querySelector(`#st-${no} .cs-save`);
+  if (btn) { btn.disabled = true; btn.textContent = 'Lese aus …'; }
+  try {
+    const r = await fetch(`/api/lanes/${no}/config-snapshots`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({note})});
+    if (!r.ok) { alert(`Stand ${no}: Sichern fehlgeschlagen – ${await csErr(r)}`); return; }
+    const c = await r.json();
+    await csLoadCounts();
+    await csOpen(no, c.id);
+  } finally {
+    csBusy.delete(no);
+    if (btn) btn.textContent = 'Konfig sichern';
+    stRefresh();
+  }
+}
+async function csOpen(no, highlight) {
+  csLane = no;
+  const dlg = document.getElementById('cs-dlg');
+  document.getElementById('cs-title').textContent = `Gesicherte Konfigurationen – Stand ${no}`;
+  const body = document.getElementById('cs-body');
+  body.innerHTML = '<div class="cs-meta">Lade …</div>';
+  if (!dlg.open) dlg.showModal();
+  const r = await fetch(`/api/config-snapshots?lane_no=${no}`);
+  if (!r.ok) { body.innerHTML = `<div class="on-err">${esc(await csErr(r))}</div>`; return; }
+  const list = await r.json();
+  if (!list.length) { body.innerHTML = '<div class="cs-meta">Noch keine Sicherung.</div>'; return; }
+  body.innerHTML = `<div class="cs-meta">Vollständige Konfiguration zum Zeitpunkt der Sicherung. Änderungen werden außerdem automatisch im
+      Verlauf unter <a href="/geraetekonfiguration" style="color:var(--acc)">Gerätekonfiguration</a> festgehalten.</div>
+    <table><thead><tr><th>Gesichert</th><th>Notiz</th><th>Firmware</th><th>MAC</th><th>Änderungen</th><th></th></tr></thead><tbody>
+    ${list.map(c => `<tr${c.id === highlight ? ' class="chg"' : ''}><td style="white-space:nowrap">${csFmt(c.created_at)}</td>
+      <td>${esc(c.note || '')}</td><td>${esc(c.firmware || '–')}</td><td><code>${esc(c.mac || '–')}</code></td>
+      <td>${c.changed == null ? '<span style="color:var(--dim)">erste</span>' : c.changed ? c.changed + ' geändert' : '<span style="color:var(--dim)">keine</span>'}</td>
+      <td style="white-space:nowrap;text-align:right"><button class="btn-save" onclick="csView(${c.id})">Ansehen</button>
+        <button class="btn-save btn-sec" onclick="csDelete(${c.id})">Löschen</button></td></tr>`).join('')}
+    </tbody></table>`;
+}
+async function csView(id) {
+  const body = document.getElementById('cs-body');
+  const r = await fetch(`/api/config-snapshots/${id}`);
+  if (!r.ok) { alert(await csErr(r)); return; }
+  const {snapshot: c, previous: p} = await r.json();
+  document.getElementById('cs-title').textContent = `Konfiguration Stand ${c.lane_no} – ${csFmt(c.created_at)}`;
+  const ps = p ? p.settings : null;
+  const ord = new Map(((c.raw && c.raw.order) || []).map((k, i) => [k, i]));
+  const keys = [...new Set([...Object.keys(c.settings || {}), ...Object.keys(ps || {})])]
+    .sort((a, b) => (ord.get(a) ?? 1e9) - (ord.get(b) ?? 1e9) || a.localeCompare(b));
+  const nChg = ps ? keys.filter(k => (c.settings[k] ?? null) !== (ps[k] ?? null)).length : 0;
+  const defs = (c.raw && c.raw.defaults) || null;
+  const isDefault = k => defs && k in defs && csSameValue(c.settings[k], defs[k]);
+  const changedPrev = k => ps && (c.settings[k] ?? null) !== (ps[k] ?? null);
+  // nur Abweichungen vom Firmware-Standard (und Änderungen zur vorherigen
+  // Sicherung); Schlüssel ohne Standardwert (z.B. MICLAYOUT) stehen oben
+  const shown = defs ? keys.filter(k => k in defs && !isDefault(k) || changedPrev(k)) : keys;
+  const nStd = defs ? keys.filter(k => isDefault(k) && !changedPrev(k)).length : 0;
+  const raw = JSON.stringify(c.raw, null, 2);
+  body.innerHTML = `<div class="cs-meta">
+      ${c.note ? `<b style="color:var(--text)">${esc(c.note)}</b><br>` : ''}
+      Firmware ${esc(c.firmware || '–')}${c.board ? ' · Platine ' + esc(c.board) : ''}${c.settings.MICLAYOUT ? ' · Mikrofon-Anordnung ' + esc(c.settings.MICLAYOUT) : ''} · MAC <code>${esc(c.mac || '–')}</code><br>
+      ${defs ? `${shown.length} von ${keys.length} Einstellungen weichen vom Firmware-Standard ab${nStd ? ` – ${nStd} auf Standard ausgeblendet (vollständig in den Rohdaten)` : ''}` : `${keys.length} Einstellungen (Sicherung ohne Standardwerte – alle angezeigt)`}<br>
+      ${ps ? `Vergleich mit der Sicherung vom ${csFmt(p.created_at)}: ${nChg ? `<span style="color:var(--warn)">${nChg} geändert</span> (markiert)` : 'keine Änderung'}` : 'Erste Sicherung dieses Stands.'}</div>
+    <div style="display:flex;gap:6px;margin-bottom:10px"><button class="btn-save btn-sec" onclick="csOpen(${c.lane_no})">← Liste</button>
+      <button class="btn-save btn-sec" onclick="csDownload(${c.id})">Als Datei herunterladen</button></div>
+    ${shown.length ? `<table><thead><tr><th>Einstellung</th><th>Wert</th>${defs ? '<th>Standard</th>' : ''}${ps ? '<th>vorher</th>' : ''}</tr></thead><tbody>
+    ${shown.map(k => { const v = c.settings[k], o = ps ? ps[k] : undefined, chg = changedPrev(k);
+      return `<tr${chg ? ' class="chg"' : ''}><td>${esc(k)}</td><td class="v">${v == null ? '<span style="color:var(--dim)">–</span>' : esc(v)}</td>${defs ? `<td class="v" style="color:var(--dim)">${k in defs ? esc(defs[k]) : '–'}</td>` : ''}${ps ? `<td class="v" style="color:var(--dim)">${o == null ? '–' : esc(o)}</td>` : ''}</tr>`; }).join('')}
+    </tbody></table>` : '<div class="cs-meta">Alle Einstellungen stehen auf dem Firmware-Standard.</div>'}
+    <details><summary>Rohdaten (config-Telegramm, Zonen, Netzwerk ohne Passwort)</summary><pre>${esc(raw)}</pre></details>`;
+  csRawCache = {id: c.id, lane: c.lane_no, at: c.created_at, raw};
+}
+let csRawCache = null;
+// csSameValue: Wert gleich Standard? Standardtexte können Zusätze tragen
+// ("0 (bei ALGO=RIM …)"), Zahlen sind unterschiedlich formatiert (2.00/2.0).
+function csSameValue(v, d) {
+  if (v == null || d == null) return false;
+  const dv = String(d).replace(/\s*\(.*$/, '').trim();
+  const a = String(v).trim();
+  const na = Number(a), nd = Number(dv);
+  if (a !== '' && dv !== '' && !isNaN(na) && !isNaN(nd)) return na === nd;
+  return a.toUpperCase() === dv.toUpperCase();
+}
+function csDownload(id) {
+  if (!csRawCache || csRawCache.id !== id) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csRawCache.raw], {type: 'application/json'}));
+  a.download = `messrahmen-stand${csRawCache.lane}-${csRawCache.at.slice(0, 19).replace(/[:T]/g, '-')}.json`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function csDelete(id) {
+  if (!confirm('Diese Sicherung löschen?')) return;
+  const r = await fetch(`/api/config-snapshots/${id}`, {method: 'DELETE'});
+  if (!r.ok) { alert(await csErr(r)); return; }
+  await csLoadCounts();
+  csOpen(csLane);
+  stRefresh();
+}
 
 function esc(s) {
   return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');

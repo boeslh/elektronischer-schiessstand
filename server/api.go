@@ -172,6 +172,9 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/firmware/build", a.h(a.postFirmwareBuild))
 	mux.HandleFunc("POST /api/firmware/ota", a.h(a.postFirmwareOTA))
 	mux.HandleFunc("GET /api/firmware/bin/{name}", a.getFirmwareBin)
+	mux.HandleFunc("GET /api/firmware/images/{name}/zip", a.getFirmwareImageZip)
+	mux.HandleFunc("POST /api/firmware/images/upload", a.h(a.postFirmwareImageUpload))
+	mux.HandleFunc("DELETE /api/firmware/images/{name}", a.h(a.deleteFirmwareImage))
 	mux.HandleFunc("GET /api/lanes/{no}/ota-job", a.h(a.standpcOnly(a.getLaneOTAJob)))
 	mux.HandleFunc("POST /api/lanes/{no}/ota-status", a.h(a.standpcOnly(a.postLaneOTAStatus)))
 	mux.HandleFunc("GET /import-export", func(w http.ResponseWriter, r *http.Request) {
@@ -469,6 +472,10 @@ func (a *APIServer) Run(ctx context.Context) error {
 
 	mux.HandleFunc("GET /standaktion", a.serveHTMLGated(webSub, "standaktion.html", "standaktion"))
 	mux.HandleFunc("PUT /api/lanes/{no}/standpc-url", a.h(a.withTile("settings", a.setLaneStandpcURL)))
+	mux.HandleFunc("POST /api/lanes/{no}/config-snapshots", a.h(a.withTile("settings", a.postConfigSnapshot)))
+	mux.HandleFunc("GET /api/config-snapshots", a.h(a.withTile("settings", a.getConfigSnapshots)))
+	mux.HandleFunc("GET /api/config-snapshots/{id}", a.h(a.withTile("settings", a.getConfigSnapshot)))
+	mux.HandleFunc("DELETE /api/config-snapshots/{id}", a.h(a.withTile("settings", a.deleteConfigSnapshot)))
 	mux.HandleFunc("GET /api/settings/standpc-dev-mode", a.h(a.getStandpcDevMode))
 	mux.HandleFunc("PUT /api/settings/standpc-dev-mode", a.h(a.withTile("settings", a.setStandpcDevMode)))
 	mux.HandleFunc("GET /api/settings/wettkampf-defaults", a.h(a.getWettkampfDefaults))

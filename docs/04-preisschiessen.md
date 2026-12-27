@@ -195,6 +195,13 @@ Die Punktetabellen bestehen aus Bereichen:
 - Unter der Tabelle steht, welche Bereiche sich daraus ergeben.
 - Mit Serien „Alle (je Serie einzeln)“ zählt die beste 10er-Serie des Tages.
 - Damit auch reine Anwesenheit zählt, die Scheibe „Anwesenheit“ mit anhaken.
+- **Höchstens … Ergebnisse werten** (leer = alle): Ist ein Wert gesetzt,
+  zählen je Teilnehmer nur so viele Abende mit den meisten Tagespunkten für
+  die Jahreswertung; die übrigen sind **Streichergebnisse**. Bei gleichen
+  Punkten zählt der frühere Abend. In der Saisonwertung des Vereinsabends
+  steht hinter der Zahl der Abende z. B. „25 (−10)“, in den
+  Einzelergebnissen sind gestrichene Abende durchgestrichen und nicht in der
+  Summe. Bester Ring und bester Teiler beziehen sich weiter auf alle Abende.
 
 ![Wertungen](bilder/ps-auswertung-wertungen.png)
 

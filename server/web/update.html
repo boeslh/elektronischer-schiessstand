@@ -97,7 +97,16 @@
     <details id="fw-log-wrap"><summary>Build-Protokoll</summary><pre class="log" id="fw-log"></pre></details>
     <table style="margin-top:12px"><thead><tr><th>Stand</th><th>Firmware / Platine</th><th>Version übertragen</th><th>Update</th><th></th></tr></thead><tbody id="fw-dev"></tbody></table>
     <h3>Gebaute Versionen</h3>
-    <div class="hint">Jede einmal gebaute Firmware bleibt erhalten und kann später wieder übertragen werden (Up- und Downgrade, frühestens 4.24.0).</div>
+    <div class="hint">Jede einmal gebaute Firmware bleibt erhalten und kann später wieder übertragen werden (Up- und Downgrade, frühestens 4.24.0).
+      <b>Herunterladen</b> liefert ein ZIP mit Image und Angaben (Version, Commit, Platine, Prüfsumme) – so lässt sich eine Firmware auf einen
+      anderen Server übernehmen oder aufheben, ohne sie neu zu bauen. Hochladen geht auch mit einer selbst gebauten
+      <code>firmware.bin</code> plus <code>firmware.json</code> mit <code>{"commit":"…","board":"1.0","mic_layout":"angled"}</code> im ZIP
+      (Version, Größe und Prüfsumme ermittelt der Server).</div>
+    <div style="display:flex;gap:8px;align-items:center;margin:8px 0">
+      <input type="file" id="fw-zip" accept=".zip,application/zip" style="display:none" onchange="fwUpload(this)">
+      <button class="btn-sec" id="fw-zip-btn" onclick="document.getElementById('fw-zip').click()">Image hochladen (ZIP)</button>
+      <span id="fw-zip-msg" class="hint" style="margin:0"></span>
+    </div>
     <div id="fw-images"></div>
   </div>
 
@@ -384,9 +393,11 @@ function fwRender() {
   else if (b.step === 'fertig') h = `<div class="msg ok">Firmware ${esc(b.version)} gebaut.</div>`;
   document.getElementById('fw-build').innerHTML = h;
   const imgs = (F.images || []).slice().sort((a, b) => cmpVer(b.version, a.version) || (b.built > a.built ? 1 : -1));
-  document.getElementById('fw-images').innerHTML = imgs.length ? `<table><thead><tr><th>Version</th><th>Commit</th><th>Platine / Mikrofone</th><th>Gebaut</th><th>Größe</th></tr></thead><tbody>${
+  document.getElementById('fw-images').innerHTML = imgs.length ? `<table><thead><tr><th>Version</th><th>Commit</th><th>Platine / Mikrofone</th><th>Gebaut</th><th>Größe</th><th></th></tr></thead><tbody>${
     imgs.map(i => `<tr><td>${esc(i.version)}</td><td>${esc((i.commit || '').slice(0, 7))}</td><td>${esc(i.board)} / ${esc(i.mic_layout)}</td>
-      <td>${i.built ? new Date(i.built).toLocaleString('de-DE') : ''}</td><td>${Math.round(i.size / 1024)} KB</td></tr>`).join('')}</tbody></table>`
+      <td>${i.built ? new Date(i.built).toLocaleString('de-DE') : ''}</td><td>${Math.round(i.size / 1024)} KB</td>
+      <td class="actions" style="white-space:nowrap"><a class="btn-sec" style="text-decoration:none;display:inline-block" href="/api/firmware/images/${encodeURIComponent(i.name)}/zip" download>Herunterladen</a>
+        <button class="btn-sec" onclick="fwDelete('${esc(i.name)}', '${esc(i.version)}')">Löschen</button></td></tr>`).join('')}</tbody></table>`
     : '<div class="hint">Noch nichts gebaut.</div>';
   document.getElementById('fw-log').textContent = (F.build_log || []).join('\n');
   if (b.error) document.getElementById('fw-log-wrap').open = true;
@@ -424,6 +435,31 @@ function fwRender() {
   const running = b.running || (F.devices || []).some(d => d.ota && !['done', 'failed'].includes(d.ota.state));
   if (running && !fwTimer) fwTimer = setInterval(() => fwLoad(false), 3000);
   if (!running && fwTimer) { clearInterval(fwTimer); fwTimer = null; }
+}
+
+async function fwUpload(inp) {
+  const f = inp.files && inp.files[0];
+  inp.value = '';
+  if (!f) return;
+  const msg = document.getElementById('fw-zip-msg'), btn = document.getElementById('fw-zip-btn');
+  btn.disabled = true; msg.innerHTML = '<span class="spinner"></span> wird geprüft …';
+  try {
+    const fd = new FormData(); fd.append('file', f);
+    const r = await api('/firmware/images/upload', {method: 'POST', body: fd});
+    const imgs = r.images || [];
+    msg.innerHTML = '<span class="lvl-ok">' + imgs.map(i => esc(i.name) + (i.status === 'vorhanden' ? ' (war schon vorhanden)' : ' übernommen')).join(', ') + '</span>';
+    fwLoad(false);
+  } catch (e) {
+    msg.innerHTML = `<span class="lvl-fehler">${esc(e.message)}</span>`;
+  } finally { btn.disabled = false; }
+}
+
+async function fwDelete(name, version) {
+  if (!confirm(`Image ${name} (Firmware ${version}) löschen?\n\nEs steht dann nicht mehr zum Übertragen zur Verfügung – vorher ggf. herunterladen.`)) return;
+  try {
+    await api('/firmware/images/' + encodeURIComponent(name), {method: 'DELETE'});
+    fwLoad(false);
+  } catch (e) { alert(e.message); }
 }
 
 async function fwBuild() {

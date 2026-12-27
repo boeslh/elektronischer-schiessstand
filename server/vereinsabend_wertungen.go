@@ -304,9 +304,51 @@ func computePunkteSaison(ctx context.Context, pool *pgxpool.Pool, w PSWertung, p
 		return dayRows[i].wert > dayRows[j].wert
 	})
 
-	n := math.MaxInt32 // nil = alle zaehlenden Tage zaehlen
-	if ps.BesteXAbende != nil {
-		n = *ps.BesteXAbende
+	return rankByBestNValues(dayRows, punkteSaisonMaxN(w, ps), 0, true), nil
+}
+
+// punkteSaisonMaxN: wie viele Abende je Teilnehmer zaehlen - die Angabe der
+// Wertung (max_ergebnisse, Migration 122), sonst die der Saison
+// (beste_x_abende), sonst alle.
+func punkteSaisonMaxN(w PSWertung, ps Preisschiessen) int {
+	if w.MaxErgebnisse != nil && *w.MaxErgebnisse >= 1 {
+		return *w.MaxErgebnisse
 	}
-	return rankByBestNValues(dayRows, n, 0, true), nil
+	if ps.BesteXAbende != nil && *ps.BesteXAbende >= 1 {
+		return *ps.BesteXAbende
+	}
+	return math.MaxInt32
+}
+
+// streichKey: (Teilnehmer, Tag) eines Streichergebnisses.
+type streichKey struct{ teilnehmerID, tag string }
+
+// streichTage: je Teilnehmer zaehlen die n Abende mit den meisten Punkten,
+// die uebrigen sind Streichergebnisse. Bei gleichen Punkten zaehlt der
+// fruehere Abend (die Summe ist davon unabhaengig, die Markierung bleibt
+// so stabil, wenn spaeter ein gleich guter Abend dazukommt).
+func streichTage(tage []saisonTag, n int) map[streichKey]bool {
+	out := map[streichKey]bool{}
+	if n >= math.MaxInt32 {
+		return out
+	}
+	je := map[string][]saisonTag{}
+	for _, t := range tage {
+		je[t.meta.teilnehmerID] = append(je[t.meta.teilnehmerID], t)
+	}
+	for tid, ts := range je {
+		if len(ts) <= n {
+			continue
+		}
+		sort.SliceStable(ts, func(i, j int) bool {
+			if ts[i].punkte() != ts[j].punkte() {
+				return ts[i].punkte() > ts[j].punkte()
+			}
+			return ts[i].tag < ts[j].tag
+		})
+		for _, t := range ts[n:] {
+			out[streichKey{tid, t.tag}] = true
+		}
+	}
+	return out
 }

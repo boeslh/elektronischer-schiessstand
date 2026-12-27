@@ -22,6 +22,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -56,6 +57,11 @@ type wertungSrc struct {
 	adlerTeilerID, adlerMeisterID    *string
 	sortOrder                        int
 	visible                          bool
+	// Punkte-Saison bzw. Serien (Migrationen 062/065/122)
+	anwesenheitPunkte float64
+	serienModus       string
+	serienAnzahl      *int
+	maxErgebnisse     *int
 }
 
 func (s *Store) ClonePreisschiessen(ctx context.Context, sourceID, newName string) (string, error) {
@@ -256,7 +262,8 @@ func (s *Store) ClonePreisschiessen(ctx context.Context, sourceID, newName strin
 	wertungIDMap := map[string]string{}
 	wRows, err := tx.Query(ctx, `
 		SELECT id, disziplin_key, typ, short_desc, long_desc, wertungsfeld,
-		       klassen_ids, anz_summe, adler_teiler_id, adler_meister_id, sort_order, visible
+		       klassen_ids, anz_summe, adler_teiler_id, adler_meister_id, sort_order, visible,
+		       anwesenheit_punkte, serien_modus, serien_anzahl, max_ergebnisse
 		FROM ps_wertungen WHERE preisschiessen_id=$1`, sourceID)
 	if err != nil {
 		return "", err
@@ -265,7 +272,8 @@ func (s *Store) ClonePreisschiessen(ctx context.Context, sourceID, newName strin
 	for wRows.Next() {
 		var x wertungSrc
 		if err := wRows.Scan(&x.id, &x.disziplinKey, &x.typ, &x.shortDesc, &x.longDesc, &x.wertungsfeld,
-			&x.klassenIDs, &x.anzSumme, &x.adlerTeilerID, &x.adlerMeisterID, &x.sortOrder, &x.visible); err != nil {
+			&x.klassenIDs, &x.anzSumme, &x.adlerTeilerID, &x.adlerMeisterID, &x.sortOrder, &x.visible,
+			&x.anwesenheitPunkte, &x.serienModus, &x.serienAnzahl, &x.maxErgebnisse); err != nil {
 			wRows.Close()
 			return "", err
 		}
@@ -279,14 +287,23 @@ func (s *Store) ClonePreisschiessen(ctx context.Context, sourceID, newName strin
 		var newID string
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO ps_wertungen (preisschiessen_id, disziplin_key, typ, short_desc, long_desc,
-			                           wertungsfeld, klassen_ids, anz_summe, sort_order, visible)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+			                           wertungsfeld, klassen_ids, anz_summe, sort_order, visible,
+			                           anwesenheit_punkte, serien_modus, serien_anzahl, max_ergebnisse)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
 			newPSID, x.disziplinKey, x.typ, x.shortDesc, x.longDesc,
 			x.wertungsfeld, x.klassenIDs, x.anzSumme, x.sortOrder, x.visible,
+			x.anwesenheitPunkte, x.serienModus, x.serienAnzahl, x.maxErgebnisse,
 		).Scan(&newID); err != nil {
 			return "", err
 		}
 		wertungIDMap[x.id] = newID
+		// Punktetabellen der Punkte-Saison (Ring ab / Teiler bis)
+		for _, pt := range [][2]string{{"ps_wertung_punkte_ring", "ab_wert"}, {"ps_wertung_punkte_teiler", "bis_wert"}} {
+			if _, err := tx.Exec(ctx, fmt.Sprintf(`INSERT INTO %[1]s (wertung_id, %[2]s, punkte)
+				SELECT $1, %[2]s, punkte FROM %[1]s WHERE wertung_id = $2`, pt[0], pt[1]), newID, x.id); err != nil {
+				return "", err
+			}
+		}
 	}
 	for _, x := range wertungen {
 		if x.adlerTeilerID == nil && x.adlerMeisterID == nil {

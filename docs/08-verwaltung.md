@@ -7,7 +7,7 @@ Zentrale Einstellungen für die gesamte Anlage:
 | Bereich | Inhalt |
 |---|---|
 | **Anzeige** | Einträge pro Seite in langen Listen |
-| **Schießstände** | welche Standnummern in der Standsteuerung erscheinen (je Browser, Standard: alle); **Stände ohne Messrahmen ausblenden** (je Browser, wirkt sofort): blendet in Standsteuerung, Stand-Leisten und der Standauswahl der Spiele Stände aus, an deren Stand-PC kein Messrahmen verbunden ist oder deren Stand-PC sich nicht meldet – belegte Stände bleiben sichtbar; darunter eine Tabelle mit zwei Zeilen je Stand: **1.** Verbindungsstatus, Adresse des Stand-PC (meldet sich normalerweise automatisch an, Kennzeichen *auto*), lokaler Dienst, Anzahl Durchgänge, Löschen; **2. Messrahmen** (Platine mit Mikrofonen und Ziel): Anbindung WLAN oder Serial-to-Ethernet-Adapter mit Adresse, der Stand-PC übernimmt die Änderung und startet neu, siehe [Anbindung über Serial-to-Ethernet-Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter), dazu 🔒, wenn die Kommunikation mit dem Stand-PC signiert ist ([Stand-PC-Schlüssel](10-kommunikation.md#stand-pc-schlüssel)). Dienst, Löschen, Messrahmen und Stände hinzufügen nur für Admin, siehe [Stände hinzufügen und löschen](#stände-hinzufügen-und-löschen) |
+| **Schießstände** | welche Standnummern in der Standsteuerung erscheinen (je Browser, Standard: alle); **Stände ohne Messrahmen ausblenden** (je Browser, wirkt sofort): blendet in Standsteuerung, Stand-Leisten und der Standauswahl der Spiele Stände aus, an deren Stand-PC kein Messrahmen verbunden ist oder deren Stand-PC sich nicht meldet – belegte Stände bleiben sichtbar; darunter eine Tabelle mit zwei Zeilen je Stand: **1.** Verbindungsstatus, Adresse des Stand-PC (meldet sich normalerweise automatisch an, Kennzeichen *auto*), lokaler Dienst, Anzahl Durchgänge, Löschen; **2. Messrahmen** (Platine mit Mikrofonen und Ziel): Anbindung WLAN oder Serial-to-Ethernet-Adapter mit Adresse, der Stand-PC übernimmt die Änderung und startet neu, siehe [Anbindung über Serial-to-Ethernet-Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter), dazu 🔒, wenn die Kommunikation mit dem Stand-PC signiert ist ([Stand-PC-Schlüssel](10-kommunikation.md#stand-pc-schlüssel)). Rechts daneben **Konfig sichern** (liest die komplette Konfiguration des Messrahmens jetzt aus und speichert sie mit optionaler Notiz beim Server, nur wenn ein Messrahmen verbunden ist) und **Gesichert (N)**: Liste der Sicherungen des Stands mit Firmware, MAC und Zahl der Änderungen gegenüber der vorherigen Sicherung; **Ansehen** zeigt nur die Einstellungen, die vom Firmware-Standard abweichen (mit Standardwert), sowie Änderungen gegenüber der vorherigen Sicherung (markiert, mit dem vorherigen Wert daneben); vollständig stehen alle Einstellungen in den Rohdaten, dazu die Rohdaten (WLAN-Passwort ausgeblendet) und **Als Datei herunterladen**. Unabhängig davon hält der Server jede Änderung automatisch im Verlauf der [Gerätekonfiguration](07-technik.md#gerätekonfiguration) fest. Dienst, Löschen, Messrahmen und Stände hinzufügen nur für Admin, siehe [Stände hinzufügen und löschen](#stände-hinzufügen-und-löschen) |
 | **Online-Veröffentlichung (Internet)** | Adresse und API-Schlüssel des Online-Servers, Liste der übertragenen Preisschießen und Rundenwettkämpfe, siehe [Online-Anzeige](11-online.md) |
 | **Wettkampf-Vorgaben (Schießzeit)** | Vorbelegung neuer Wettkämpfe: Zeithandling (Uhrzeit/Soft/Hard) und Umschalten Probe → Wertung (Individuell/Zentral/Automatisch), siehe [Schießzeit](06-ergebnisse.md#schießzeit-und-umschalten-probe--wertung) |
 | **Entwicklermodus** | Schüsse per Mausklick auf die Scheibe auslösen (nur für Tests). Der Schuss landet zufällig bis zu 3 Ringe neben dem Klickpunkt, damit sich so keine guten Ergebnisse erzeugen lassen. Testschüsse der Messplatine (`TESTSHOOT`) zählen ebenfalls nur bei eingeschaltetem Entwicklermodus, sonst werden sie als verworfen gespeichert |
@@ -240,6 +240,18 @@ bisherige Firmware. Jede einmal gebaute Firmware bleibt mit Version und Commit
 erhalten; je Stand lässt sich jede passende Version auswählen (Upgrade oder
 Downgrade). Voraussetzung für OTA ist Firmware ab 4.24.0 auf dem Gerät;
 sonst das Gerät einmalig per USB aktualisieren.
+
+Unter **Gebaute Versionen** lädt **Herunterladen** ein Image als ZIP
+(`fw-<Version>-<Commit>-b<Platine>-<Mikrofone>.zip` mit `.bin`, `.json` mit
+Version, Commit, Platine, Mikrofon-Anordnung, Größe und SHA-256 sowie
+`LIESMICH.txt`). **Image hochladen (ZIP)** übernimmt ein solches ZIP, z. B. auf
+einem Server ohne Internet oder nach dem Löschen; geprüft werden Name,
+Prüfsumme und die Versionskennung im Image, ein bereits vorhandenes Image wird
+nicht doppelt angelegt. Ein selbst gebautes Image (`pio run`) lässt sich
+ebenso hochladen: `firmware.bin` und eine `firmware.json` mit
+`{"commit": "…", "board": "1.0", "mic_layout": "angled"}` in ein ZIP packen –
+Version, Größe und Prüfsumme ermittelt der Server. **Löschen** entfernt ein
+Image (nicht während es übertragen wird).
 
 Voraussetzungen: Internetzugang des Server-Rechners (nicht für das Update
 aus ZIP) und der Update-Dienst,

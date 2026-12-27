@@ -623,7 +623,7 @@ body.sl-picking .sl-lane.free:hover{background:#1d3a28}
                 <p class="hint" style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px">
                   <b>Tageswert</b> = Ring-Punkte (bester Ringwert des Tages) + Teiler-Punkte (bester Teiler des
                   Tages) + Anwesenheits-Punkte. Die <b>Saisonwertung</b> summiert die Tageswerte über alle
-                  Schießtage (bzw. die besten X Abende aus den Saison-Einstellungen).<br>
+                  Schießtage (bzw. nur die besten, siehe „Höchstens … Ergebnisse werten“).<br>
                   Ringwert: bei Serien "Alle (je Serie einzeln)" zählt die beste 10er-Serie des Tages (0–100
                   Ringe), bei "Gesamt" die ganze Scheibe, bei "Erste/Beste N" die Summe dieser Serien.</p>
 
@@ -631,8 +631,13 @@ body.sl-picking .sl-lane.free:hover{background:#1d3a28}
                 <input type="number" id="aw-wtf-anwesenheit" step="0.01" min="0" value="0">
                 <p class="hint" style="margin-top:4px">Nur vergeben, wenn an diesem Tag nicht vor-/nachgeschossen
                   wurde (unabhängig davon, ob zusätzlich ein Ring-/Teiler-Ergebnis vorliegt). Damit auch reine
-                  Anwesenheit zählt, die Scheibe "Anwesenheit" oben mit anhaken. "Beste X Abende"
-                  wird zentral in den Saison-Einstellungen festgelegt, nicht hier.</p>
+                  Anwesenheit zählt, die Scheibe "Anwesenheit" oben mit anhaken.</p>
+
+                <label for="aw-wtf-max-erg">Höchstens … Ergebnisse werten (leer = alle)</label>
+                <input type="number" id="aw-wtf-max-erg" min="1" step="1" placeholder="alle" style="max-width:140px">
+                <p class="hint" style="margin-top:4px">Ist ein Wert gesetzt, zählen je Teilnehmer nur die so vielen
+                  Abende mit den meisten Tagespunkten für die Jahreswertung; die übrigen sind
+                  <b>Streichergebnisse</b> (in der Saisonwertung gekennzeichnet).</p>
 
                 <label>Ring-Punkte-Tabelle</label>
                 <p class="hint" style="margin-top:-2px;margin-bottom:6px">Je Zeile die <b>Untergrenze</b> eines
@@ -2863,6 +2868,7 @@ function awClearWertungForm() {
   document.getElementById('aw-wtf-serien-anzahl').value = '';
   awToggleSerienAnzahlField();
   document.getElementById('aw-wtf-anwesenheit').value = 0;
+  document.getElementById('aw-wtf-max-erg').value = '';
   awSetPunkteRows('ring', []);
   awSetPunkteRows('teiler', []);
   awUpdateTypFields();
@@ -2884,6 +2890,7 @@ function awEditWertung(id) {
   document.getElementById('aw-wtf-serien-anzahl').value = wt.serien_anzahl ?? '';
   awToggleSerienAnzahlField();
   document.getElementById('aw-wtf-anwesenheit').value = wt.anwesenheit_punkte || 0;
+  document.getElementById('aw-wtf-max-erg').value = wt.max_ergebnisse ?? '';
   awSetPunkteRows('ring', wt.punkte_ring || []);
   awSetPunkteRows('teiler', wt.punkte_teiler || []);
   awFillAdlerSelects();
@@ -2914,7 +2921,16 @@ async function awSaveWertung(e) {
     anwesenheit_punkte: typ === 'punkte_saison' ? (parseFloat(document.getElementById('aw-wtf-anwesenheit').value) || 0) : 0,
     punkte_ring: typ === 'punkte_saison' ? awReadPunkteRows('ring') : [],
     punkte_teiler: typ === 'punkte_saison' ? awReadPunkteRows('teiler') : [],
+    max_ergebnisse: null,
   };
+  if (typ === 'punkte_saison') {
+    const raw = document.getElementById('aw-wtf-max-erg').value.trim();
+    if (raw !== '') {
+      const n = parseInt(raw, 10);
+      if (!n || n < 1) { showMsg('aw-wtf-msg', 'Höchstens … Ergebnisse: bitte eine Zahl ab 1 oder leer lassen.', 'err'); return; }
+      body.max_ergebnisse = n;
+    }
+  }
   if (typ !== 'adler' && (body.serien_modus === 'erste_n' || body.serien_modus === 'beste_n')) {
     const n = parseInt(document.getElementById('aw-wtf-serien-anzahl').value, 10);
     if (!n || n < 1) { showMsg('aw-wtf-msg', 'Bitte eine gültige Anzahl Serien (N) angeben.', 'err'); return; }
