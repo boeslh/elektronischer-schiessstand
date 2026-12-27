@@ -2215,7 +2215,7 @@ type PSSelfServiceTeilnehmer struct {
 
 // SearchTeilnehmerForSelfServiceLane sucht Teilnehmer innerhalb des für
 // diesen Stand reservierten Preisschießens (siehe ps_lane_selfservice) -
-// nach Teilnehmernummer oder Name, analog preisanzeige/site.go handleSuche.
+// nach Teilnehmernummer, Passnummer oder Name, analog preisanzeige/site.go handleSuche.
 func (s *Store) SearchTeilnehmerForSelfServiceLane(ctx context.Context, laneNo int, q string) ([]PSSelfServiceTeilnehmer, error) {
 	var preisschiessenID string
 	if err := s.pool.QueryRow(ctx, `
@@ -2234,7 +2234,8 @@ func (s *Store) SearchTeilnehmerForSelfServiceLane(ctx context.Context, laneNo i
 		FROM ps_teilnehmer t JOIN shooters sh ON sh.id = t.shooter_id
 		WHERE t.preisschiessen_id = $1
 		  AND (name_beginnt(sh.last_name, sh.first_name, $2)
-		               OR t.teilnehmer_nr::text = btrim($2))
+		               OR t.teilnehmer_nr::text = btrim($2)
+		               OR sh.pass_no = btrim($2))
 		ORDER BY t.teilnehmer_nr LIMIT 20`, preisschiessenID, q)
 	if err != nil {
 		return nil, err

@@ -197,6 +197,38 @@ Vorbereitungszeit („Vorbereitung · nur Trockenschüsse“, 2 Minuten), danach
 50 Sekunden Schießzeit. Ein Schuss in der Vorbereitungszeit wird nicht
 gewertet, die Anzeige weist darauf hin.
 
+### Bedienung per Nummernpad
+
+Wo am Stand kein Platz für Maus oder Touch ist, lässt sich die Anzeige
+vollständig mit einem Nummernpad bedienen. Ein Feld muss dafür nicht
+angeklickt werden; Nummern und eine gelbe Markierung erscheinen, sobald
+eine Pad-Taste gedrückt wird, und verschwinden bei Maus- oder
+Touch-Bedienung wieder. **\*** zeigt die Tastenhilfe. Für einen Mini-PC,
+der die Anzeige nach dem Einschalten selbst startet, siehe
+[Mini-PC am Stand](13-installation.md#mini-pc-am-stand-kiosk).
+
+| Taste | In der Anzeige |
+|---|---|
+| **Enter** | Menü: Serie starten, Starter wählen, Preisschießen, Probe/Wertung umschalten, Disziplin, Ergebnis mitnehmen, Zoom, Stand freigeben, Tastenhilfe (nur was gerade möglich ist) |
+| **/** | Probe ↔ Wertung umschalten, mit Rückfrage; dieselben Regeln wie beim Umschalter |
+| **+** / **−** | Zoomstufe näher / weiter, **0** = Auto |
+| **↑ ↓ Bild↑ Bild↓ Pos1 Ende** | Schussliste blättern (mit NumLock an: 8, 2, 9, 3, 7, 1) |
+| **\*** | Tastenhilfe; **3 Sekunden halten** lädt die Seite neu |
+
+| Taste | In Menüs und Rückfragen |
+|---|---|
+| **1 … 9** | Eintrag mit dieser Nummer (bei bis zu neun Einträgen) |
+| **↑ ↓**, **Bild↑ Bild↓ Pos1 Ende** | Markierung verschieben (lange Starterlisten) |
+| **Enter** | markierten Eintrag ausführen; in Rückfragen „Ja“ |
+| **−** oder **.** | zurück bzw. „Nein“ |
+
+Im Preisschießen mit Selbstbedienung tippt der Teilnehmer seine
+**Teilnehmer- oder Passnummer** ein (**−** löscht die letzte Ziffer), der
+erste Treffer ist markiert und wird mit **Enter** gewählt. Im Wettkampf
+wählt der Starter wie gewohnt aus der Liste.
+
+Die Bediensperre der Standsteuerung gilt auch für das Pad.
+
 ### Zoom
 
 Im Modus **Auto** wählt die Anzeige selbst die kleinste Vergrößerung, in der
@@ -234,7 +266,7 @@ Läuft am Stand ein Preisschießen, öffnet sich das Menü automatisch, sobald
 eine Auswahl ansteht. Der Teilnehmer wählt seine nächste Scheibe, kann
 weitere Scheiben oder Sets buchen und den Stand freigeben. Ist ein Stand für
 **Selbstbedienung** freigegeben, sucht sich der Teilnehmer zuerst selbst
-über Nummer oder Namen aus.
+über Teilnehmernummer, Passnummer oder Namen aus.
 
 ![Preisschießen-Menü am Stand](bilder/standpc-preisschiessen.png)
 

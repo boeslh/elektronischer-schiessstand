@@ -48,7 +48,7 @@ Serial-to-Ethernet-Adapter oder per USB direkt am Stand-PC.
 | `cups` | Drucken: Ergebnis mitnehmen als Ausdruck, Etiketten für Papierscheiben (der Server ruft `lp`/`lpstat` auf) | `sudo apt install cups`, Drucker danach unter `http://localhost:631` oder mit `lpadmin` einrichten |
 | `picocom` (oder `screen`, `minicom`) | serielle Konsole zum Einrichten der Messplatinen per USB, siehe [Messplatine per USB einrichten](#messplatine-per-usb-einrichten) | `sudo apt install picocom` |
 | PlatformIO | erstes Aufspielen der Firmware per USB, siehe [Firmware aufspielen](#firmware-erstmalig-aufspielen) | `python3 -m venv ~/pio && ~/pio/bin/pip install platformio` |
-| Browser im Kiosk-Modus (z. B. `chromium`) | Rechner, die nur einen Anzeige-Bildschirm zeigen | auf dem jeweiligen Anzeige-Rechner |
+| Browser im Kiosk-Modus (z. B. `chromium`) | Rechner, die nur einen Anzeige-Bildschirm zeigen | auf dem jeweiligen Anzeige-Rechner; für Mini-PCs am Stand übernimmt das `standpc/kiosk/install-kiosk.sh`, siehe [Mini-PC am Stand](#mini-pc-am-stand-kiosk) |
 
 Ein Mailserver für den Versand der Ergebnisse wird nicht installiert; die
 Zugangsdaten eines vorhandenen SMTP-Servers stehen in den
@@ -476,6 +476,41 @@ kalibriert (Admin-Oberfläche des Stand-PCs bzw. Simulator), siehe
 - **Anzeige-Bildschirm:** Browser im Vollbild auf
   `http://192.168.9.2:8091/anzeige/<id>`; was angezeigt wird, stellt die
   Seite [Anzeigen](06-ergebnisse.md#anzeigen) ein.
+- **Mini-PC am Stand mit Nummernpad:** siehe unten.
+
+### Mini-PC am Stand (Kiosk)
+
+Ein Debian-Rechner am Stand kann nach dem Einschalten ohne Anmeldung und
+ohne Maus direkt die Schützenanzeige seines Stands zeigen. Bedient wird sie
+dann mit einem Nummernpad (siehe
+[Bedienung per Nummernpad](02-standbetrieb.md#bedienung-per-nummernpad)).
+Das Skript `standpc/kiosk/install-kiosk.sh` steht für sich allein und
+wird nur auf den Mini-PC kopiert:
+
+```bash
+sudo ./install-kiosk.sh --stand 3                         # http://192.168.9.2:9003
+sudo ./install-kiosk.sh --stand 3 --server 192.168.9.2
+sudo ./install-kiosk.sh --url http://192.168.9.2:9003     # Adresse direkt
+sudo reboot
+```
+
+Was das Skript einrichtet:
+
+- Pakete `xserver-xorg`, `xinit`, `numlockx`, `matchbox-window-manager`,
+  `chromium` (ohne Desktop), Benutzer `anzeige` mit automatischer
+  Anmeldung auf der ersten Konsole.
+- Chromium im Vollbild (`--kiosk`), ohne Mauszeiger, NumLock an,
+  Bildschirmschoner und Abschalten des Bildschirms aus.
+- Der Browser startet erst, wenn der Stand-PC antwortet (der Server darf
+  später hochfahren), und nach einem Absturz von selbst neu.
+- Ist ein Desktop installiert, startet der Rechner künftig ohne
+  grafische Anmeldung.
+
+Die Adresse steht in `/etc/schiessstand-kiosk.conf` und kann dort geändert
+werden (wirkt nach Neustart). Zur Wartung öffnet **Strg+Alt+F2** eine
+Textkonsole zum Anmelden, **Strg+Alt+F1** führt zurück zur Anzeige.
+`sudo ./install-kiosk.sh --remove` nimmt automatische Anmeldung und
+Kiosk-Start wieder heraus.
 
 ## Aktualisieren
 

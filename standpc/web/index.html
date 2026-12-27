@@ -307,6 +307,37 @@ body.spiel #spielBanner { display: flex; }
   font-weight: 700; margin-top: 6px; font-size: calc(var(--fs-scheibe) + 2px); }
 #spielBanner .sb-hinweis.zeigen { display: inline-block; }
 @keyframes sbPuls { 0%,100% { box-shadow: 0 0 0 0 rgba(102,187,106,.7); } 50% { box-shadow: 0 0 0 10px rgba(102,187,106,0); } }
+/* ── Bedienung per Nummernpad (siehe Skript "Nummernpad") ──────────────────
+   Markierung und Nummern erscheinen erst, wenn eine Pad-Taste gedrückt
+   wurde (body.pad-active) - Maus/Touch-Bedienung sieht unverändert aus. */
+body.pad-active .pad-sel { outline: 3px solid #ffd54f; outline-offset: -3px; background: var(--line); }
+body.pad-active [data-padnr] { position: relative; padding-left: 2.6em !important; }
+body.pad-active [data-padnr]::before {
+  content: attr(data-padnr); position: absolute; left: .55em; top: 50%; transform: translateY(-50%);
+  min-width: 1.45em; padding: 1px 0; border-radius: 4px; text-align: center;
+  background: #ffd54f; color: #000; font-weight: 700; font-size: .85em; line-height: 1.3;
+}
+#padMenu, #padHelp, #padDialog { align-items: center; justify-content: center; }
+#padMenu .menu-panel { margin: 0; width: 420px; max-width: calc(100vw - 24px); }
+#padHelp .menu-panel { margin: 0; width: 620px; max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px); overflow-y: auto; }
+#padDialog { z-index: 1500; }
+#padDialog .menu-panel { margin: 0; width: 480px; max-width: calc(100vw - 24px); }
+.pad-msg { padding: 16px 18px 8px; font-size: var(--fs-menu); white-space: pre-line; line-height: 1.35; }
+.pad-btns { display: flex; gap: 10px; justify-content: flex-end; padding: 10px 18px 16px; }
+.pad-btns button { padding: 9px 18px; border-radius: 6px; cursor: pointer; font-size: var(--fs-menu);
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.pad-btns button.pad-ok { background: #1b5e20; border-color: #66bb6a; color: #fff; }
+.pad-btns .pad-k { display: none; font-size: .75em; opacity: .8; margin-left: 6px; }
+body.pad-active .pad-btns .pad-k { display: inline; }
+.pad-help { padding: 6px 18px 14px; font-size: calc(var(--fs-menu) - 1px); }
+.pad-help h4 { margin: 10px 0 4px; color: var(--dim); font-size: calc(var(--fs-menu) - 3px);
+  text-transform: uppercase; letter-spacing: 1px; }
+.pad-help table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.pad-help td { padding: 3px 6px; vertical-align: top; }
+.pad-help td:first-child { white-space: nowrap; width: 13em; }
+.pad-help kbd { display: inline-block; min-width: 1.4em; padding: 0 5px; margin: 1px; border-radius: 4px;
+  text-align: center; background: var(--bg); border: 1px solid var(--line); font-family: inherit; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -368,7 +399,7 @@ body.spiel #spielBanner { display: flex; }
       <div id="psSelfServiceBlock" style="display:none">
         <div class="ps-subhead">Teilnehmer suchen</div>
         <input type="text" id="psSelfServiceQuery" class="ps-search-input"
-               placeholder="Teilnehmernummer oder Name…" autocomplete="off">
+               placeholder="Teilnehmer-, Passnummer oder Name…" autocomplete="off">
         <div id="psSelfServiceResults"><!-- wird per JS befüllt --></div>
         <div id="psSelfServiceEmpty" class="ps-empty" style="display:none">Keine Treffer.</div>
       </div>
@@ -443,6 +474,59 @@ body.spiel #spielBanner { display: flex; }
     </div>
     <div class="menu-section">
       <div id="zoomList"><!-- wird per JS befüllt --></div>
+    </div>
+  </div>
+</div>
+
+<!-- Bedienung per Nummernpad: Hauptmenü (Enter), Tastenhilfe (*), Rückfragen -->
+<div class="menu-overlay" id="padMenu">
+  <div class="menu-panel">
+    <div class="menu-header">
+      <span>Menü</span>
+      <button class="menu-close" onclick="closeMenu('padMenu')">✕</button>
+    </div>
+    <div class="menu-section"><div id="padMenuList"></div></div>
+  </div>
+</div>
+<div class="menu-overlay" id="padHelp">
+  <div class="menu-panel">
+    <div class="menu-header">
+      <span>Tasten</span>
+      <button class="menu-close" onclick="closeMenu('padHelp')">✕</button>
+    </div>
+    <div class="pad-help">
+      <h4>Anzeige</h4>
+      <table>
+        <tr><td><kbd>Enter</kbd></td><td>Menü öffnen</td></tr>
+        <tr><td><kbd>/</kbd></td><td>Probe ↔ Wertung umschalten (mit Rückfrage)</td></tr>
+        <tr><td><kbd>+</kbd> <kbd>−</kbd></td><td>näher heranzoomen / weiter weg</td></tr>
+        <tr><td><kbd>0</kbd></td><td>Zoom automatisch</td></tr>
+        <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Bild↑</kbd> <kbd>Bild↓</kbd></td><td>Schussliste blättern</td></tr>
+        <tr><td><kbd>Pos1</kbd> <kbd>Ende</kbd></td><td>Anfang / Ende der Schussliste</td></tr>
+        <tr><td><kbd>*</kbd></td><td>diese Hilfe; <b>3 Sekunden halten</b> = Seite neu laden</td></tr>
+      </table>
+      <h4>In Menüs</h4>
+      <table>
+        <tr><td><kbd>1</kbd> … <kbd>9</kbd></td><td>Eintrag mit dieser Nummer wählen</td></tr>
+        <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Markierung verschieben (<kbd>Bild↑</kbd> <kbd>Bild↓</kbd> <kbd>Pos1</kbd> <kbd>Ende</kbd> springen)</td></tr>
+        <tr><td><kbd>Enter</kbd></td><td>markierten Eintrag ausführen</td></tr>
+        <tr><td><kbd>−</kbd> oder <kbd>.</kbd></td><td>zurück / Menü schließen</td></tr>
+        <tr><td>Preisschießen</td><td>Teilnehmer- oder Passnummer eintippen, <kbd>−</kbd> löscht die letzte Ziffer</td></tr>
+      </table>
+      <h4>Rückfragen</h4>
+      <table>
+        <tr><td><kbd>Enter</kbd></td><td>Ja / OK</td></tr>
+        <tr><td><kbd>−</kbd> oder <kbd>.</kbd></td><td>Nein / Abbrechen</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+<div class="menu-overlay" id="padDialog">
+  <div class="menu-panel">
+    <div class="pad-msg" id="padDialogMsg"></div>
+    <div class="pad-btns">
+      <button type="button" id="padDialogNo">Nein<span class="pad-k">−</span></button>
+      <button type="button" id="padDialogOk" class="pad-ok">Ja<span class="pad-k">Enter</span></button>
     </div>
   </div>
 </div>
@@ -1197,7 +1281,7 @@ function switchMode(next) {
   // "Schuesse werden am Stand nach Probe->Wertung weitergezaehlt").
   .then(st => applyOrReloadOnHistoryChange(st))
   .catch(err => {
-    alert('Umschalten nicht möglich:\n' + err.message);
+    padAlert('Umschalten nicht möglich:\n' + err.message);
     modeProbe.disabled = currentMode === 'probe';
     modeWertung.disabled = currentMode === 'wertung';
   });
@@ -1220,7 +1304,7 @@ svg.addEventListener('click', e => {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({x_mm, y_mm}),
-  }).catch(err => alert('Fehler: ' + err.message));
+  }).catch(err => padAlert('Fehler: ' + err.message));
 });
 
 // ── Menü ─────────────────────────────────────────────────────────────────────
@@ -1322,7 +1406,7 @@ function buildDiscList(currentName) {
       })
       .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
       .then(st => { applyStatus(st); clearDisplay(); closeMenu('discOverlay'); })
-      .catch(err => alert('Fehler: ' + err.message));
+      .catch(err => padAlert('Fehler: ' + err.message));
     });
     container.appendChild(btn);
   });
@@ -1408,44 +1492,44 @@ document.getElementById('ergQRBtn').addEventListener('click', () => {
 // ── Preisschießen ────────────────────────────────────────────────────────────
 function formatEuro(v) { return (v || 0).toFixed(2).replace('.', ',') + ' €'; }
 
-document.getElementById('psFreeBtn').addEventListener('click', () => {
-  if (!confirm(releaseConfirmText())) return;
+document.getElementById('psFreeBtn').addEventListener('click', async () => {
+  if (!await padConfirm(releaseConfirmText())) return;
   fetch('/preisschiessen/freigeben', {method: 'POST'})
     .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
     .then(() => { clearDisplay(); closeMenu('psOverlay'); })
-    .catch(err => alert('Fehler: ' + err.message));
+    .catch(err => padAlert('Fehler: ' + err.message));
 });
 
 // "Stand freigeben" fuer die normale (nicht ueber Preisschiessen laufende)
 // Session - siehe web.go handleReleaseLane. Button nur sichtbar, solange
 // kein Preisschiessen aktiv ist (updateMenuButtonVisibility).
-document.getElementById('releaseBtn').addEventListener('click', () => {
-  if (!confirm(releaseConfirmText())) return;
+document.getElementById('releaseBtn').addEventListener('click', async () => {
+  if (!await padConfirm(releaseConfirmText())) return;
   fetch('/freigeben', {method: 'POST'})
     .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
     .then(() => { clearDisplay(); })
-    .catch(err => alert('Fehler: ' + err.message));
+    .catch(err => padAlert('Fehler: ' + err.message));
 });
 
-document.getElementById('psAbschliessenBtn').addEventListener('click', () => {
-  if (!confirm('Scheibe abschließen? Sie gilt danach als beendet, so als wären alle Schüsse abgegeben worden.')) return;
+document.getElementById('psAbschliessenBtn').addEventListener('click', async () => {
+  if (!await padConfirm('Scheibe abschließen? Sie gilt danach als beendet, so als wären alle Schüsse abgegeben worden.')) return;
   fetch('/preisschiessen/scheibe-abschliessen', {method: 'POST'})
     .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
     .then(() => { clearDisplay(); closeMenu('psOverlay'); })
-    .catch(err => alert('Fehler: ' + err.message));
+    .catch(err => padAlert('Fehler: ' + err.message));
 });
 
 // "Preisschießmodus verlassen": beendet die Selbstbedienungs-Reservierung
 // des Stands komplett (nicht nur den aktuellen Teilnehmer) - bewusst
 // unauffällig platziert (siehe .ps-danger-zone), Formulierung im
-// confirm()-Dialog absichtlich anders als bei "Stand freigeben", damit
+// Rückfrage-Dialog absichtlich anders als bei "Stand freigeben", damit
 // beides nicht verwechselt wird.
-document.getElementById('psLeaveBtn').addEventListener('click', () => {
-  if (!confirm('Preisschießmodus für diesen Stand komplett verlassen?\nDas beendet nicht nur den aktuellen Teilnehmer, sondern die gesamte Selbstbedienungs-Reservierung dieses Stands.')) return;
+document.getElementById('psLeaveBtn').addEventListener('click', async () => {
+  if (!await padConfirm('Preisschießmodus für diesen Stand komplett verlassen?\nDas beendet nicht nur den aktuellen Teilnehmer, sondern die gesamte Selbstbedienungs-Reservierung dieses Stands.')) return;
   fetch('/preisschiessen/verlassen', {method: 'POST'})
     .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
     .then(() => { clearDisplay(); closeMenu('psOverlay'); })
-    .catch(err => alert('Fehler: ' + err.message));
+    .catch(err => padAlert('Fehler: ' + err.message));
 });
 
 // ── Preisschießen-Selbstbedienung: Teilnehmer sucht sich selbst aus ────────
@@ -1480,12 +1564,12 @@ document.getElementById('psSelfServiceQuery').addEventListener('input', () => {
               results.innerHTML = '';
               empty.style.display = 'none';
             })
-            .catch(err => alert('Fehler: ' + err.message));
+            .catch(err => padAlert('Fehler: ' + err.message));
           });
           results.appendChild(btn);
         });
       })
-      .catch(err => alert('Fehler: ' + err.message));
+      .catch(err => padAlert('Fehler: ' + err.message));
   }, 300);
 });
 
@@ -1521,8 +1605,8 @@ function wkLoadStarters() {
           sm.textContent = sub;
           btn.firstChild.appendChild(sm);
         }
-        btn.addEventListener('click', () => {
-          if (!confirm(`Als „${s.name}“ starten?`)) return;
+        btn.addEventListener('click', async () => {
+          if (!await padConfirm(`Als „${s.name}“ starten?`)) return;
           fetch('/wettkampf-sb/starter', {
             method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({starter_id: s.starter_id}),
@@ -1531,7 +1615,7 @@ function wkLoadStarters() {
           .then(() => { document.getElementById('wkQuery').value = ''; closeMenu('wkOverlay'); })
           // Die neue Belegung laedt die Anzeige neu (history_gen) - die
           // dabei abgebrochene Anfrage ist kein Fehler.
-          .catch(err => { if (wkUnloading) return; alert('Fehler: ' + err.message); wkLoadStarters(); });
+          .catch(err => { if (wkUnloading) return; padAlert('Fehler: ' + err.message); wkLoadStarters(); });
         });
         results.appendChild(btn);
       });
@@ -1623,7 +1707,7 @@ function renderPSMenu() {
         })
         .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
         .then(() => { clearDisplay(); closeMenu('psOverlay'); })
-        .catch(err => alert('Fehler: ' + err.message));
+        .catch(err => padAlert('Fehler: ' + err.message));
       });
       scheibeList.appendChild(btn);
     });
@@ -1642,6 +1726,12 @@ function renderPSMenu() {
   // der aufsteigenden Flanke, damit ein bewusst geschlossenes Menü nicht bei
   // jedem Poll erneut aufgezwungen wird.
   if (nowPending && !psWasPending) openMenu('psOverlay');
+  // Scheibe gewählt (pending -> aktiv): Menü schließen, damit der Schütze
+  // sieht, dass er schießen kann. Wichtig auch nach dem Neuladen der Seite
+  // beim Sessionwechsel - der Stand-PC meldet dann oft noch kurz den alten
+  // Zustand "pending" (3-s-Abgleich mit dem Server), das Menü ging dadurch
+  // wieder auf und blieb mit "Scheibe abschließen" stehen.
+  if (!nowPending && psWasPending) closeMenu('psOverlay');
   psWasPending = nowPending;
 
   const angebotList = document.getElementById('psAngebotList');
@@ -1651,9 +1741,9 @@ function renderPSMenu() {
     const btn = document.createElement('button');
     btn.className = 'ps-item';
     btn.innerHTML = `<span>${item.name}</span><span class="ps-price">${formatEuro(item.price)}</span>`;
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       if (buchenConfirmedFor !== psInfo.teilnehmer_id) {
-        if (!confirm(`"${item.name}" für ${formatEuro(item.price)} buchen?\nFalls Ihr Guthaben negativ ist, gehen Sie nach dem Schießen zur Kasse.`)) return;
+        if (!await padConfirm(`"${item.name}" für ${formatEuro(item.price)} buchen?\nFalls Ihr Guthaben negativ ist, gehen Sie nach dem Schießen zur Kasse.`)) return;
         buchenConfirmedFor = psInfo.teilnehmer_id;
       }
       const body = typ === 'scheibe'
@@ -1666,7 +1756,7 @@ function renderPSMenu() {
       })
       .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
       .then(() => showNotification(`${item.name} gebucht.`))
-      .catch(err => alert('Buchen nicht möglich:\n' + err.message));
+      .catch(err => padAlert('Buchen nicht möglich:\n' + err.message));
     });
     angebotList.appendChild(btn);
   };
@@ -1819,6 +1909,266 @@ function spielTon() {
   } catch (e) {}
 }
 es.addEventListener('spiel', ev => renderSpiel(JSON.parse(ev.data)));
+// ── Bedienung per Nummernpad ────────────────────────────────────────────────
+// Am Stand ist oft nur ein Nummernpad angeschlossen (keine Maus, kein
+// Fokus auf Feldern): Tasten werden fensterweit ausgewertet. Mit NumLock
+// aus liefert das Pad Pos1/Ende/Pfeile/Bild statt Ziffern - in der Anzeige
+// haben die Ziffern deshalb dieselbe Belegung wie die Pfeile darauf
+// (8/2 = ↑/↓, 9/3 = Bild, 7/1 = Pos1/Ende); in Menüs wählen Ziffern
+// Einträge. Der Kiosk-Start (standpc/kiosk) schaltet NumLock ein.
+const PAD_KEYS = {
+  'Enter': 'enter', '+': 'plus', '-': 'minus', '*': 'star', '/': 'slash',
+  '.': 'dot', ',': 'dot', 'Delete': 'dot', 'Decimal': 'dot',
+  'ArrowUp': 'up', 'ArrowDown': 'down', 'ArrowLeft': 'left', 'ArrowRight': 'right',
+  'Home': 'home', 'End': 'end', 'PageUp': 'pgup', 'PageDown': 'pgdn',
+  'Escape': 'back', 'Backspace': 'back',
+};
+const PAD_DIGIT_NAV = {'8': 'up', '2': 'down', '4': 'left', '6': 'right', '7': 'home', '1': 'end', '9': 'pgup', '3': 'pgdn'};
+
+// Rückfall über den Tastencode, falls die Tastaturbelegung für eine
+// Pad-Taste kein (bekanntes) Zeichen liefert
+const PAD_CODES = {
+  'NumpadEnter': 'enter', 'NumpadAdd': 'plus', 'NumpadSubtract': 'minus',
+  'NumpadMultiply': 'star', 'NumpadDivide': 'slash', 'NumpadDecimal': 'dot', 'NumpadComma': 'dot',
+};
+function padKey(e) {
+  if (/^[0-9]$/.test(e.key)) return e.key;
+  if (e.key === 'Insert' && e.code === 'Numpad0') return '0';
+  return PAD_KEYS[e.key] || PAD_CODES[e.code] || null;
+}
+function padVisible(el) { return !!el && el.offsetParent !== null; }
+function padIsDigit(k) { return /^[0-9]$/.test(k); }
+
+// ── Rückfrage/Hinweis (ersetzt confirm()/alert(), die sich ohne Esc/Maus
+// nicht abbrechen lassen) ────────────────────────────────────────────────
+let padDialogQueue = Promise.resolve();
+let padDialogResolve = null;
+function padDialog(text, withCancel) {
+  const run = () => new Promise(resolve => {
+    document.getElementById('padDialogMsg').textContent = text;
+    const no = document.getElementById('padDialogNo');
+    const ok = document.getElementById('padDialogOk');
+    no.style.display = withCancel ? '' : 'none';
+    ok.firstChild.textContent = withCancel ? 'Ja' : 'OK';
+    padDialogResolve = v => { padDialogResolve = null; closeMenu('padDialog'); resolve(v); };
+    openMenu('padDialog');
+  });
+  const p = padDialogQueue.then(run);
+  padDialogQueue = p.catch(() => {});
+  return p;
+}
+function padConfirm(text) { return padDialog(text, true); }
+function padAlert(text) { return padDialog(text, false); }
+document.getElementById('padDialogOk').addEventListener('click', () => padDialogResolve && padDialogResolve(true));
+document.getElementById('padDialogNo').addEventListener('click', () => padDialogResolve && padDialogResolve(false));
+
+// ── Hauptmenü (Enter): spiegelt die gerade sichtbaren Kopfzeilen-Knöpfe ──
+function padModeTarget() {
+  const next = currentMode === 'wertung' ? 'probe' : 'wertung';
+  const btn = next === 'wertung' ? modeWertung : modeProbe;
+  return {next, btn, ok: padVisible(btn) && !btn.disabled};
+}
+function padToggleMode() {
+  const t = padModeTarget();
+  if (!t.ok) { showNotification(t.btn.title && t.btn.title !== 'Probe' && t.btn.title !== 'Wertung' ? t.btn.title : 'Umschalten nicht möglich'); return; }
+  const name = t.next === 'wertung' ? 'Wertung' : 'Probe';
+  padConfirm(`Auf ${name} umschalten?`).then(ok => { if (ok) switchMode(t.next); });
+}
+function openPadMenu() {
+  const list = document.getElementById('padMenuList');
+  list.innerHTML = '';
+  const add = (label, fn) => {
+    const b = document.createElement('button');
+    b.className = 'disc-btn';
+    b.textContent = label;
+    b.addEventListener('click', () => { closeMenu('padMenu'); fn(); });
+    list.appendChild(b);
+  };
+  const viaBtn = (id, label) => {
+    const el = document.getElementById(id);
+    if (padVisible(el) && !el.disabled) add(label, () => el.click());
+  };
+  viaBtn('seriesBtn', 'Serie starten');
+  viaBtn('wkBtn', 'Starter wählen');
+  viaBtn('psBtn', 'Preisschießen');
+  const m = padModeTarget();
+  if (m.ok) add(m.next === 'wertung' ? 'Auf Wertung umschalten' : 'Auf Probe umschalten', padToggleMode);
+  viaBtn('discBtn', 'Disziplin wählen');
+  viaBtn('ergBtn', 'Ergebnis mitnehmen');
+  viaBtn('zoomBtn', 'Zoom');
+  viaBtn('releaseBtn', 'Stand freigeben');
+  add('Tastenhilfe', () => openMenu('padHelp'));
+  openMenu('padMenu');
+}
+
+// ── Zoom in Stufen ──────────────────────────────────────────────────────────
+function padZoomStep(dir) {
+  let key = zoomMode;
+  if (key === 'auto') {
+    const r = computeViewR();
+    const lvl = ZOOM_FIXED.find(z => Math.abs(z.fraction * currentOuterR - r) < 1e-6);
+    key = lvl ? lvl.key : '1';
+  }
+  const n = Math.min(5, Math.max(1, Number(key) + dir));
+  setZoomMode(String(n));
+  showNotification('Zoom: ' + ZOOM_OPTIONS.find(z => z.key === String(n)).label);
+}
+
+// ── Menüs: Nummern, Markierung, Auswahl ────────────────────────────────────
+function padTopOverlay() {
+  if (document.getElementById('padDialog').classList.contains('open')) return document.getElementById('padDialog');
+  const open = [...document.querySelectorAll('.menu-overlay.open')];
+  return open.length ? open[open.length - 1] : null;
+}
+function padItems(ov) {
+  return [...ov.querySelectorAll('button:not(.menu-close)')].filter(b => padVisible(b) && !b.disabled);
+}
+function padSearchInput(ov) {
+  // Preisschießen-Selbstbedienung: Ziffern gehen in die Teilnehmersuche
+  if (ov.id !== 'psOverlay') return null;
+  const inp = document.getElementById('psSelfServiceQuery');
+  return padVisible(inp) ? inp : null;
+}
+function padMark() {
+  document.querySelectorAll('[data-padnr]').forEach(el => el.removeAttribute('data-padnr'));
+  const ov = padTopOverlay();
+  if (!ov || ov.id === 'padDialog') {
+    document.querySelectorAll('.menu-overlay:not(#padDialog) .pad-sel').forEach(el => el.classList.remove('pad-sel'));
+    return;
+  }
+  const items = padItems(ov);
+  ov.querySelectorAll('.pad-sel').forEach(el => { if (!items.includes(el)) el.classList.remove('pad-sel'); });
+  if (items.length <= 9) items.forEach((b, i) => b.dataset.padnr = i + 1);
+  // Teilnehmersuche: neue Treffer -> Markierung auf den ersten Treffer
+  if (padSearchInput(ov)) {
+    const hits = items.filter(b => b.closest('#psSelfServiceResults'));
+    if (hits.length && !hits.some(b => b.classList.contains('pad-sel'))) {
+      items.forEach(b => b.classList.remove('pad-sel'));
+      if (document.body.classList.contains('pad-active')) hits[0].classList.add('pad-sel');
+    }
+  }
+  if (document.body.classList.contains('pad-active') && items.length && !items.some(b => b.classList.contains('pad-sel'))) {
+    items[0].classList.add('pad-sel');
+  }
+}
+let padMarkTimer = null;
+new MutationObserver(() => { clearTimeout(padMarkTimer); padMarkTimer = setTimeout(padMark, 30); })
+  .observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'disabled']});
+
+function padMenuKey(ov, k) {
+  const inp = padSearchInput(ov);
+  if (k === 'minus' || k === 'dot') k = 'back';
+  if (inp && padIsDigit(k)) {
+    inp.value += k;
+    inp.dispatchEvent(new Event('input'));
+    return;
+  }
+  if (inp && k === 'back' && inp.value) {
+    inp.value = inp.value.slice(0, -1);
+    inp.dispatchEvent(new Event('input'));
+    return;
+  }
+  const items = padItems(ov);
+  let i = items.findIndex(b => b.classList.contains('pad-sel'));
+  if (padIsDigit(k)) {
+    const n = Number(k);
+    if (items.length <= 9 && n >= 1 && n <= items.length) items[n - 1].click();
+    return;
+  }
+  const sel = j => {
+    if (!items.length) return;
+    items.forEach(b => b.classList.remove('pad-sel'));
+    const b = items[Math.max(0, Math.min(items.length - 1, j))];
+    b.classList.add('pad-sel');
+    b.scrollIntoView({block: 'nearest'});
+  };
+  switch (k) {
+    case 'up':   sel(i <= 0 ? items.length - 1 : i - 1); break;
+    case 'down': sel(i < 0 || i >= items.length - 1 ? 0 : i + 1); break;
+    case 'pgup': sel(i - 5); break;
+    case 'pgdn': sel(i < 0 ? 4 : i + 5); break;
+    case 'home': sel(0); break;
+    case 'end':  sel(items.length - 1); break;
+    case 'enter': if (i >= 0) items[i].click(); else sel(0); break;
+    case 'back': closeMenu(ov.id); break;
+  }
+}
+
+function padDialogKey(k) {
+  if (!padDialogResolve) return;
+  if (k === 'enter') padDialogResolve(true);
+  else if (k === 'back' || k === 'minus' || k === 'dot') {
+    // reiner Hinweis (ohne Nein-Knopf): auch "zurück" schließt ihn
+    padDialogResolve(document.getElementById('padDialogNo').style.display === 'none');
+  }
+}
+
+function padMainKey(k) {
+  if (padIsDigit(k) && k !== '0' && k !== '5') k = PAD_DIGIT_NAV[k];
+  const list = document.getElementById('list');
+  const page = Math.max(40, list.clientHeight - 40);
+  switch (k) {
+    case 'enter': openPadMenu(); break;
+    case 'slash': padToggleMode(); break;
+    case 'plus':  padZoomStep(+1); break;
+    case 'minus': padZoomStep(-1); break;
+    case '0':     setZoomMode('auto'); showNotification('Zoom: automatisch'); break;
+    case 'up':    list.scrollBy(0, -40); break;
+    case 'down':  list.scrollBy(0, 40); break;
+    case 'pgup':  list.scrollBy(0, -page); break;
+    case 'pgdn':  list.scrollBy(0, page); break;
+    case 'home':  list.scrollTop = 0; break;
+    case 'end':   list.scrollTop = list.scrollHeight; break;
+  }
+}
+
+// * kurz = Tastenhilfe, 3 s halten = Seite neu laden (z. B. wenn der
+// Stand-PC beim Einschalten noch nicht bereit war)
+let padStarTimer = null;
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const ae = document.activeElement;
+  if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && !['Enter', 'ArrowUp', 'ArrowDown', 'Escape'].includes(e.key)) return;
+  let k = padKey(e);
+  // Teilnehmersuche: Ziffertasten des Pads sind immer Ziffern, auch mit
+  // NumLock aus (dann liefern sie sonst Pos1/Ende/Pfeile)
+  const ovNow = padTopOverlay();
+  if (ovNow && padSearchInput(ovNow) && /^Numpad[0-9]$/.test(e.code)) k = e.code.slice(6);
+  if (!k) return;
+  e.preventDefault();
+  if (ae && ae !== document.body && ae.blur) ae.blur();
+  document.body.classList.add('pad-active');
+  if (k === 'star') {
+    if (!e.repeat && !padStarTimer) {
+      padStarTimer = setTimeout(() => { padStarTimer = 'fired'; showNotification('Seite wird neu geladen …'); setTimeout(() => location.reload(), 300); }, 3000);
+    }
+    return;
+  }
+  if (e.repeat && ['enter', 'slash', 'plus', 'minus', 'dot', 'back'].includes(k)) return;
+  if (e.repeat && padIsDigit(k) && padTopOverlay()) return;
+  const ov = padTopOverlay();
+  if (ov && ov.id === 'padDialog') padDialogKey(k);
+  else if (ov) padMenuKey(ov, k);
+  else padMainKey(k);
+  padMark();
+});
+document.addEventListener('keyup', e => {
+  if (padKey(e) !== 'star' || !padStarTimer) return;
+  if (padStarTimer !== 'fired') {
+    clearTimeout(padStarTimer);
+    if (!padTopOverlay() || padTopOverlay().id !== 'padDialog') {
+      const help = document.getElementById('padHelp');
+      if (help.classList.contains('open')) closeMenu('padHelp'); else openMenu('padHelp');
+    }
+  }
+  padStarTimer = null;
+});
+// Maus/Touch: Pad-Markierungen wieder ausblenden
+document.addEventListener('pointerdown', () => document.body.classList.remove('pad-active'), true);
+['padMenu', 'padHelp'].forEach(id => {
+  const el = document.getElementById(id);
+  el.addEventListener('click', e => { if (e.target === el) closeMenu(id); });
+});
 </script>
 </body>
 </html>
