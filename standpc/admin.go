@@ -157,6 +157,8 @@ var adminNetworkKeys = []adminConfigKey{
 	{"TRANSPORTMODE", "WLAN|HYBRID|SERIAL", "WLAN", true, "Ausgabeweg: WLAN = nur TCP, HYBRID = TCP + Serial-to-Ethernet-Adapter, SERIAL = nur Adapter (WLAN aus). SERIAL erst, wenn der Stand-PC den Adapter erreicht; NET CONFIRM danach ueber den Adapter (ab Firmware 4.23.0)"},
 	{"LINKBAUD", "9600-921600", "115200", true, "Baudrate des Adapter-UART (GPIO33/32), muss zum Adapter passen (ab Firmware 4.23.0)"},
 	{"LINKAUTH", "0|1", "1", false, "Signatur auf dem Adapter-UART; 0 nur zusammen mit \"adapter_auth\": false in der Stand-PC-Konfiguration (ab Firmware 4.23.0)"},
+	{"TCPMODE", "CLIENT|SERVER", "CLIENT", true, "WLAN-Verbindungsaufbau: CLIENT = Gerät verbindet sich mit HOST:PORT, SERVER = Gerät wartet auf LISTENPORT, der Stand-PC verbindet sich (feste IP nötig). Am einfachsten über die automatische Umschaltung oben (ab Firmware 4.30.0)"},
+	{"LISTENPORT", "1-65535", "1000", true, "Port, auf dem das Gerät bei TCPMODE=SERVER wartet (ab Firmware 4.30.0)"},
 }
 
 // adminKeysFrom421/From423/From425: erst ab dieser Firmware bekannt - die Admin-GUI
@@ -167,6 +169,7 @@ var adminKeysFrom423 = map[string]bool{"TRANSPORTMODE": true, "LINKBAUD": true, 
 var adminKeysFrom425 = map[string]bool{"SERVOLP": true, "SERVOLG": true} // Scheibenwechsler
 var adminKeysFrom428 = map[string]bool{"FRONT": true}                   // Frontplatten-Sensor abschaltbar
 var adminKeysFrom429 = map[string]bool{"LGFEED": true}                  // Vorschub nach Umschalten auf LG (4.29.1)
+var adminKeysFrom430 = map[string]bool{"TCPMODE": true, "LISTENPORT": true} // WLAN-Server-Modus
 
 func (ws *WebServer) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin", ws.handleAdminPage)
@@ -289,6 +292,7 @@ func (ws *WebServer) handleAdminKeys(w http.ResponseWriter, r *http.Request) {
 		"from_425":  keyList(adminKeysFrom425),
 		"from_428":  keyList(adminKeysFrom428),
 		"from_429":  keyList(adminKeysFrom429),
+		"from_430":  keyList(adminKeysFrom430),
 	})
 }
 
@@ -375,6 +379,10 @@ func (ws *WebServer) checkTransportSetting(key, value string) string {
 		}
 		if ws.deviceState == nil || !ws.deviceState.AdapterAliveRecent() {
 			return "SERIAL erst einstellen, wenn ueber den Adapter Lebenszeichen ankommen (zuerst TRANSPORTMODE=HYBRID, Neustart, Bestaetigen) - sonst ist das Geraet nach dem Neustart nicht erreichbar und springt nach 3 Minuten zurueck."
+		}
+	case "TCPMODE":
+		if v == "SERVER" && ws.cfg.TCPDial == "" && ws.cfg.Transport != "adapter" {
+			return "Der Stand-PC kennt die Adresse des Messrahmens nicht - nach dem Neustart wäre das Gerät über WLAN nicht erreichbar. Die automatische Umschaltung oben (WLAN-Verbindungsaufbau SERVER) stellt beides gemeinsam um."
 		}
 	case "LINKAUTH":
 		if !ws.cfg.usesAdapter() {

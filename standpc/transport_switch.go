@@ -21,6 +21,15 @@ package main
 //  3. Stand-PC auf den passenden Weg (tcp / tcp+adapter / adapter),
 //     Neustart, Verbindung pruefen.
 //
+// WLAN-Verbindungsaufbau (Firmware ab 4.30.0, SET TCPMODE=CLIENT|SERVER):
+// optional wird dabei auch die Richtung umgestellt. Waehrend der Umschaltung
+// hoert der Stand-PC auf seinem Port UND waehlt den Messrahmen an (tcp_dial,
+// tcp.go) - so ist das Geraet in beiden TCPMODEs erreichbar. SET TCPMODE
+// (und ggf. LISTENPORT) geht mit dem ersten TRANSPORTMODE-Schritt unter
+// dasselbe Sicherheitsnetz; aendert sich nur die Richtung, gibt es einen
+// eigenen Schritt (SET TCPMODE, REBOOT, NET CONFIRM ueber WLAN). Am Ende
+// behaelt der Stand-PC tcp_dial nur im SERVER-Modus.
+//
 // Der Auftrag steht in <shot_log_dir>/transport_switch_laneNN.json und wird
 // nach jedem Neustart des Stand-PC fortgesetzt. Die Admin-Anmeldung, die den
 // Auftrag gestartet hat, wird mitgesichert, damit die Seite den Fortschritt
@@ -31,9 +40,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -81,6 +92,13 @@ type switchJob struct {
 	Log         []switchLogLine `json:"log"`
 	Who         string          `json:"who,omitempty"`
 	RequestID   int64           `json:"request_id,omitempty"` // Auftrag vom Server
+	// WLAN-Verbindungsaufbau (Firmware ab 4.30.0): Ziel CLIENT|SERVER,
+	// "" = unveraendert; TCPDial = Adresse des Messrahmens bei SERVER
+	TCPMode     string `json:"tcp_mode,omitempty"`
+	TCPDial     string `json:"tcp_dial,omitempty"`
+	FromTCPMode string `json:"from_tcp_mode,omitempty"`
+	OrigDial    string `json:"orig_dial,omitempty"`
+	TCPDone     bool   `json:"tcp_done,omitempty"` // SET TCPMODE schon bestaetigt
 	// KeepAddr: bei WLAN die Adapter-Adresse in der Konfiguration behalten
 	// (Admin-Oberflaeche); Auftraege des Servers setzen genau ihre Adresse
 	KeepAddr bool `json:"keep_addr,omitempty"`
@@ -90,6 +108,39 @@ type switchJob struct {
 }
 
 func (j *switchJob) running() bool { return j != nil && j.Finished == nil }
+
+// finalTCP: TCPMODE des Geraets nach der Umschaltung.
+func (j *switchJob) finalTCP() string {
+	if j.TCPMode != "" {
+		return j.TCPMode
+	}
+	return j.FromTCPMode
+}
+
+// tcpChange: muss die Richtung am Geraet umgestellt werden?
+func (j *switchJob) tcpChange() bool {
+	return j.TCPMode != "" && j.TCPMode != j.FromTCPMode && !j.TCPDone
+}
+
+// finalDial: tcp_dial des Stand-PC nach der Umschaltung.
+func (j *switchJob) finalDial() string {
+	if j.Target != "SERIAL" && j.finalTCP() == "SERVER" {
+		return j.TCPDial
+	}
+	return ""
+}
+
+// mixedDial: tcp_dial waehrend der Umschaltung (Geraet vorher und nachher
+// erreichbar).
+func (j *switchJob) mixedDial() string {
+	if j.finalTCP() == "SERVER" && j.Target != "SERIAL" {
+		return j.TCPDial
+	}
+	if j.FromTCPMode == "SERVER" {
+		return j.OrigDial
+	}
+	return ""
+}
 
 type switchState struct {
 	mu  sync.Mutex
@@ -221,10 +272,88 @@ func hasType(lines []json.RawMessage, typ string) bool {
 	return false
 }
 
+// pcListenPort: Port, auf dem dieser Stand-PC auf das Geraet wartet
+// (tcp_listen; Vorgabe :9000, wenn die Anbindung noch kein WLAN hat).
+func (ws *WebServer) pcListenPort() int {
+	l := ws.cfg.TCPListen
+	if l == "" {
+		l = ":9000"
+	}
+	_, p, err := net.SplitHostPort(l)
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(p)
+	return n
+}
+
+// hostIsLocal: zeigt HOST des Geraets auf diesen Rechner? (Hostnamen und
+// nicht auflösbare Werte gelten als ok - dann keine Warnung)
+func hostIsLocal(host string) bool {
+	ip := net.ParseIP(strings.TrimSpace(host))
+	if ip == nil {
+		return true
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return true
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// switchChecks: Voraussetzungen fuer den Zielmodus pruefen, bevor das Geraet
+// umgestellt wird. errs verhindern den Start (die Umschaltung wuerde sicher
+// scheitern und erst nach 3 Minuten zurueckspringen), warns zeigt die
+// Admin-Oberflaeche vor dem Start zur Bestaetigung an.
+// tcpMode: gewuenschter TCPMODE ("" = unveraendert).
+func (ws *WebServer) switchChecks(target, tcpMode string, cn *ConfignetTelegram) (errs, warns []string) {
+	if target == "SERIAL" || cn == nil {
+		return nil, nil
+	}
+	if strings.TrimSpace(cn.SSID) == "" {
+		errs = append(errs, "Am Gerät ist kein WLAN eingerichtet (SSID leer) – für "+target+" zuerst SSID und PASS setzen (Netzwerk-Tabelle unten)")
+		return errs, nil
+	}
+	if strings.TrimSpace(cn.Pass) == "" {
+		warns = append(warns, "Am Gerät ist kein WLAN-Passwort (PASS) eingetragen – geht nur mit einem offenen WLAN")
+	}
+	final := strings.ToUpper(tcpMode)
+	if final == "" {
+		final = strings.ToUpper(cn.TCPMode)
+	}
+	if final == "SERVER" {
+		if cn.StaticIP == 0 {
+			warns = append(warns, "Das Gerät bezieht seine IP per DHCP (STATIC=0) – im Server-Modus braucht es eine feste Adresse oder eine DHCP-Reservierung")
+		}
+		return errs, warns
+	}
+	// CLIENT: das Geraet verbindet sich mit HOST:PORT - muss dieser Stand-PC sein
+	if want := ws.pcListenPort(); cn.Port != 0 && want != 0 && cn.Port != want {
+		errs = append(errs, fmt.Sprintf("Das Gerät verbindet sich mit Port %d (PORT), dieser Stand-PC wartet aber auf Port %d – zuerst PORT=%d setzen (Netzwerk-Tabelle unten)", cn.Port, want, want))
+	}
+	if cn.Host != "" && !hostIsLocal(cn.Host) {
+		warns = append(warns, fmt.Sprintf("HOST des Geräts ist %s – das ist keine Adresse dieses Stand-PC-Rechners", cn.Host))
+	}
+	return errs, warns
+}
+
 // StartTransportSwitch: Auftrag anlegen und starten. adapterAddr leer = die
 // bisherige Adresse.
-func (ws *WebServer) StartTransportSwitch(target, adapterAddr, who, token string, tokenExp time.Time, reqID int64) error {
+func (ws *WebServer) StartTransportSwitch(target, adapterAddr, tcpMode, tcpDial, who, token string, tokenExp time.Time, reqID int64) error {
 	target = strings.ToUpper(strings.TrimSpace(target))
+	tcpMode = strings.ToUpper(strings.TrimSpace(tcpMode))
+	tcpDial = strings.TrimSpace(tcpDial)
+	if tcpMode != "" && tcpMode != "CLIENT" && tcpMode != "SERVER" {
+		return fmt.Errorf("WLAN-Verbindungsaufbau muss CLIENT oder SERVER sein, nicht %q", tcpMode)
+	}
+	if target == "SERIAL" {
+		tcpMode = "" // ohne WLAN ohne Bedeutung
+	}
 	if _, ok := deviceModeLink[target]; !ok {
 		return fmt.Errorf("Übertragungsweg muss WLAN, HYBRID oder SERIAL sein, nicht %q", target)
 	}
@@ -264,22 +393,62 @@ func (ws *WebServer) StartTransportSwitch(target, adapterAddr, who, token string
 			return err
 		}
 	}
-	if target != "SERIAL" && strings.TrimSpace(cn.SSID) == "" {
-		return errors.New("Am Gerät ist kein WLAN eingerichtet (SSID leer) – für " + target + " zuerst SSID/PASS setzen")
+	if errs, _ := ws.switchChecks(target, tcpMode, cn); len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
 	}
-	if from == target && ws.cfg.Transport == deviceModeLink[target] && (!needAdapter || ws.cfg.AdapterAddr == adapterAddr) {
+	fromTCP := strings.ToUpper(cn.TCPMode)
+	if fromTCP == "" {
+		fromTCP = "CLIENT" // Firmware vor 4.30.0
+		if tcpMode == "SERVER" {
+			return errors.New("Die Firmware kennt den WLAN-Server-Modus noch nicht (TCPMODE ab 4.30.0)")
+		}
+	}
+	final := tcpMode
+	if final == "" {
+		final = fromTCP
+	}
+	if target != "SERIAL" && final == "SERVER" {
+		if tcpDial == "" {
+			tcpDial = ws.cfg.TCPDial
+		}
+		if tcpDial == "" {
+			return errors.New("Für den WLAN-Server-Modus die Adresse des Messrahmens angeben (IP:Port, z.B. 192.168.9.26:1000)")
+		}
+		if err := validateDialAddr(tcpDial); err != nil {
+			return err
+		}
+		if fromTCP == "SERVER" && ws.cfg.TCPDial != "" && tcpDial != ws.cfg.TCPDial && from != "SERIAL" {
+			return errors.New("Adresse im Server-Modus ändern: erst auf CLIENT umschalten, dann mit der neuen Adresse auf SERVER")
+		}
+	} else {
+		tcpDial = ""
+	}
+	if fromTCP == "SERVER" && ws.cfg.TCPDial == "" && from != "SERIAL" {
+		return errors.New("Gerät ist im WLAN-Server-Modus, der Stand-PC kennt seine Adresse nicht (Anbindung: Adresse des Messrahmens eintragen)")
+	}
+	tcpChange := tcpMode != "" && tcpMode != fromTCP
+	if from == target && !tcpChange && ws.cfg.Transport == deviceModeLink[target] && (!needAdapter || ws.cfg.AdapterAddr == adapterAddr) &&
+		ws.cfg.TCPDial == tcpDial {
 		return errors.New("Gerät und Stand-PC sind bereits auf " + target)
 	}
 	j := &switchJob{
 		Target: target, AdapterAddr: adapterAddr, OrigLink: ws.cfg.Transport, OrigAddr: ws.cfg.AdapterAddr,
 		FromMode: from, Step: swStepLinkMixed, Started: time.Now(), Who: who, RequestID: reqID, KeepAddr: reqID == 0,
 		SessionToken: token, SessionExp: tokenExp,
+		TCPMode: tcpMode, TCPDial: tcpDial, FromTCPMode: fromTCP, OrigDial: ws.cfg.TCPDial,
+	}
+	if !tcpChange {
+		j.TCPMode = ""
 	}
 	ws.sw.mu.Lock()
 	ws.sw.job = j
 	ws.saveSwitchLocked()
 	ws.sw.mu.Unlock()
-	ws.swLog("Umschaltung %s → %s gestartet (%s)", from, target, who)
+	if tcpChange {
+		ws.swLog("Umschaltung %s → %s, WLAN-Verbindungsaufbau %s → %s gestartet (%s)", from, target, tcpLabel(fromTCP), tcpLabel(tcpMode), who)
+	} else {
+		ws.swLog("Umschaltung %s → %s gestartet (%s)", from, target, who)
+	}
 	ws.startSwitchRunner()
 	return nil
 }
@@ -304,8 +473,8 @@ func (ws *WebServer) startSwitchRunner() {
 
 // switchRestartFn: Stand-PC mit neuer Anbindung neu starten (die Tests
 // ersetzen das durch einen Neustart im selben Prozess).
-var switchRestartFn = func(ws *WebServer, transport, addr string) error {
-	return ws.relinkAndRestart(transport, addr, "Umschaltung")
+var switchRestartFn = func(ws *WebServer, transport, addr, dial string) error {
+	return ws.relinkAndRestart(transport, addr, dial, "Umschaltung")
 }
 
 func (ws *WebServer) finishSwitch(errMsg string) {
@@ -346,22 +515,30 @@ func (ws *WebServer) runSwitch() {
 
 		switch step {
 		case swStepLinkMixed:
-			if j.FromMode == target {
+			if j.FromMode == target && !j.tcpChange() {
 				ws.swSetStep(swStepLinkFinal, false) // Geraet bleibt, nur der Stand-PC aendert sich
 				continue
 			}
-			if ws.cfg.Transport == "tcp+adapter" && ws.cfg.AdapterAddr == addr || !ws.needsMixed() {
+			mixT, mixA, mixD := "tcp", ws.cfg.AdapterAddr, j.mixedDial()
+			if ws.needsMixed() {
+				mixT, mixA = "tcp+adapter", addr
+			}
+			if ws.cfg.Transport == mixT && ws.cfg.AdapterAddr == mixA && ws.cfg.TCPDial == mixD {
 				ws.swSetStep(swStepDevice, false)
 				continue
 			}
 			ws.swSetStep(swStepDevice, false)
-			ws.swLog("Stand-PC hört auf WLAN und Adapter %s (Neustart des Stand-PC)", addr)
-			if err := switchRestartFn(ws, "tcp+adapter", addr); err != nil {
+			if mixT == "tcp+adapter" {
+				ws.swLog("Stand-PC hört auf WLAN und Adapter %s%s (Neustart des Stand-PC)", addr, dialNote(mixD))
+			} else {
+				ws.swLog("Stand-PC hört auf WLAN%s (Neustart des Stand-PC)", dialNote(mixD))
+			}
+			if err := switchRestartFn(ws, mixT, mixA, mixD); err != nil {
 				ws.finishSwitch("Stand-PC-Anbindung nicht geändert: " + err.Error())
 			}
 			return
 		case swStepDevice:
-			if err := ws.switchDevice(target); err != nil {
+			if err := ws.switchDevice(j); err != nil {
 				ws.switchFailed(err)
 				return
 			}
@@ -376,11 +553,12 @@ func (ws *WebServer) runSwitch() {
 					a = ws.cfg.AdapterAddr // Adresse fuer spaeter behalten
 				}
 			}
-			if ws.cfg.Transport == want && ws.cfg.AdapterAddr == a {
+			fd := j.finalDial()
+			if ws.cfg.Transport == want && ws.cfg.AdapterAddr == a && ws.cfg.TCPDial == fd {
 				continue
 			}
-			ws.swLog("Stand-PC auf %s umstellen (Neustart des Stand-PC)", linkLabel(want))
-			if err := switchRestartFn(ws, want, a); err != nil {
+			ws.swLog("Stand-PC auf %s umstellen%s (Neustart des Stand-PC)", linkLabel(want), dialNote(fd))
+			if err := switchRestartFn(ws, want, a, fd); err != nil {
 				ws.finishSwitch("Stand-PC-Anbindung nicht geändert: " + err.Error())
 			}
 			return
@@ -392,6 +570,10 @@ func (ws *WebServer) runSwitch() {
 			}
 			if !strings.EqualFold(cn.TransportActive, target) {
 				ws.finishSwitch(fmt.Sprintf("Gerät meldet TRANSPORTMODE %s statt %s", cn.TransportActive, target))
+				return
+			}
+			if ft := j.finalTCP(); target != "SERIAL" && cn.TCPMode != "" && !strings.EqualFold(cn.TCPMode, ft) {
+				ws.finishSwitch(fmt.Sprintf("Gerät meldet TCPMODE %s statt %s", cn.TCPMode, ft))
 				return
 			}
 			ws.swLog("Messrahmen antwortet über %s", linkLabel(ws.cfg.Transport))
@@ -412,19 +594,33 @@ func (ws *WebServer) needsMixed() bool {
 	return !(j.Target == "WLAN" && j.FromMode == "WLAN")
 }
 
+func dialNote(dial string) string {
+	if dial == "" {
+		return ""
+	}
+	return ", wählt den Messrahmen " + dial + " an"
+}
+
+func tcpLabel(m string) string {
+	if m == "SERVER" {
+		return "Stand-PC verbindet sich (SERVER)"
+	}
+	return "Gerät verbindet sich (CLIENT)"
+}
+
 // switchFailed: Geraet laeuft im zuletzt bestaetigten Modus weiter - den
 // Stand-PC passend dazu einstellen (tcp+adapter erreicht jeden Modus).
 func (ws *WebServer) switchFailed(err error) {
 	ws.sw.mu.Lock()
-	changed, origLink, origAddr := ws.sw.job.Changed, ws.sw.job.OrigLink, ws.sw.job.OrigAddr
+	changed, origLink, origAddr, origDial := ws.sw.job.Changed, ws.sw.job.OrigLink, ws.sw.job.OrigAddr, ws.sw.job.OrigDial
 	ws.sw.mu.Unlock()
 	ws.finishSwitch(err.Error())
-	if changed || (ws.cfg.Transport == origLink && ws.cfg.AdapterAddr == origAddr) {
+	if changed || (ws.cfg.Transport == origLink && ws.cfg.AdapterAddr == origAddr && ws.cfg.TCPDial == origDial) {
 		return
 	}
 	// Geraet unveraendert: Stand-PC wieder wie vorher
 	ws.swLog("Stand-PC zurück auf %s (Neustart des Stand-PC)", linkLabel(origLink))
-	if err := switchRestartFn(ws, origLink, origAddr); err != nil {
+	if err := switchRestartFn(ws, origLink, origAddr, origDial); err != nil {
 		ws.swLogErr(true, "Stand-PC nicht zurückgestellt: %v", err)
 	}
 }
@@ -453,8 +649,10 @@ func (ws *WebServer) waitDevice(max time.Duration) *ConfignetTelegram {
 	return nil
 }
 
-// switchDevice: Geraet ueber HYBRID zum Ziel bringen.
-func (ws *WebServer) switchDevice(target string) error {
+// switchDevice: Geraet ueber HYBRID zum Ziel bringen; die Richtung des
+// WLAN-Verbindungsaufbaus (TCPMODE) geht mit dem ersten Schritt mit.
+func (ws *WebServer) switchDevice(j *switchJob) error {
+	target := j.Target
 	cn := ws.waitDevice(switchDeviceWait)
 	if cn == nil {
 		return errors.New("Messrahmen antwortet nicht – Gerät unverändert")
@@ -462,18 +660,39 @@ func (ws *WebServer) switchDevice(target string) error {
 	if ws.usesAdapterNow() && !ws.deviceState.AdapterConnected() {
 		return fmt.Errorf("Adapter %s nicht erreichbar – Gerät unverändert", ws.cfg.AdapterAddr)
 	}
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 4; i++ {
 		cur := strings.ToUpper(cn.TransportActive)
-		if cur == target {
+		ws.sw.mu.Lock()
+		tcpCh, tcpMode, dial := j.tcpChange(), j.TCPMode, j.TCPDial
+		ws.sw.mu.Unlock()
+		if cur == target && !tcpCh {
 			return nil
 		}
-		next := "HYBRID"
-		if cur == "HYBRID" {
-			next = target
+		next := cur
+		if cur != target {
+			next = "HYBRID"
+			if cur == "HYBRID" {
+				next = target
+			}
 		}
-		if err := ws.switchDeviceStep(cur, next, target); err != nil {
+		var extra []string
+		if tcpCh {
+			if tcpMode == "SERVER" {
+				if _, port, err := net.SplitHostPort(dial); err == nil && (cn.ListenPort == nil || strconv.Itoa(*cn.ListenPort) != port) {
+					extra = append(extra, "SET LISTENPORT="+port)
+				}
+			}
+			extra = append(extra, "SET TCPMODE="+tcpMode)
+		}
+		if err := ws.switchDeviceStep(cur, next, target, extra); err != nil {
 			return err
 		}
+		ws.sw.mu.Lock()
+		if tcpCh {
+			j.TCPDone = true
+			ws.sw.job.TCPDone = true
+		}
+		ws.sw.mu.Unlock()
 		ws.swSetStep(swStepDevice, true)
 		if cn = ws.waitDevice(switchDeviceWait); cn == nil {
 			return errors.New("Messrahmen antwortet nach der Bestätigung nicht mehr")
@@ -508,20 +727,34 @@ func (ws *WebServer) modeReady(mode, target string, since time.Time) (path, miss
 	return PathTCP, ""
 }
 
-// switchDeviceStep: ein Wechsel des TRANSPORTMODE mit Neustart und
-// Bestaetigung ueber den neuen Weg.
-func (ws *WebServer) switchDeviceStep(cur, next, target string) error {
-	ws.swLog("Gerät: TRANSPORTMODE %s → %s", cur, next)
-	lines, err := ws.cmds.SendCommand("SET TRANSPORTMODE="+next, 0)
-	if err != nil {
-		return fmt.Errorf("SET TRANSPORTMODE=%s: %v – Gerät unverändert", next, err)
+// switchDeviceStep: ein Wechsel des TRANSPORTMODE (und/oder der Befehle in
+// extra, z.B. SET TCPMODE) mit Neustart und Bestaetigung ueber den neuen Weg.
+func (ws *WebServer) switchDeviceStep(cur, next, target string, extra []string) error {
+	cmds := append([]string(nil), extra...)
+	if next != cur {
+		ws.swLog("Gerät: TRANSPORTMODE %s → %s", cur, next)
+		cmds = append(cmds, "SET TRANSPORTMODE="+next)
 	}
-	if msg := firstError(lines); msg != "" {
-		return fmt.Errorf("SET TRANSPORTMODE=%s abgelehnt: %s – Gerät unverändert", next, msg)
+	for _, c := range extra {
+		ws.swLog("Gerät: %s", c)
+	}
+	for _, c := range cmds {
+		lines, err := ws.cmds.SendCommand(c, 0)
+		if err != nil {
+			return fmt.Errorf("%s: %v – Gerät unverändert bis zum Neustart", c, err)
+		}
+		if msg := firstError(lines); msg != "" {
+			return fmt.Errorf("%s abgelehnt: %s – Gerät unverändert bis zum Neustart", c, msg)
+		}
 	}
 	rebootAt := time.Now()
 	ws.swLog("Gerät startet neu …")
 	ws.cmds.SendCommand("REBOOT", time.Second) // Antwort kommt evtl. nicht mehr an
+	// die WLAN-Verbindung von vor dem Neustart ist tot - sofort schliessen,
+	// damit die Anwahl (TCPMODE=SERVER) nicht erst auf Keepalive wartet
+	if ws.cmds.link.DropPath(PathTCP) {
+		log.Printf("Umschaltung: WLAN-Verbindung von vor dem Neustart geschlossen")
+	}
 	time.Sleep(switchRebootPause)
 
 	end := rebootAt.Add(switchModeWait)
@@ -535,7 +768,7 @@ func (ws *WebServer) switchDeviceStep(cur, next, target string) error {
 			// (Firmware 4.27, HYBRID) - nach unserem REBOOT mit neuem Modus und
 			// net_pending laeuft das Bestaetigungsfenster in jedem Fall
 			if cn != nil && strings.EqualFold(cn.TransportActive, next) && cn.NetPending {
-				ws.swLog("Gerät läuft mit %s, neuer Weg steht – bestätige über %s", next, map[string]string{PathAdapter: "den Adapter", PathTCP: "WLAN"}[path])
+				ws.swLog("Gerät läuft mit %s%s, neuer Weg steht – bestätige über %s", next, tcpModeNote(cn), map[string]string{PathAdapter: "den Adapter", PathTCP: "WLAN"}[path])
 				lines, err := ws.cmds.SendCommandVia(path, "NET CONFIRM", 0)
 				if err == nil && firstError(lines) == "" {
 					if cn2 := ws.freshConfignet(); cn2 != nil && !cn2.NetPending {
@@ -556,6 +789,15 @@ func (ws *WebServer) switchDeviceStep(cur, next, target string) error {
 		}
 		time.Sleep(switchPoll)
 	}
+	if strings.Contains(missing, "keine WLAN-Verbindung") {
+		if cn := ws.deviceState.Snapshot().Confignet; cn != nil && cn.WifiIP != "" && cn.WifiIP != "none" {
+			if strings.EqualFold(cn.TCPMode, "server") {
+				missing += fmt.Sprintf(" – das Gerät ist im WLAN (%s), der Stand-PC erreicht es aber nicht: Adresse/LISTENPORT prüfen", cn.WifiIP)
+			} else {
+				missing += fmt.Sprintf(" – das Gerät ist im WLAN (%s), erreicht aber den Stand-PC unter %s:%d nicht: HOST/PORT prüfen", cn.WifiIP, cn.Host, cn.Port)
+			}
+		}
+	}
 	ws.swLogErr(true, "%s mit %s nicht erreicht (%s) – keine Bestätigung, das Gerät springt von selbst auf %s zurück", next, next, missing, cur)
 	// Ruecksprung abwarten, damit die Meldung stimmt und der Stand-PC das
 	// Geraet danach wieder erreicht
@@ -567,6 +809,13 @@ func (ws *WebServer) switchDeviceStep(cur, next, target string) error {
 		time.Sleep(switchPoll * 2)
 	}
 	return fmt.Errorf("Wechsel auf %s fehlgeschlagen (%s), Rücksprung auf %s nicht bestätigt – Gerät prüfen", next, missing, cur)
+}
+
+func tcpModeNote(cn *ConfignetTelegram) string {
+	if cn.TCPMode == "" {
+		return ""
+	}
+	return " (TCPMODE " + strings.ToUpper(cn.TCPMode) + ")"
 }
 
 func firstError(lines []json.RawMessage) string {
@@ -590,11 +839,37 @@ func (ws *WebServer) handleAdminSwitchGet(w http.ResponseWriter, r *http.Request
 		"job":          ws.switchSnapshot(),
 		"link":         ws.cfg.Transport,
 		"adapter_addr": ws.cfg.AdapterAddr,
+		"tcp_dial":     ws.cfg.TCPDial,
 		"lane":         ws.cfg.LaneNo,
 	}
 	if cn := ws.deviceState.Snapshot().Confignet; cn != nil {
-		out["device"] = map[string]any{"transport": cn.Transport, "transport_active": cn.TransportActive,
+		dev := map[string]any{"transport": cn.Transport, "transport_active": cn.TransportActive,
 			"net_pending": cn.NetPending, "wlan": strings.TrimSpace(cn.SSID) != ""}
+		if cn.TCPMode != "" { // Firmware ab 4.30.0
+			dev["tcp_mode"] = strings.ToUpper(cn.TCPMode)
+			if cn.ListenPort != nil {
+				dev["listen_port"] = *cn.ListenPort
+			}
+			ip := cn.IP
+			if cn.StaticIP == 0 || ip == "" {
+				ip = cn.WifiIP
+			}
+			if ip == "none" {
+				ip = ""
+			}
+			dev["ip"] = ip
+			dev["static_ip"] = cn.StaticIP != 0
+		}
+		// Pruefungen je Ziel und WLAN-Verbindungsaufbau (Anzeige vor dem Start)
+		checks := map[string]any{}
+		for _, t := range []string{"WLAN", "HYBRID"} {
+			for _, m := range []string{"CLIENT", "SERVER"} {
+				e, w := ws.switchChecks(t, m, cn)
+				checks[t+"/"+m] = map[string]any{"errors": e, "warnings": w}
+			}
+		}
+		dev["checks"] = checks
+		out["device"] = dev
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(out)
@@ -605,6 +880,8 @@ func (ws *WebServer) handleAdminSwitchStart(w http.ResponseWriter, r *http.Reque
 	var body struct {
 		Target      string `json:"target"`
 		AdapterAddr string `json:"adapter_addr"`
+		TCPMode     string `json:"tcp_mode"`
+		TCPDial     string `json:"tcp_dial"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "ungueltiger Body", http.StatusBadRequest)
@@ -617,7 +894,7 @@ func (ws *WebServer) handleAdminSwitchStart(w http.ResponseWriter, r *http.Reque
 		ws.mu.Unlock()
 		token = c.Value
 	}
-	if err := ws.StartTransportSwitch(body.Target, body.AdapterAddr, "Admin-Oberfläche", token, exp, 0); err != nil {
+	if err := ws.StartTransportSwitch(body.Target, body.AdapterAddr, body.TCPMode, body.TCPDial, "Admin-Oberfläche", token, exp, 0); err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}

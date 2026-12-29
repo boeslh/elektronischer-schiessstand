@@ -42,6 +42,10 @@ type LinkInfo struct {
 	Gaps             int      `json:"gaps"`                      // fehlende Telegramme laut seq
 	Duplicates       int      `json:"duplicates"`                // aussortierte Doppel (HYBRID)
 	LastShotAgeS     *int     `json:"last_shot_age_s,omitempty"` // Sekunden seit dem letzten Schuss
+	// Anwahl des Messrahmens im WLAN-Server-Modus (tcp_dial, tcp.go)
+	TCPDial          string `json:"tcp_dial,omitempty"`
+	TCPDialConnected bool   `json:"tcp_dial_connected,omitempty"`
+	TCPDialError     string `json:"tcp_dial_error,omitempty"`
 }
 
 type linkState struct {
@@ -67,13 +71,23 @@ type linkState struct {
 	shotHasSound bool
 
 	tcpSince time.Time // letzter Verbindungsaufbau des ESP32 per WLAN (tcp.go)
-	onReboot func()    // siehe SetStaleTCPHandler
+	dialAddr string    // tcp_dial: Messrahmen im WLAN-Server-Modus
+	dialOK   bool
+	dialErr  string
+	onReboot func() // siehe SetStaleTCPHandler
 }
 
 // NoteTCPConnected: der ESP32 hat sich per WLAN (neu) verbunden.
 func (d *DeviceState) NoteTCPConnected() {
 	d.link.mu.Lock()
 	d.link.tcpSince = time.Now()
+	d.link.mu.Unlock()
+}
+
+// SetTCPDial: Zustand der Anwahl des Messrahmens (tcp.go runTCPDialer).
+func (d *DeviceState) SetTCPDial(addr string, connected bool, err string) {
+	d.link.mu.Lock()
+	d.link.dialAddr, d.link.dialOK, d.link.dialErr = addr, connected, err
 	d.link.mu.Unlock()
 }
 
@@ -324,7 +338,8 @@ func (d *DeviceState) linkInfo(paths []string) LinkInfo {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	li := LinkInfo{Paths: paths, AdapterAddr: l.adapterAddr, AdapterConnected: l.adapterConnected,
-		AdapterError: l.adapterErr, AliveSeen: l.aliveSeen, AliveN: l.aliveN, Gaps: l.gaps, Duplicates: l.dups}
+		AdapterError: l.adapterErr, AliveSeen: l.aliveSeen, AliveN: l.aliveN, Gaps: l.gaps, Duplicates: l.dups,
+		TCPDial: l.dialAddr, TCPDialConnected: l.dialOK, TCPDialError: l.dialErr}
 	if l.aliveSeen {
 		a := int(time.Since(l.lastAlive).Seconds())
 		li.AliveAgeS = &a

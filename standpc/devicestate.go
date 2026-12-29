@@ -221,7 +221,10 @@ type ConfignetTelegram struct {
 	LinkBaud        *int   `json:"link_baud,omitempty"`
 	LinkAuth        *int   `json:"link_auth,omitempty"`
 	LinkHostOk      *int   `json:"link_host_ok,omitempty"`
-	Corr            *int   `json:"corr,omitempty"`
+	// seit Firmware Rev 4.30.0: WLAN-Verbindungsaufbau (SET TCPMODE/LISTENPORT)
+	TCPMode    string `json:"tcp_mode,omitempty"` // "client" | "server"
+	ListenPort *int   `json:"listen_port,omitempty"`
+	Corr       *int   `json:"corr,omitempty"`
 }
 
 // CalTelegram: siehe Abschnitt 4.6. "mac" bei state="done" seit Rev 4.9.0 -

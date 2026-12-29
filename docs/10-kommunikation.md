@@ -17,7 +17,7 @@ dabei fließen.
 | **PostgreSQL** | `postgresql` | Server-Rechner | TCP 5432 |
 | **Server** | `schiessstand-server` | Server-Rechner | HTTP 8090 |
 | **Stand-PC** (einer je Stand) | `schiessstand-standpc`, `schiessstand-standpc-laneNN` | Stand-PC oder Server-Rechner | HTTP `http_listen` (z. B. 9001), ESP-Verbindung `tcp_listen` (z. B. 9201) |
-| **ESP32-Messplatine** (eine je Stand) | Firmware | im Kugelfang | TCP-Client über WLAN zum Stand-PC (Port 9200 + N), UART zum Serial-to-Ethernet-Adapter oder USB-Seriell |
+| **ESP32-Messplatine** (eine je Stand) | Firmware | im Kugelfang | TCP-Client über WLAN zum Stand-PC (Port 9200 + N) oder ab Firmware 4.30.0 TCP-Server auf Port 1000 (`TCPMODE=SERVER`, der Stand-PC verbindet sich), UART zum Serial-to-Ethernet-Adapter oder USB-Seriell |
 | **Serial-to-Ethernet-Adapter** (optional, einer je Stand) | – | im Stand | TCP-Server Port 1000; der Stand-PC verbindet sich dorthin, siehe [Anbindung über Serial-to-Ethernet-Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter) |
 | **Preisanzeige** | `schiessstand-preisanzeige` | Server-Rechner (oder ein anderer Rechner mit Datenbankzugang) | HTTP 8091 |
 | **Wertmaschine** | `schiessstand-wertmaschine` | Rechner an der Disag-Maschine | HTTP 8092, RS-232 zur Maschine |

@@ -28,7 +28,10 @@ import (
 type LaneLinkReport struct {
 	Transport   string `json:"transport"`
 	AdapterAddr string `json:"adapter_addr,omitempty"`
-	Editable    bool   `json:"editable"`
+	// TCPDial: Stand-PC waehlt den Messrahmen im WLAN-Server-Modus an
+	// (Firmware ab 4.30.0, TCPMODE=SERVER)
+	TCPDial  string `json:"tcp_dial,omitempty"`
+	Editable bool   `json:"editable"`
 	Restart     bool   `json:"restart"`
 	Reason      string `json:"reason,omitempty"`
 	ConfigFile  string `json:"config_file,omitempty"`
@@ -53,7 +56,14 @@ type laneLinkRequest struct {
 	ID          int64     `json:"id"`
 	Transport   string    `json:"transport"`
 	AdapterAddr string    `json:"adapter_addr"`
-	At          time.Time `json:"at"`
+	// TCPDial: "" = Geraet verbindet sich selbst (TCPMODE=CLIENT), sonst
+	// IP:Port des Messrahmens (SERVER); nil = unveraendert
+	TCPDial *string   `json:"tcp_dial,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+func (q *laneLinkRequest) dialMatches(rep *LaneLinkReport) bool {
+	return q.TCPDial == nil || *q.TCPDial == rep.TCPDial
 }
 
 type laneLinkResult struct {
@@ -76,11 +86,29 @@ func validateLaneLink(transport, addr string) error {
 		return errBadRequest(fmt.Sprintf("Transport muss serial, tcp, both, adapter oder tcp+adapter sein, nicht %q", transport))
 	}
 	if transport == "adapter" || transport == "tcp+adapter" || addr != "" {
-		host, port, err := net.SplitHostPort(addr)
-		p, perr := strconv.Atoi(port)
-		if err != nil || host == "" || perr != nil || p < 1 || p > 65535 {
+		if !validHostPort(addr) {
 			return errBadRequest(fmt.Sprintf("Adapter-Adresse muss IP:Port sein (z.B. 192.168.9.71:1000), nicht %q", addr))
 		}
+	}
+	return nil
+}
+
+func validHostPort(addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
+	p, perr := strconv.Atoi(port)
+	return err == nil && host != "" && perr == nil && p >= 1 && p <= 65535
+}
+
+// validateLaneDial: Adresse des Messrahmens im WLAN-Server-Modus.
+func validateLaneDial(transport, dial string) error {
+	if dial == "" {
+		return nil
+	}
+	if transport != "tcp" && transport != "both" && transport != "tcp+adapter" {
+		return errBadRequest("Die Adresse des Messrahmens (WLAN-Server-Modus) gilt nur mit WLAN")
+	}
+	if !validHostPort(dial) {
+		return errBadRequest(fmt.Sprintf("Adresse des Messrahmens muss IP:Port sein (z.B. 192.168.9.26:1000), nicht %q", dial))
 	}
 	return nil
 }
@@ -102,7 +130,7 @@ func (a *APIServer) linkOnLiveState(no int, rep *LaneLinkReport) *laneLinkReques
 	switch {
 	case rep.Switch != nil && rep.Switch.Running:
 		return nil // Umschaltung laeuft (mit Neustarts) - Auftrag erst danach abschliessen
-	case rep.Transport == req.Transport && rep.AdapterAddr == req.AdapterAddr:
+	case rep.Transport == req.Transport && rep.AdapterAddr == req.AdapterAddr && req.dialMatches(rep):
 		l.res[no] = laneLinkResult{OK: true, Msg: "übernommen", At: now}
 		delete(l.req, no)
 		return nil
@@ -181,8 +209,9 @@ func (a *APIServer) putLaneLink(w http.ResponseWriter, r *http.Request) (any, er
 		return nil, errors.New("ungueltige Standnummer")
 	}
 	body, err := decodeBody[struct {
-		Transport   string `json:"transport"`
-		AdapterAddr string `json:"adapter_addr"`
+		Transport   string  `json:"transport"`
+		AdapterAddr string  `json:"adapter_addr"`
+		TCPDial     *string `json:"tcp_dial"`
 	}](r)
 	if err != nil {
 		return nil, errBadRequest("ungueltiger Body")
@@ -191,12 +220,23 @@ func (a *APIServer) putLaneLink(w http.ResponseWriter, r *http.Request) (any, er
 	if err := validateLaneLink(t, addr); err != nil {
 		return nil, err
 	}
+	var dial *string
+	if body.TCPDial != nil {
+		d := strings.TrimSpace(*body.TCPDial)
+		if t != "tcp" && t != "both" && t != "tcp+adapter" {
+			d = ""
+		}
+		if err := validateLaneDial(t, d); err != nil {
+			return nil, err
+		}
+		dial = &d
+	}
 	if v, ok := a.liveStates.Load(no); ok {
 		if rep := v.(LaneLiveState).Link; rep != nil {
 			if !rep.Editable {
 				return nil, errBadRequest("Stand " + strconv.Itoa(no) + ": am Stand-PC nicht änderbar – " + rep.Reason)
 			}
-			if rep.Transport == t && rep.AdapterAddr == addr {
+			if rep.Transport == t && rep.AdapterAddr == addr && (dial == nil || *dial == rep.TCPDial) {
 				return nil, errBadRequest("Stand " + strconv.Itoa(no) + " ist bereits so eingestellt")
 			}
 		}
@@ -207,7 +247,7 @@ func (a *APIServer) putLaneLink(w http.ResponseWriter, r *http.Request) (any, er
 		id = a.links.last + 1
 	}
 	a.links.last = id
-	a.links.req[no] = &laneLinkRequest{ID: id, Transport: t, AdapterAddr: addr, At: time.Now()}
+	a.links.req[no] = &laneLinkRequest{ID: id, Transport: t, AdapterAddr: addr, TCPDial: dial, At: time.Now()}
 	delete(a.links.res, no)
 	a.links.mu.Unlock()
 	return map[string]any{"ok": true, "id": id}, nil

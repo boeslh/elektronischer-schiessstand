@@ -48,6 +48,7 @@ var linkTransports = map[string]bool{"serial": true, "tcp": true, "both": true, 
 type LinkReport struct {
 	Transport   string `json:"transport"`
 	AdapterAddr string `json:"adapter_addr,omitempty"`
+	TCPDial     string `json:"tcp_dial,omitempty"` // Messrahmen im WLAN-Server-Modus (tcp.go)
 	Editable    bool   `json:"editable"`
 	Restart     bool   `json:"restart"` // Neustart durch systemd moeglich
 	Reason      string `json:"reason,omitempty"`
@@ -65,6 +66,9 @@ type LinkRequest struct {
 	ID          int64  `json:"id"`
 	Transport   string `json:"transport"`
 	AdapterAddr string `json:"adapter_addr"`
+	// TCPDial: Adresse des Messrahmens im WLAN-Server-Modus ("" = Geraet
+	// verbindet sich wie bisher selbst, nil = unveraendert lassen)
+	TCPDial *string `json:"tcp_dial,omitempty"`
 }
 
 type linkCfgState struct {
@@ -96,8 +100,24 @@ func validateLink(transport, addr string) error {
 	return nil
 }
 
+// usesTCP: Anbindung mit WLAN-Weg (Listener/Anwahl, tcp.go)?
+func usesTCP(transport string) bool {
+	return transport == "tcp" || transport == "both" || transport == "tcp+adapter"
+}
+
+// validateLinkDial: Anwahl-Adresse (tcp_dial) passt zur Anbindung.
+func validateLinkDial(transport, dial string) error {
+	if dial == "" {
+		return nil
+	}
+	if !usesTCP(transport) {
+		return fmt.Errorf("Die Adresse des Messrahmens (WLAN-Server-Modus) gilt nur mit WLAN, nicht mit %q", transport)
+	}
+	return validateDialAddr(dial)
+}
+
 func (ws *WebServer) linkReport() LinkReport {
-	rep := LinkReport{Transport: ws.cfg.Transport, AdapterAddr: ws.cfg.AdapterAddr, ServerKey: len(ws.serverPSK) > 0}
+	rep := LinkReport{Transport: ws.cfg.Transport, AdapterAddr: ws.cfg.AdapterAddr, TCPDial: ws.cfg.TCPDial, ServerKey: len(ws.serverPSK) > 0}
 	ws.link.mu.Lock()
 	rep.ConfigFile = ws.link.cfgPath
 	rep.ErrorID, rep.Error = ws.link.errID, ws.link.errMsg
@@ -121,7 +141,7 @@ func (ws *WebServer) linkEditable() (editable, restart bool, reason string) {
 	if !sd && ws.cfg.Standalone {
 		// eingebauter Stand-PC der Android-App: die App schreibt die
 		// Konfiguration bei jedem Start neu
-		return false, false, "Stand-PC der App – Adapter in den Einstellungen der App eintragen"
+		return false, false, "Stand-PC der App – Adapter bzw. Adresse des Messrahmens in den Einstellungen der App eintragen"
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err != nil {
@@ -136,10 +156,14 @@ func (ws *WebServer) linkEditable() (editable, restart bool, reason string) {
 
 // applyLink schreibt die neue Anbindung in die Konfigurationsdatei und
 // loest (unter systemd) den Neustart aus. restart=false: nur gespeichert.
-func (ws *WebServer) applyLink(transport, addr, who string) (restart bool, err error) {
+func (ws *WebServer) applyLink(transport, addr, dial, who string) (restart bool, err error) {
 	transport = strings.TrimSpace(transport)
 	addr = strings.TrimSpace(addr)
+	dial = strings.TrimSpace(dial)
 	if err := validateLink(transport, addr); err != nil {
+		return false, err
+	}
+	if err := validateLinkDial(transport, dial); err != nil {
 		return false, err
 	}
 	editable, canRestart, reason := ws.linkEditable()
@@ -151,10 +175,10 @@ func (ws *WebServer) applyLink(transport, addr, who string) (restart bool, err e
 	if ws.link.applying {
 		return false, errors.New("Änderung wird bereits übernommen, Stand-PC startet neu")
 	}
-	if err := rewriteConfigLink(ws.link.cfgPath, transport, addr); err != nil {
+	if err := rewriteConfigLink(ws.link.cfgPath, transport, addr, dial); err != nil {
 		return false, err
 	}
-	log.Printf("Anbindung geaendert (%s): transport=%s adapter_addr=%q -> %s", who, transport, addr, ws.link.cfgPath)
+	log.Printf("Anbindung geaendert (%s): transport=%s adapter_addr=%q tcp_dial=%q -> %s", who, transport, addr, dial, ws.link.cfgPath)
 	if !canRestart {
 		return false, nil
 	}
@@ -164,8 +188,11 @@ func (ws *WebServer) applyLink(transport, addr, who string) (restart bool, err e
 
 // relinkAndRestart: Anbindung ohne die Pruefungen von applyLink schreiben
 // und neu starten (Umschaltung, transport_switch.go - die prueft vorher).
-func (ws *WebServer) relinkAndRestart(transport, addr, who string) error {
+func (ws *WebServer) relinkAndRestart(transport, addr, dial, who string) error {
 	if err := validateLink(transport, addr); err != nil {
+		return err
+	}
+	if err := validateLinkDial(transport, dial); err != nil {
 		return err
 	}
 	if _, canRestart, reason := ws.linkEditable(); !canRestart {
@@ -176,10 +203,10 @@ func (ws *WebServer) relinkAndRestart(transport, addr, who string) error {
 	if ws.link.applying {
 		return errors.New("Stand-PC startet bereits neu")
 	}
-	if err := rewriteConfigLink(ws.link.cfgPath, transport, addr); err != nil {
+	if err := rewriteConfigLink(ws.link.cfgPath, transport, addr, dial); err != nil {
 		return err
 	}
-	log.Printf("Anbindung geaendert (%s): transport=%s adapter_addr=%q -> %s", who, transport, addr, ws.link.cfgPath)
+	log.Printf("Anbindung geaendert (%s): transport=%s adapter_addr=%q tcp_dial=%q -> %s", who, transport, addr, dial, ws.link.cfgPath)
 	ws.restartForLinkLocked()
 	return nil
 }
@@ -205,7 +232,14 @@ func (ws *WebServer) handleServerLinkRequest(req *LinkRequest) {
 	ws.link.mu.Lock()
 	skip := ws.link.applying || ws.link.busyID == req.ID || ws.link.errID == req.ID
 	ws.link.mu.Unlock()
-	if skip || ws.SwitchRunning() || (req.Transport == ws.cfg.Transport && req.AdapterAddr == ws.cfg.AdapterAddr) {
+	dial := ws.cfg.TCPDial
+	if req.TCPDial != nil {
+		dial = strings.TrimSpace(*req.TCPDial)
+	}
+	if !usesTCP(req.Transport) {
+		dial = ""
+	}
+	if skip || ws.SwitchRunning() || (req.Transport == ws.cfg.Transport && req.AdapterAddr == ws.cfg.AdapterAddr && dial == ws.cfg.TCPDial) {
 		return
 	}
 	ws.link.mu.Lock()
@@ -216,9 +250,14 @@ func (ws *WebServer) handleServerLinkRequest(req *LinkRequest) {
 	// nicht erreichbar (z.B. falsche Adapter-Adresse), nur die Anbindung
 	// des Stand-PC aendern wie bisher.
 	if mode := linkModeOf(req.Transport); mode != "" && ws.deviceState != nil {
+		tcpMode := "" // unveraendert
+		if req.TCPDial != nil && mode != "SERIAL" {
+			tcpMode = map[bool]string{true: "SERVER", false: "CLIENT"}[dial != ""]
+		}
 		if cn := ws.deviceState.Snapshot().Confignet; cn != nil && cn.TransportActive != "" &&
-			ws.deviceState.FrameConnected() && !strings.EqualFold(cn.TransportActive, mode) {
-			if err := ws.StartTransportSwitch(mode, req.AdapterAddr, "Server", "", time.Time{}, req.ID); err != nil {
+			ws.deviceState.FrameConnected() && (!strings.EqualFold(cn.TransportActive, mode) ||
+			(tcpMode != "" && cn.TCPMode != "" && !strings.EqualFold(cn.TCPMode, tcpMode))) {
+			if err := ws.StartTransportSwitch(mode, req.AdapterAddr, tcpMode, dial, "Server", "", time.Time{}, req.ID); err != nil {
 				log.Printf("Umschaltung vom Server nicht gestartet: %v", err)
 				ws.link.mu.Lock()
 				ws.link.errID, ws.link.errMsg = req.ID, err.Error()
@@ -227,7 +266,7 @@ func (ws *WebServer) handleServerLinkRequest(req *LinkRequest) {
 			return
 		}
 	}
-	if _, err := ws.applyLink(req.Transport, req.AdapterAddr, "Server"); err != nil {
+	if _, err := ws.applyLink(req.Transport, req.AdapterAddr, dial, "Server"); err != nil {
 		log.Printf("Anbindung vom Server nicht uebernommen: %v", err)
 		ws.link.mu.Lock()
 		ws.link.errID, ws.link.errMsg = req.ID, err.Error()
@@ -235,9 +274,10 @@ func (ws *WebServer) handleServerLinkRequest(req *LinkRequest) {
 	}
 }
 
-// rewriteConfigLink setzt transport/adapter_addr in der JSON-Datei; die
-// uebrigen Eintraege bleiben in ihrer Reihenfolge erhalten.
-func rewriteConfigLink(path, transport, addr string) error {
+// rewriteConfigLink setzt transport/adapter_addr/tcp_dial in der JSON-Datei;
+// die uebrigen Eintraege bleiben in ihrer Reihenfolge erhalten. Leere
+// Adressen entfernen den Eintrag.
+func rewriteConfigLink(path, transport, addr, dial string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -257,18 +297,22 @@ func rewriteConfigLink(path, transport, addr string) error {
 		keys = append(keys, k)
 		vals = append(vals, raw)
 	}
-	set("transport", transport)
-	if addr != "" {
-		set("adapter_addr", addr)
-	} else { // leer = Eintrag entfernen
-		for i := range keys {
-			if keys[i] == "adapter_addr" {
+	setOrDrop := func(k, v string) {
+		if v != "" {
+			set(k, v)
+			return
+		}
+		for i := range keys { // leer = Eintrag entfernen
+			if keys[i] == k {
 				keys = append(keys[:i], keys[i+1:]...)
 				vals = append(vals[:i], vals[i+1:]...)
-				break
+				return
 			}
 		}
 	}
+	set("transport", transport)
+	setOrDrop("adapter_addr", addr)
+	setOrDrop("tcp_dial", dial)
 
 	var buf bytes.Buffer
 	buf.WriteString("{")
@@ -352,20 +396,25 @@ func (ws *WebServer) handleAdminLinkSet(w http.ResponseWriter, r *http.Request) 
 	var body struct {
 		Transport   string `json:"transport"`
 		AdapterAddr string `json:"adapter_addr"`
+		TCPDial     string `json:"tcp_dial"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "ungueltiger Body: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	if !usesTCP(strings.TrimSpace(body.Transport)) {
+		body.TCPDial = ""
+	}
 	if ws.SwitchRunning() {
 		http.Error(w, "Es läuft gerade eine automatische Umschaltung", http.StatusConflict)
 		return
 	}
-	if strings.TrimSpace(body.Transport) == ws.cfg.Transport && strings.TrimSpace(body.AdapterAddr) == ws.cfg.AdapterAddr {
+	if strings.TrimSpace(body.Transport) == ws.cfg.Transport && strings.TrimSpace(body.AdapterAddr) == ws.cfg.AdapterAddr &&
+		strings.TrimSpace(body.TCPDial) == ws.cfg.TCPDial {
 		http.Error(w, "keine Änderung", http.StatusBadRequest)
 		return
 	}
-	restart, err := ws.applyLink(body.Transport, body.AdapterAddr, "Admin-Oberflaeche")
+	restart, err := ws.applyLink(body.Transport, body.AdapterAddr, body.TCPDial, "Admin-Oberflaeche")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

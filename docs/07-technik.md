@@ -269,6 +269,40 @@ Schuss mit 0 an der festen Position 110 mm rechts, 110 mm unten. Ohne
 angeschlossenen Sensor muss FRONT auf 0 bleiben – der offene Eingang löst
 sonst Fehltreffer aus, z. B. beim Verschieben des Stands.
 
+## WLAN-Server-Modus (Stand-PC verbindet sich)
+
+Standardmäßig baut die Messplatine die WLAN-Verbindung selbst auf
+(`TCPMODE=CLIENT`): Sie verbindet sich mit `HOST:PORT` des Stand-PCs. Ab
+Firmware 4.30.0 geht es auch umgekehrt (`TCPMODE=SERVER`): Die Platine
+wartet auf `LISTENPORT` (Standard 1000), und der Stand-PC verbindet sich zu
+ihr – wie beim Serial-to-Ethernet-Adapter. `HOST` und `PORT` werden dann nicht
+gebraucht. Praktisch ist das vor allem für die
+[Standanzeige-App](09-apps.md#standanzeige-app) mit eingebautem Stand-PC: Die
+Platine muss die (oft wechselnde) Adresse des Tablets nicht kennen. Die
+Platine braucht dafür eine feste IP (`STATIC=1`, nach Schema
+192.168.9.(20 + N)) oder eine DHCP-Reservierung.
+
+Am Stand-PC steht die Adresse der Platine in `"tcp_dial"`, z. B.
+`"tcp_dial": "192.168.9.26:1000"` (gilt für `tcp`, `tcp+adapter` und
+`both`). Der Stand-PC wartet weiter zusätzlich auf seinem Port – eine
+Platine im CLIENT-Modus erreicht ihn also ebenfalls. Angewählt wird nur,
+solange keine WLAN-Verbindung besteht; bricht sie ab, wählt er nach kurzer
+Pause neu an (nach einem Neustart der Platine etwa 10–15 Sekunden). Schüsse
+in der Zwischenzeit hält die Platine im Puffer.
+
+**Umstellen** geht am einfachsten mit der automatischen Umschaltung (siehe
+unten): Unter **Übertragungsweg Messrahmen ↔ Stand-PC** erscheint bei
+Firmware ab 4.30.0 eine zweite Auswahl „WLAN: Gerät verbindet sich (CLIENT)“
+bzw. „WLAN: Stand-PC verbindet sich zum Gerät (SERVER)“ mit der Adresse der
+Platine (**Vorschlag** nimmt deren IP und `LISTENPORT`). Der Stand-PC setzt
+dann `SET TCPMODE` (und bei Bedarf `SET LISTENPORT`) unter demselben
+Sicherheitsnetz: Neustart, warten bis die neue Verbindung steht, `NET
+CONFIRM`; sonst springt die Platine nach 3 Minuten zurück. Am Server geht
+dasselbe in **Einstellungen → Schießstände**, Zeile **Messrahmen**, Feld
+„Anwahl“ (leer = Platine verbindet sich selbst). Unter **Anbindung an diesen
+Stand-PC** lässt sich die Adresse auch nur am Stand-PC ändern, z. B. wenn sich
+die IP der Platine geändert hat.
+
 ## Anbindung über Serial-to-Ethernet-Adapter
 
 Die Messplatine kann statt über WLAN (oder zusätzlich) über einen
@@ -313,6 +347,7 @@ in den Einstellungen der App eingetragen.
 | `"transport": "tcp+adapter"` | WLAN und Adapter parallel (`HYBRID`) – doppelte Telegramme werden aussortiert |
 | `"adapter_addr": "192.168.9.75:1000"` | IP-Adresse und Port des Adapters (hier Stand 5) |
 | `"adapter_auth": false` | nur zusammen mit `SET LINKAUTH=0` am Gerät (sonst weglassen, Telegramme bleiben signiert) |
+| `"tcp_dial": "192.168.9.25:1000"` | Platine im [WLAN-Server-Modus](#wlan-server-modus-stand-pc-verbindet-sich) anwählen (Firmware ab 4.30.0) |
 
 Nach dem [IP-Adressschema](10-kommunikation.md#ip-adressschema) bekommt der
 Adapter von Stand N die Adresse **192.168.9.(70 + N)**, also Stand 1 =
@@ -338,13 +373,24 @@ die Schritte selbst nacheinander aus und setzt sie nach seinen eigenen
 Neustarts fort (die Anmeldung bleibt erhalten):
 
 1. Stand-PC auf „WLAN + Adapter“ (`tcp+adapter`) – so erreicht er das Gerät
-   in jedem Modus. Neustart des Stand-PC.
+   in jedem Modus; wechselt auch der WLAN-Verbindungsaufbau, wählt er die
+   Platine zusätzlich an. Neustart des Stand-PC.
 2. Gerät schrittweise über `HYBRID` zum Ziel: je Schritt `SET TRANSPORTMODE`,
    Neustart des Geräts, warten bis der neue Weg nachweislich steht
    (Lebenszeichen über den Adapter nach dem Neustart bzw. neue
-   WLAN-Verbindung), dann `NET CONFIRM` über genau diesen Weg.
+   WLAN-Verbindung), dann `NET CONFIRM` über genau diesen Weg. `SET TCPMODE`
+   geht mit dem ersten Schritt mit; ändert sich nur der
+   WLAN-Verbindungsaufbau, ist das ein eigener Schritt.
 3. Stand-PC auf den passenden Weg (`tcp`, `tcp+adapter` bzw. `adapter`),
    Neustart, Verbindung prüfen.
+
+Vor dem Start prüft der Stand-PC die Werte des Geräts und zeigt das
+Ergebnis unter der Auswahl. Ohne `SSID` oder wenn `PORT` nicht zum Port
+dieses Stand-PCs passt (WLAN-Aufbau CLIENT), lässt sich die Umschaltung nicht
+starten. Fehlt `PASS`, zeigt `HOST` nicht auf diesen Rechner oder bezieht das
+Gerät im Server-Modus seine IP per DHCP, erscheint eine Warnung, die vor dem
+Start noch einmal bestätigt wird. Ein Auftrag aus der Server-Oberfläche wird
+bei denselben Fehlern abgelehnt (Meldung in der Zeile **Messrahmen**).
 
 Kommt ein Weg nicht zustande (Adapter-UART nicht verdrahtet, falsche
 `LINKBAUD`, WLAN-Zugang falsch), bestätigt der Stand-PC nicht – das Gerät

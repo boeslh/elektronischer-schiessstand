@@ -224,6 +224,7 @@ erreicht ihren Stand-PC auf einem von drei Wegen:
 | Anbindung | Messplatine | Stand-PC | Einsatz |
 |---|---|---|---|
 | **WLAN** (Standard) | verbindet sich als TCP-Client zu 192.168.9.2:9200 + N | `"transport": "tcp"` | WLAN am Stand vorhanden |
+| **WLAN, Stand-PC verbindet sich** (ab Firmware 4.30.0) | wartet als TCP-Server auf Port 1000 (`TCPMODE=SERVER`) | `"transport": "tcp"` mit `"tcp_dial": "192.168.9.(20 + N):1000"`, siehe [WLAN-Server-Modus](07-technik.md#wlan-server-modus-stand-pc-verbindet-sich) | Standanzeige-App mit eingebautem Stand-PC, Tablet ohne feste Adresse |
 | **Serial-to-Ethernet-Adapter** | sendet über einen eigenen UART an den Adapter (`TRANSPORTMODE=SERIAL` oder `HYBRID`) | `"transport": "adapter"` bzw. `"tcp+adapter"`, verbindet sich zum Adapter 192.168.9.(70 + N):1000 | kein oder unzuverlässiges WLAN, Netzwerkkabel vorhanden |
 | **USB-Kabel** | USB-Konsole, 115200 Baud | `"transport": "serial"` auf einem Rechner direkt am Stand | Einzelstand, Test |
 

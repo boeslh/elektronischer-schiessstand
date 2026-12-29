@@ -1027,6 +1027,8 @@ function stRender(lanes, adm, links) {
               ${Object.entries(LINK_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
             <input type="text" class="l-a" placeholder="192.168.9.${70 + no}:1000" style="width:132px" oninput="linkEdit(${no})">
             <button class="btn-save btn-sec l-sug" onclick="linkSuggest(${no})" title="Adresse nach IP-Schema eintragen: 192.168.9.(70+N):1000">Schema</button>
+            <input type="text" class="l-d" placeholder="Anwahl 192.168.9.${20 + no}:1000" style="width:170px" oninput="linkEdit(${no})"
+              title="Nur WLAN-Server-Modus (Firmware ab 4.30.0, TCPMODE=SERVER): IP:Port des Messrahmens, der Stand-PC verbindet sich dorthin. Leer = Messrahmen verbindet sich selbst zum Stand-PC.">
             <button class="btn-save l-go" onclick="linkApply(${no})" title="Auftrag an den Stand-PC: Konfiguration schreiben und neu starten">Setzen</button>
           </div><div class="l-st"></div></td></tr>`;
       if (prev) prev.after(tb); else table.querySelector('thead').after(tb);
@@ -1074,14 +1076,17 @@ function stRenderLink(tb, row) {
   const no = row.lane_no, rep = row.report;
   const cur = tb.querySelector('.l-cur');
   cur.innerHTML = rep
-    ? `${esc(LINK_LABEL[rep.transport] || rep.transport)}${rep.adapter_addr ? ` <span style="color:var(--dim)">${esc(rep.adapter_addr)}</span>` : ''}`
+    ? `${esc(LINK_LABEL[rep.transport] || rep.transport)}${rep.adapter_addr ? ` <span style="color:var(--dim)">${esc(rep.adapter_addr)}</span>` : ''}` +
+      (rep.tcp_dial ? ` <span style="color:var(--dim)" title="Stand-PC verbindet sich zum Messrahmen (TCPMODE=SERVER)">→ ${esc(rep.tcp_dial)}</span>` : '')
     : '';
   const editable = !!(rep && rep.editable && row.online);
   if (!linkDirty.has(no)) {
     tb.querySelector('.l-t').value = rep ? rep.transport : 'tcp';
     tb.querySelector('.l-a').value = rep ? (rep.adapter_addr || '') : '';
+    tb.querySelector('.l-d').value = rep ? (rep.tcp_dial || '') : '';
   }
   tb.querySelector('.l-t').disabled = tb.querySelector('.l-a').disabled = tb.querySelector('.l-sug').disabled = !editable || !!row.request;
+  tb.querySelector('.l-d').disabled = !editable || !!row.request || !['tcp', 'tcp+adapter', 'both'].includes(tb.querySelector('.l-t').value);
   let st = '';
   const sw = rep && rep.switch;
   if (sw && sw.running) st = `<span style="color:var(--warn)">Umschaltung auf ${esc(sw.target)} läuft … ${esc(sw.msg || '')}</span>`;
@@ -1109,8 +1114,11 @@ function linkUpdateBtn(no) {
   const row = linkRows.find(r => r.lane_no === no), tb = document.getElementById('st-' + no);
   if (!row || !tb) return;
   const t = tb.querySelector('.l-t').value, a = tb.querySelector('.l-a').value.trim();
+  const wlan = ['tcp', 'tcp+adapter', 'both'].includes(t);
+  const dl = wlan ? tb.querySelector('.l-d').value.trim() : '';
   const rep = row.report;
-  const changed = !rep || t !== rep.transport || a !== (rep.adapter_addr || '');
+  tb.querySelector('.l-d').disabled = !(rep && rep.editable && row.online) || !!row.request || !wlan;
+  const changed = !rep || t !== rep.transport || a !== (rep.adapter_addr || '') || dl !== (rep.tcp_dial || '');
   const needs = t === 'adapter' || t === 'tcp+adapter';
   tb.querySelector('.l-go').disabled = !(rep && rep.editable && row.online) || !!row.request || !changed || (needs && !a);
 }
@@ -1124,14 +1132,18 @@ function linkSuggest(no) {
 async function linkApply(no) {
   const tb = document.getElementById('st-' + no);
   const transport = tb.querySelector('.l-t').value, adapter_addr = tb.querySelector('.l-a').value.trim();
+  const tcp_dial = ['tcp', 'tcp+adapter', 'both'].includes(transport) ? tb.querySelector('.l-d').value.trim() : '';
   const mode = {tcp: 'WLAN', 'tcp+adapter': 'HYBRID', adapter: 'SERIAL'}[transport];
-  if (!confirm(`Messrahmen von Stand ${no} auf „${LINK_LABEL[transport]}“${adapter_addr ? ' (' + adapter_addr + ')' : ''} umstellen?\n\n` +
-    (mode ? `Ist der Messrahmen erreichbar, stellt der Stand-PC ihn automatisch mit um (TRANSPORTMODE ${mode}, ` +
+  const rep = (linkRows.find(r => r.lane_no === no) || {}).report || {};
+  const tcpTxt = tcp_dial !== (rep.tcp_dial || '') && mode !== 'SERIAL'
+    ? (tcp_dial ? `, Stand-PC wählt den Messrahmen ${tcp_dial} an (TCPMODE SERVER)` : ', Messrahmen verbindet sich selbst (TCPMODE CLIENT)') : '';
+  if (!confirm(`Messrahmen von Stand ${no} auf „${LINK_LABEL[transport]}“${adapter_addr ? ' (' + adapter_addr + ')' : ''}${tcpTxt} umstellen?\n\n` +
+    (mode ? `Ist der Messrahmen erreichbar, stellt der Stand-PC ihn automatisch mit um (TRANSPORTMODE ${mode}${tcpTxt ? ', TCPMODE' : ''}, ` +
             'mehrere Neustarts, etwa 1–2 Minuten, Stand muss frei sein). Sonst ändert er nur seine eigene Einstellung.'
           : 'Der Stand-PC startet dafür neu.'))) return;
   try {
     const r = await fetch(`/api/lane-links/${no}`, { method: 'PUT', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({transport, adapter_addr}) });
+      body: JSON.stringify({transport, adapter_addr, tcp_dial}) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || r.status);
     linkDirty.delete(no);

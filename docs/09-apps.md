@@ -46,11 +46,19 @@ sind:
 - **Standnummer** und **Port für den ESP32**,
 - **Schlüssel der Anlage** (optional, wie `esp32_psk_hex` der Stand-PCs),
 - **Serial-to-Ethernet-Adapter** (optional, siehe
-  [Anbindung über Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter)).
+  [Anbindung über Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter)),
+- **Messrahmen anwählen** (optional, Firmware ab 4.30.0): IP und
+  `LISTENPORT` der Platine im
+  [WLAN-Server-Modus](07-technik.md#wlan-server-modus-stand-pc-verbindet-sich),
+  z. B. `192.168.9.25:1000`.
 
-Die Seite zeigt die Adresse des Tablets und die Befehle, mit denen die
-Messplatine darauf umgestellt wird (`SET HOST`, `SET PORT`); das Tablet
-braucht dafür eine feste Adresse im WLAN. Jeder Durchgang wird mit Disziplin
+Mit **Messrahmen anwählen** verbindet sich das Tablet selbst zur Platine; an
+der Platine ist dann nur einmal `TCPMODE=SERVER` einzustellen (am einfachsten
+über die automatische Umschaltung eines Stand-PCs), und das Tablet braucht
+keine feste Adresse. Ohne diesen Eintrag zeigt die Seite die Adresse des
+Tablets und die Befehle, mit denen die Messplatine darauf umgestellt wird
+(`SET HOST`, `SET PORT`); das Tablet braucht dafür eine feste Adresse im
+WLAN. Jeder Durchgang wird mit Disziplin
 und Zeitpunkt auf dem Tablet gespeichert. Später übernimmt der Server die
 Durchgänge über [Standaktion → Lokale Durchgänge importieren](02-standbetrieb.md#standaktion);
 dort lassen sich unter „Disziplinen übertragen“ auch weitere Disziplinen auf

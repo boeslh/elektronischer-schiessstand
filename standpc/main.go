@@ -58,6 +58,12 @@ type Config struct {
 	SerialPort string `json:"serial_port"` // z.B. "/dev/ttyUSB0"
 	BaudRate   int    `json:"baud_rate"`   // 115200
 	TCPListen  string `json:"tcp_listen"`  // z.B. ":9000"
+	// TCPDial: Messrahmen im WLAN-Server-Modus (Firmware ab 4.30.0, SET
+	// TCPMODE=SERVER), z.B. "192.168.9.26:1000" - der Stand-PC verbindet
+	// sich dann selbst dorthin (zusaetzlich zum Listener tcp_listen, ueber
+	// den ein Geraet im CLIENT-Modus weiterhin ankommt). Leer = nur
+	// Listener wie bisher. Gilt fuer tcp, both und tcp+adapter.
+	TCPDial string `json:"tcp_dial,omitempty"`
 	// AdapterAddr: Serial-to-Ethernet-Adapter im TCP-Server-Modus, z.B.
 	// "192.168.9.71:1000" (Transport adapter bzw. tcp+adapter)
 	AdapterAddr string `json:"adapter_addr"`
@@ -316,6 +322,12 @@ func loadConfig(path string) (*Config, error) {
 	}
 	if (cfg.Transport == "tcp" || cfg.Transport == "both" || cfg.Transport == "tcp+adapter") && cfg.TCPListen == "" {
 		cfg.TCPListen = ":9000"
+	}
+	cfg.TCPDial = strings.TrimSpace(cfg.TCPDial)
+	if cfg.TCPDial != "" {
+		if err := validateDialAddr(cfg.TCPDial); err != nil {
+			return nil, err
+		}
 	}
 	if (cfg.Transport == "serial" || cfg.Transport == "both") &&
 		cfg.SerialPort == "" {

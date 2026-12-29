@@ -23,6 +23,9 @@ class AppSettings {
   String psk;
   // Serial-to-Ethernet-Adapter (host:port), leer = nur WLAN
   String adapter;
+  // Messrahmen im WLAN-Server-Modus (host:port, Firmware ab 4.30.0
+  // TCPMODE=SERVER) - leer = Messrahmen verbindet sich zu diesem Geraet
+  String frame;
   AppSettings({
     required this.url,
     required this.scale,
@@ -31,6 +34,7 @@ class AppSettings {
     this.espPort = 9201,
     this.psk = '',
     this.adapter = '',
+    this.frame = '',
   });
 
   /// Adresse, mit der sich die Anzeige verbindet.
@@ -46,6 +50,7 @@ class AppSettings {
       espPort: p.getInt('embedded_esp_port') ?? 9201,
       psk: p.getString('embedded_psk') ?? '',
       adapter: p.getString('embedded_adapter') ?? '',
+      frame: p.getString('embedded_frame') ?? '',
     );
   }
 
@@ -58,12 +63,13 @@ class AppSettings {
     await p.setInt('embedded_esp_port', espPort);
     await p.setString('embedded_psk', psk);
     await p.setString('embedded_adapter', adapter);
+    await p.setString('embedded_frame', frame);
   }
 
   /// Eingebauten Stand-PC passend zu den Einstellungen starten bzw. beenden.
   Future<void> applyEmbedded() async {
     if (embedded) {
-      await StandPcHost.start(laneNo: laneNo, espPort: espPort, psk: psk, adapter: adapter);
+      await StandPcHost.start(laneNo: laneNo, espPort: espPort, psk: psk, adapter: adapter, frame: frame);
     } else {
       await StandPcHost.stop();
     }
@@ -94,6 +100,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _port = TextEditingController(text: '${widget.settings.espPort}');
   late final TextEditingController _psk = TextEditingController(text: widget.settings.psk);
   late final TextEditingController _adapter = TextEditingController(text: widget.settings.adapter);
+  late final TextEditingController _frame = TextEditingController(text: widget.settings.frame);
   late double _scale = widget.settings.scale;
   late bool _embedded = widget.settings.embedded;
   String _test = '';
@@ -160,9 +167,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final port = int.tryParse(_port.text.trim());
       final psk = _psk.text.trim();
       final adapter = _adapter.text.trim();
+      final frame = _frame.text.trim();
       String? err;
       if (adapter.isNotEmpty && !RegExp(r'^[^\s:]+:\d{1,5}$').hasMatch(adapter)) {
         err = 'Adapter: Adresse:Port, z.B. 192.168.9.71:1000, oder leer.';
+      }
+      if (frame.isNotEmpty && !RegExp(r'^[^\s:]+:\d{1,5}$').hasMatch(frame)) {
+        err = 'Messrahmen: Adresse:Port, z.B. 192.168.9.26:1000, oder leer.';
       }
       if (lane == null || lane < 1 || lane > 99) err = 'Standnummer 1–99 eingeben.';
       if (port == null || port < 1025 || port > 65535) err = 'Port 1025–65535 eingeben.';
@@ -177,7 +188,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return;
       }
       final s = AppSettings(url: widget.settings.url, scale: _scale, embedded: true,
-          laneNo: lane!, espPort: port!, psk: psk, adapter: adapter);
+          laneNo: lane!, espPort: port!, psk: psk, adapter: adapter, frame: frame);
       await s.save();
       await s.applyEmbedded();
       widget.onSaved(s);
@@ -193,7 +204,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     final s = AppSettings(url: url, scale: _scale, embedded: false,
         laneNo: widget.settings.laneNo, espPort: widget.settings.espPort, psk: widget.settings.psk,
-        adapter: widget.settings.adapter);
+        adapter: widget.settings.adapter, frame: widget.settings.frame);
     await s.save();
     if (widget.settings.embedded) await s.applyEmbedded(); // eingebauten Stand-PC beenden
     widget.onSaved(s);
@@ -245,6 +256,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
       const SizedBox(height: 12),
+      TextField(
+        controller: _frame,
+        onChanged: (_) => setState(() {}),
+        decoration: const InputDecoration(
+          labelText: 'Messrahmen anwählen (optional)',
+          hintText: 'z.B. 192.168.9.26:1000 – leer = Messrahmen verbindet sich hierher',
+          helperText: 'Firmware ab 4.30, Messrahmen mit SET TCPMODE=SERVER (Port LISTENPORT); feste IP nötig',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      const SizedBox(height: 12),
       Text(
         widget.settings.embedded
             ? (running ? 'Stand-PC läuft.' : 'Stand-PC läuft nicht. ${_hostStatus?['last_exit'] ?? ''}')
@@ -255,9 +277,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       Text('Adresse dieses Geräts: ${_addresses.isEmpty ? 'kein Netzwerk' : _addresses.join(', ')}', style: hint),
       const SizedBox(height: 4),
       Text(
-        'ESP32 auf dieses Gerät umstellen (über die Admin-Seite des bisherigen Stand-PC): '
-        'SET HOST=$ip und SET PORT=${_port.text.trim()}. Das Gerät braucht dafür eine feste Adresse im WLAN '
-        '(oder es stellt selbst den Hotspot).',
+        _frame.text.trim().isNotEmpty
+            ? 'Dieses Gerät verbindet sich zum Messrahmen ${_frame.text.trim()}. Am Messrahmen dafür einmalig '
+                '(über die Admin-Seite eines Stand-PC, automatische Umschaltung „Stand-PC verbindet sich (SERVER)“) '
+                'SET TCPMODE=SERVER einstellen – HOST/PORT des Messrahmens müssen dann nicht auf dieses Gerät zeigen.'
+            : 'ESP32 auf dieses Gerät umstellen (über die Admin-Seite des bisherigen Stand-PC): '
+                'SET HOST=$ip und SET PORT=${_port.text.trim()}. Das Gerät braucht dafür eine feste Adresse im WLAN '
+                '(oder es stellt selbst den Hotspot). Einfacher ab Firmware 4.30: Messrahmen im Server-Modus, '
+                'Adresse oben unter „Messrahmen anwählen“ eintragen.',
         style: hint,
       ),
       const SizedBox(height: 4),

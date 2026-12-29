@@ -33,6 +33,7 @@
     font-size:13px; font-weight:600; padding:9px 16px; cursor:pointer;
   }
   button:hover { opacity:.85 }
+  button:disabled, button:disabled:hover { opacity:.35; cursor:default }
   button.secondary { background:none; border:1px solid var(--line); color:var(--text) }
   button.danger { background:var(--err); color:#2a0d0d }
 
@@ -252,6 +253,21 @@
       </select>
       <input type="text" id="sw-addr" placeholder="192.168.9.71:1000" style="width:200px" oninput="swFormChanged()">
       <button class="secondary" id="sw-suggest" onclick="swSuggest()" title="Adresse nach IP-Schema eintragen">Vorschlag</button>
+    </div>
+    <div class="row" id="sw-tcp-row" style="display:none;margin-top:8px">
+      <select id="sw-tcp" onchange="swFormChanged()" style="background:#0d1117;border:1px solid var(--line);border-radius:6px;color:var(--text);font-size:14px;padding:8px 12px">
+        <option value="CLIENT">WLAN: Gerät verbindet sich zum Stand-PC (CLIENT)</option>
+        <option value="SERVER">WLAN: Stand-PC verbindet sich zum Gerät (SERVER)</option>
+      </select>
+      <input type="text" id="sw-dial" placeholder="192.168.9.26:1000" style="width:200px" oninput="swFormChanged()" title="IP-Adresse des Messrahmens und LISTENPORT">
+      <button class="secondary" id="sw-dial-suggest" onclick="swDialSuggest()" title="IP des Geräts bzw. IP-Schema, Port LISTENPORT">Vorschlag</button>
+    </div>
+    <div id="sw-tcp-hint" style="display:none;font-size:12px;color:var(--dim);margin-top:4px">
+      SERVER: der Messrahmen wartet auf LISTENPORT, der Stand-PC verbindet sich zu ihm – wie beim Adapter.
+      Der Messrahmen braucht dafür eine feste IP (STATIC=1) oder eine DHCP-Reservierung (ab Firmware 4.30.0).
+    </div>
+    <div id="sw-checks" style="display:none;font-size:13px;margin-top:8px"></div>
+    <div class="row" style="margin-top:8px">
       <button id="sw-go" onclick="swStart()">Automatisch umschalten</button>
     </div>
     <div id="sw-log" style="display:none;margin-top:10px;font-size:12px;font-family:ui-monospace,monospace;background:#0d1117;border:1px solid var(--line);border-radius:6px;padding:8px 10px;max-height:260px;overflow:auto"></div>
@@ -274,9 +290,13 @@
         <option value="serial">USB-Kabel an diesem PC</option>
         <option value="both">USB-Kabel + WLAN</option>
       </select>
-      <input type="text" id="link-addr" placeholder="192.168.9.71:1000" style="width:200px" oninput="linkFormChanged()">
+      <input type="text" id="link-addr" placeholder="192.168.9.71:1000" style="width:200px" oninput="linkFormChanged()" title="Adresse des Serial-to-Ethernet-Adapters">
       <button class="secondary" id="link-suggest" onclick="linkSuggest()" title="Adresse nach IP-Schema eintragen">Vorschlag</button>
       <button id="link-save" onclick="linkSave()">Speichern und neu starten</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label for="link-dial" style="font-size:13px;color:var(--dim)">Messrahmen anwählen (TCPMODE=SERVER):</label>
+      <input type="text" id="link-dial" placeholder="leer = Gerät verbindet sich selbst" style="width:240px" oninput="linkFormChanged()" title="IP:LISTENPORT des Messrahmens">
     </div>
     <div id="link-info" class="kv" style="font-size:12px;color:var(--dim)"></div>
     <div id="msg-link" class="msg"></div>
@@ -305,7 +325,7 @@
 
 <script>
 let configKeys = [];
-let keysFrom421 = [], keysFrom423 = [], keysFrom425 = [], keysFrom428 = [], keysFrom429 = []; // erst ab Firmware 4.21.0 (BUFFER) bzw. 4.23.0 (Adapter)
+let keysFrom421 = [], keysFrom423 = [], keysFrom425 = [], keysFrom428 = [], keysFrom429 = [], keysFrom430 = []; // erst ab Firmware 4.21.0 (BUFFER) bzw. 4.23.0 (Adapter)
 let keysFrom420 = [], keysUntil419 = []; // Schluessel nur ab Firmware 4.20.0 bzw. nur bis 4.19
 let networkKeys = [];
 
@@ -370,6 +390,7 @@ async function loadLink() {
     linkCur = d.link; linkLane = d.lane || 0;
     document.getElementById('link-transport').value = linkCur.transport;
     document.getElementById('link-addr').value = linkCur.adapter_addr || '';
+    document.getElementById('link-dial').value = linkCur.tcp_dial || '';
     linkFormChanged();
   } catch (e) { /* Stand-PC startet evtl. gerade neu */ }
 }
@@ -377,14 +398,18 @@ function linkFormChanged() {
   if (!linkCur) return;
   const t = document.getElementById('link-transport').value;
   const a = document.getElementById('link-addr').value.trim();
+  const dl = document.getElementById('link-dial').value.trim();
   const needs = t === 'adapter' || t === 'tcp+adapter';
+  const wlan = t === 'tcp' || t === 'tcp+adapter' || t === 'both';
+  document.getElementById('link-dial').disabled = !linkCur.editable || !wlan;
   document.getElementById('link-addr').disabled = !linkCur.editable;
   document.getElementById('link-transport').disabled = !linkCur.editable;
   document.getElementById('link-suggest').disabled = !linkCur.editable || !linkLane || linkLane > 50;
   document.getElementById('link-save').disabled = !linkCur.editable ||
-    (t === linkCur.transport && a === (linkCur.adapter_addr || '')) || (needs && !a);
+    (t === linkCur.transport && a === (linkCur.adapter_addr || '') && (wlan ? dl : '') === (linkCur.tcp_dial || '')) || (needs && !a);
   let info = `Aktuell: <b style="color:var(--text)">${esc(linkCur.transport)}</b>` +
     (linkCur.adapter_addr ? ` · Adapter ${esc(linkCur.adapter_addr)}` : '') +
+    (linkCur.tcp_dial ? ` · wählt Messrahmen ${esc(linkCur.tcp_dial)} an` : '') +
     (linkCur.config_file ? ` · Datei ${esc(linkCur.config_file)}` : '');
   info += linkCur.server_key ? '<br>Server-Schlüssel: eingerichtet (Aufrufe signiert)'
     : '<br><span style="color:var(--warn)">Server-Schlüssel (server_psk_hex) fehlt – Aufrufe vom und zum Server unsigniert</span>';
@@ -402,10 +427,13 @@ function linkSuggest() {
 async function linkSave() {
   const transport = document.getElementById('link-transport').value;
   const adapter_addr = document.getElementById('link-addr').value.trim();
-  if (!confirm(`Anbindung auf „${transport}“${adapter_addr ? ' mit Adapter ' + adapter_addr : ''} umstellen?` +
+  const wlan = transport === 'tcp' || transport === 'tcp+adapter' || transport === 'both';
+  const tcp_dial = wlan ? document.getElementById('link-dial').value.trim() : '';
+  if (!confirm(`Anbindung auf „${transport}“${adapter_addr ? ' mit Adapter ' + adapter_addr : ''}` +
+               `${tcp_dial ? ', Messrahmen ' + tcp_dial + ' anwählen' : ''} umstellen?` +
                (linkCur.restart ? '\n\nDer Stand-PC startet dafür neu.' : ''))) return;
   try {
-    const d = await api('/admin/api/link', {transport, adapter_addr});
+    const d = await api('/admin/api/link', {transport, adapter_addr, tcp_dial});
     if (d.restart) {
       showMsg('msg-link', 'Gespeichert – der Stand-PC startet neu …', 'ok');
       setTimeout(waitForRestart, 4000);
@@ -444,12 +472,16 @@ async function loadSwitch() {
   let cur = `<b>Aktuell</b>Gerät ${devMode ? esc(devMode) : '–'}` +
     (dev.transport && dev.transport.toUpperCase() !== devMode ? ` (gespeichert ${esc(dev.transport.toUpperCase())})` : '') +
     (dev.net_pending ? ' <span style="color:var(--warn)">– Netzwerkänderung offen</span>' : '') +
-    ` · Stand-PC ${esc(SW_LINK[d.link] || d.link)}${d.adapter_addr ? ' · Adapter ' + esc(d.adapter_addr) : ''}`;
+    (dev.tcp_mode ? ` · WLAN-Aufbau ${dev.tcp_mode === 'SERVER' ? 'SERVER (Stand-PC verbindet sich)' : 'CLIENT (Gerät verbindet sich)'}` : '') +
+    ` · Stand-PC ${esc(SW_LINK[d.link] || d.link)}${d.adapter_addr ? ' · Adapter ' + esc(d.adapter_addr) : ''}` +
+    (d.tcp_dial ? ` · wählt ${esc(d.tcp_dial)} an` : '');
   if (dev.wlan === false) cur += '<br><span style="color:var(--dim)">Am Gerät ist kein WLAN eingerichtet (SSID leer) – nur SERIAL möglich.</span>';
   document.getElementById('sw-cur').innerHTML = cur;
   if (!swFormTouched) {
     if (devMode) document.getElementById('sw-target').value = devMode;
     document.getElementById('sw-addr').value = d.adapter_addr || '';
+    if (dev.tcp_mode) document.getElementById('sw-tcp').value = dev.tcp_mode;
+    document.getElementById('sw-dial').value = d.tcp_dial || swDialDefault();
   }
   swRenderJob(d.job);
   swFormChanged();
@@ -474,7 +506,7 @@ function swRenderJob(j) {
   if (!j.finished && swData) swData._wasRunning = true;
 }
 function swFormChanged(touched) {
-  if (touched !== false && document.activeElement && ['sw-target', 'sw-addr'].includes(document.activeElement.id)) swFormTouched = true;
+  if (touched !== false && document.activeElement && ['sw-target', 'sw-addr', 'sw-tcp', 'sw-dial'].includes(document.activeElement.id)) swFormTouched = true;
   if (!swData) return;
   const t = document.getElementById('sw-target').value;
   const a = document.getElementById('sw-addr').value.trim();
@@ -482,12 +514,48 @@ function swFormChanged(touched) {
   const devMode = (dev.transport_active || '').toUpperCase();
   const running = swData.job && !swData.job.finished;
   const needAddr = t !== 'WLAN' || devMode !== 'WLAN';
+  // WLAN-Verbindungsaufbau (Firmware ab 4.30.0)
+  const hasTcp = !!dev.tcp_mode && t !== 'SERIAL';
+  const tm = hasTcp ? document.getElementById('sw-tcp').value : '';
+  const dl = tm === 'SERVER' ? document.getElementById('sw-dial').value.trim() : '';
+  document.getElementById('sw-tcp-row').style.display = hasTcp ? '' : 'none';
+  document.getElementById('sw-tcp-hint').style.display = hasTcp ? '' : 'none';
+  document.getElementById('sw-dial').style.display = tm === 'SERVER' ? '' : 'none';
+  document.getElementById('sw-dial-suggest').style.display = tm === 'SERVER' ? '' : 'none';
+  const sameTcp = !hasTcp || (tm === dev.tcp_mode && dl === (swData.tcp_dial || ''));
+  const chk = swChecks(t, tm || dev.tcp_mode || 'CLIENT');
+  const chkEl = document.getElementById('sw-checks');
+  chkEl.innerHTML = chk.errors.map(e => `<div style="color:var(--err)">✗ ${esc(e)}</div>`).join('') +
+    chk.warnings.map(w => `<div style="color:var(--warn)">⚠ ${esc(w)}</div>`).join('');
+  chkEl.style.display = (chk.errors.length || chk.warnings.length) && !running ? '' : 'none';
   const same = t === devMode && swData.link === ({WLAN: 'tcp', HYBRID: 'tcp+adapter', SERIAL: 'adapter'})[t] &&
-    (!needAddr || a === (swData.adapter_addr || ''));
+    (!needAddr || a === (swData.adapter_addr || '')) && sameTcp;
   document.getElementById('sw-addr').disabled = running;
   document.getElementById('sw-target').disabled = running;
+  document.getElementById('sw-tcp').disabled = running;
+  document.getElementById('sw-dial').disabled = running;
   document.getElementById('sw-suggest').disabled = running || !swData.lane || swData.lane > 50;
-  document.getElementById('sw-go').disabled = running || same || (needAddr && !a);
+  document.getElementById('sw-go').disabled = running || same || (needAddr && !a) || (tm === 'SERVER' && !dl) || chk.errors.length > 0;
+}
+// Pruefungen des Stand-PC fuer Ziel/WLAN-Verbindungsaufbau (SSID, PASS,
+// HOST/PORT, feste IP - transport_switch.go switchChecks)
+function swChecks(target, tcpMode) {
+  const dev = (swData && swData.device) || {};
+  if (target === 'SERIAL' || !dev.checks) return {errors: [], warnings: []};
+  const c = dev.checks[`${target}/${tcpMode}`] || {};
+  return {errors: c.errors || [], warnings: c.warnings || []};
+}
+function swDialDefault() {
+  const dev = (swData && swData.device) || {};
+  const port = dev.listen_port || 1000;
+  if (dev.ip) return `${dev.ip}:${port}`;
+  if (swData && swData.lane && swData.lane <= 50) return `192.168.9.${20 + swData.lane}:${port}`;
+  return '';
+}
+function swDialSuggest() {
+  document.getElementById('sw-dial').value = swDialDefault();
+  swFormTouched = true;
+  swFormChanged(false);
 }
 function swSuggest() {
   if (!swData || !swData.lane) return;
@@ -499,10 +567,17 @@ async function swStart(target) {
   if (target) document.getElementById('sw-target').value = target;
   target = document.getElementById('sw-target').value;
   const adapter_addr = document.getElementById('sw-addr').value.trim();
-  if (!confirm(`Übertragungsweg auf ${target} umstellen?\n\nGerät und Stand-PC starten dabei neu (etwa 1–2 Minuten). ` +
+  const dev = (swData && swData.device) || {};
+  const tcp_mode = dev.tcp_mode && target !== 'SERIAL' ? document.getElementById('sw-tcp').value : '';
+  const tcp_dial = tcp_mode === 'SERVER' ? document.getElementById('sw-dial').value.trim() : '';
+  const tcpTxt = tcp_mode && tcp_mode !== dev.tcp_mode ? `, WLAN-Aufbau ${tcp_mode}${tcp_dial ? ' (' + tcp_dial + ')' : ''}` : '';
+  const chk = swChecks(target, tcp_mode || dev.tcp_mode || 'CLIENT');
+  if (chk.errors.length) { showMsg('msg-sw', chk.errors.join(' · '), 'err'); return; }
+  const warnTxt = chk.warnings.length ? '\n\nAchtung:\n– ' + chk.warnings.join('\n– ') : '';
+  if (!confirm(`Übertragungsweg auf ${target}${tcpTxt} umstellen?${warnTxt}\n\nGerät und Stand-PC starten dabei neu (etwa 1–2 Minuten). ` +
                'Der Stand muss frei sein; währenddessen keine Schüsse.')) return;
   try {
-    const d = await api('/admin/api/transport-switch', {target, adapter_addr});
+    const d = await api('/admin/api/transport-switch', {target, adapter_addr, tcp_mode, tcp_dial});
     swFormTouched = false;
     swData = d; swData._wasRunning = true;
     showMsg('msg-sw', 'Umschaltung läuft – der Fortschritt erscheint unten.', 'ok');
@@ -656,6 +731,7 @@ async function loadKeys() {
   keysFrom425 = r.from_425 || [];
   keysFrom428 = r.from_428 || [];
   keysFrom429 = r.from_429 || [];
+  keysFrom430 = r.from_430 || [];
   renderConfigGroups();
   renderTable('network-table', networkKeys, 'msg-network');
 }
@@ -713,6 +789,7 @@ const NET_FIELD_MAP = {
   SSID:'ssid', PASS:'pass', HOST:'host', PORT:'port', STATIC:'static_ip',
   IP:'ip', GW:'gateway', SUBNET:'subnet', DNS:'dns',
   TRANSPORTMODE:'transport', LINKBAUD:'link_baud', LINKAUTH:'link_auth',
+  TCPMODE:'tcp_mode', LISTENPORT:'listen_port',
 };
 
 function currentConfigValue(key, cfg) {
@@ -754,7 +831,7 @@ function currentNetValue(key, cn) {
   if (!cn) return undefined;
   const field = NET_FIELD_MAP[key];
   const v = field ? cn[field] : undefined;
-  return key === 'TRANSPORTMODE' && v ? String(v).toUpperCase() : v;
+  return (key === 'TRANSPORTMODE' || key === 'TCPMODE') && v ? String(v).toUpperCase() : v;
 }
 
 function esc(s) {
@@ -829,7 +906,8 @@ function renderStatus(s, fillTables) {
   if (cn) {
     html += `<div class="kv"><b>Netzwerk</b>${esc(cn.wifi_ip||'-')} · WLAN-Verbindung zum Stand-PC: ${cn.tcp_connected ? 'ja' : 'nein'}${cn.net_pending ? ' <span style="color:var(--warn)">- Netzwerkaenderung schwebend</span>' : ''}</div>`;
     document.getElementById('net-status').innerHTML =
-      `<b>Aktuelle Netzwerkkonfiguration</b>SSID ${esc(cn.ssid||'-')}, Host ${esc(cn.host)}:${cn.port}, ` +
+      `<b>Aktuelle Netzwerkkonfiguration</b>SSID ${esc(cn.ssid||'-')}, ` +
+      (String(cn.tcp_mode || '').toUpperCase() === 'SERVER' ? `wartet auf Port ${cn.listen_port} (TCPMODE=SERVER), ` : `Host ${esc(cn.host)}:${cn.port}, `) +
       `${cn.static_ip ? 'statisch ' + esc(cn.ip) : 'DHCP'}` +
       (cn.transport != null ? `<br><b>Ausgabeweg</b>${esc(String(cn.transport_active||'').toUpperCase())}` +
         (cn.transport && cn.transport !== cn.transport_active ? ` (gespeichert ${esc(String(cn.transport).toUpperCase())}, wirkt nach Neustart)` : '') +
@@ -844,6 +922,10 @@ function renderStatus(s, fillTables) {
       if (ln.adapter_error && !ln.adapter_connected) t += ` (${esc(ln.adapter_error)})`;
       t += ln.alive_seen ? ` · Lebenszeichen vor ${ln.alive_age_s} s (Nr. ${ln.alive_n}), Gerät erreichbar ${ok(ln.device_reachable)}`
                          : ' · noch kein Lebenszeichen (Gerät auf WLAN, alte Firmware oder Adapter falsch eingestellt)';
+    }
+    if (ln.tcp_dial) {
+      t += ` · Anwahl ${esc(ln.tcp_dial)}: verbunden ${ok(ln.tcp_dial_connected)}`;
+      if (ln.tcp_dial_error && !ln.tcp_dial_connected && !(ln.paths || []).includes('tcp')) t += ` (${esc(ln.tcp_dial_error)})`;
     }
     if (ln.gaps) t += ` · <span style="color:var(--warn)">${ln.gaps} Telegramm(e) fehlen</span>`;
     if (ln.duplicates) t += ` · ${ln.duplicates} doppelte aussortiert`;
@@ -861,7 +943,8 @@ function renderStatus(s, fillTables) {
   if (fillTables) {
     if (cfg) renderConfigGroups();
     // Adapter-Schluessel nur bei Firmware ab 4.23.0 (confignet mit "transport")
-    if (cn) renderTable('network-table', cn.transport == null ? networkKeys.filter(k => !keysFrom423.includes(k.key)) : networkKeys,
+    if (cn) renderTable('network-table', networkKeys.filter(k => !(cn.transport == null && keysFrom423.includes(k.key)) &&
+                                                     !(cn.tcp_mode == null && keysFrom430.includes(k.key))),
                         'msg-network', k => currentNetValue(k, cn));
   }
 }

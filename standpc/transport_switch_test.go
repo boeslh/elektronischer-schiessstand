@@ -38,6 +38,10 @@ type fakeTMDevice struct {
 	adapter  net.Conn
 	log      []string
 	window   time.Duration
+	// WLAN-Server-Modus (Firmware 4.30.0): Geraet wartet auf srvAddr
+	tcpServer, storedSrv, prevSrv bool
+	srvAddr                       string
+	srvLn                         net.Listener
 }
 
 func newFakeTMDevice(t *testing.T, mode, tcpAddr string) *fakeTMDevice {
@@ -45,8 +49,11 @@ func newFakeTMDevice(t *testing.T, mode, tcpAddr string) *fakeTMDevice {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sl, _ := net.Listen("tcp", "127.0.0.1:0")
+	srvAddr := sl.Addr().String()
+	sl.Close()
 	d := &fakeTMDevice{t: t, tcpAddr: tcpAddr, ln: ln, active: mode, stored: mode, ssid: "verein",
-		wifiOK: true, uartOK: true, window: 2 * time.Second}
+		wifiOK: true, uartOK: true, window: 2 * time.Second, srvAddr: srvAddr}
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -72,6 +79,9 @@ func newFakeTMDevice(t *testing.T, mode, tcpAddr string) *fakeTMDevice {
 		if d.adapter != nil {
 			d.adapter.Close()
 		}
+		if d.srvLn != nil {
+			d.srvLn.Close()
+		}
 		d.mu.Unlock()
 	})
 	d.startBoot()
@@ -84,14 +94,19 @@ func (d *fakeTMDevice) startBoot() {
 	b := d.boot
 	d.bootAt = time.Now()
 	d.active = d.stored
+	d.tcpServer = d.storedSrv
 	if d.pending {
 		d.deadline = time.Now().Add(d.window)
 		go d.watchdog(b)
 	}
-	mode := d.active
+	mode, srv := d.active, d.tcpServer
 	d.mu.Unlock()
 	if mode != "SERIAL" {
-		go d.wlan(b)
+		if srv {
+			go d.wlanServer(b)
+		} else {
+			go d.wlan(b)
+		}
 	}
 	if mode != "WLAN" {
 		go d.aliveLoop(b)
@@ -105,7 +120,7 @@ func (d *fakeTMDevice) watchdog(b int) {
 		d.mu.Unlock()
 		return
 	}
-	d.stored, d.pending = d.prev, false
+	d.stored, d.storedSrv, d.pending = d.prev, d.prevSrv, false
 	d.log = append(d.log, "ROLLBACK "+d.prev)
 	d.mu.Unlock()
 	d.reboot()
@@ -117,6 +132,10 @@ func (d *fakeTMDevice) reboot() {
 	// wie die echte Hardware: die WLAN-Verbindung wird beim Neustart nicht
 	// sauber beendet - sie bleibt beim Stand-PC offen, antwortet aber nicht mehr
 	d.tcp = nil
+	if d.srvLn != nil {
+		d.srvLn.Close()
+		d.srvLn = nil
+	}
 	d.mu.Unlock()
 	go func() {
 		time.Sleep(time.Second) // Neustart dauert etwa so lange
@@ -150,6 +169,50 @@ func (d *fakeTMDevice) wlan(b int) {
 			}
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// wlanServer: TCPMODE=SERVER - auf srvAddr warten, neue Verbindung ersetzt
+// die alte, bei jeder Verbindung STATUS (wie die Firmware).
+func (d *fakeTMDevice) wlanServer(b int) {
+	var ln net.Listener
+	for d.alive(b) {
+		l, err := net.Listen("tcp", d.srvAddr)
+		if err == nil {
+			ln = l
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if ln == nil {
+		return
+	}
+	d.mu.Lock()
+	if d.boot != b {
+		d.mu.Unlock()
+		ln.Close()
+		return
+	}
+	d.srvLn = ln
+	d.mu.Unlock()
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		d.mu.Lock()
+		if d.boot != b {
+			d.mu.Unlock()
+			c.Close()
+			return
+		}
+		if d.tcp != nil {
+			d.tcp.Close()
+		}
+		d.tcp = c
+		d.mu.Unlock()
+		sendSigned(c, `{"type":"status","version":"4.30.0","uptime_s":0}`)
+		go d.serveBoot(c, "tcp", b)
 	}
 }
 
@@ -219,8 +282,9 @@ func (d *fakeTMDevice) serveBoot(c net.Conn, path string, b int) {
 					dl = fmt.Sprintf(`,"net_confirm_deadline_s":%d`, left)
 				}
 			}
-			s := fmt.Sprintf(`{"type":"confignet","ssid":%q,"tcp_connected":%v,"transport":%q,"transport_active":%q,"net_pending":%v%s}`,
-				d.ssid, d.tcp != nil, strings.ToLower(d.stored), strings.ToLower(d.active), d.pending, dl)
+			s := fmt.Sprintf(`{"type":"confignet","ssid":%q,"tcp_connected":%v,"transport":%q,"transport_active":%q,"tcp_mode":%q,"listen_port":1000,"net_pending":%v%s}`,
+				d.ssid, d.tcp != nil, strings.ToLower(d.stored), strings.ToLower(d.active),
+				map[bool]string{true: "server", false: "client"}[d.tcpServer], d.pending, dl)
 			trunc := d.active == "HYBRID" && d.pending && dl != ""
 			d.mu.Unlock()
 			if trunc {
@@ -236,10 +300,29 @@ func (d *fakeTMDevice) serveBoot(c net.Conn, path string, b int) {
 			d.mu.Lock()
 			if !d.pending {
 				d.prev, d.pending, d.deadline = d.active, true, time.Time{}
+				d.prevSrv = d.tcpServer
 			}
 			d.stored = v
 			d.mu.Unlock()
 			reply(fmt.Sprintf(`{"type":"ok","set":"transportmode","value":%q,"reboot_required":true}`, v))
+		case strings.HasPrefix(line, "SET TCPMODE="):
+			v := strings.TrimPrefix(line, "SET TCPMODE=")
+			d.mu.Lock()
+			if !d.pending {
+				d.prev, d.pending, d.deadline = d.active, true, time.Time{}
+				d.prevSrv = d.tcpServer
+			}
+			d.storedSrv = v == "SERVER"
+			d.mu.Unlock()
+			reply(fmt.Sprintf(`{"type":"ok","set":"tcpmode","value":%q,"reboot_required":true}`, strings.ToLower(v)))
+		case strings.HasPrefix(line, "SET LISTENPORT="):
+			d.mu.Lock()
+			if !d.pending {
+				d.prev, d.pending, d.deadline = d.active, true, time.Time{}
+				d.prevSrv = d.tcpServer
+			}
+			d.mu.Unlock()
+			reply(`{"type":"ok","set":"listenport","reboot_required":true}`)
 		case line == "REBOOT":
 			d.reboot()
 		case line == "NET CONFIRM":
@@ -289,8 +372,10 @@ type switchHarness struct {
 	onRestart func()
 }
 
-func (h *switchHarness) start(transport, addr string) {
-	cfg := &Config{LaneNo: 2, Transport: transport, AdapterAddr: addr, TCPListen: h.tcpAddr, ShotLogDir: h.dir}
+func (h *switchHarness) start(transport, addr string) { h.startDial(transport, addr, "") }
+
+func (h *switchHarness) startDial(transport, addr, dial string) {
+	cfg := &Config{LaneNo: 2, Transport: transport, AdapterAddr: addr, TCPDial: dial, TCPListen: h.tcpAddr, ShotLogDir: h.dir}
 	link := NewDeviceLink(testPSK)
 	cmds := NewCommandManager(link)
 	state := NewDeviceState()
@@ -338,8 +423,8 @@ func newSwitchHarness(t *testing.T, transport, adapterAddr string) (*switchHarne
 	old := []any{switchDeviceWait, switchModeWait, switchRollback, switchPoll, switchRebootPause, switchRestartFn}
 	switchDeviceWait, switchModeWait, switchRollback = 8*time.Second, 6*time.Second, 6*time.Second
 	switchPoll, switchRebootPause = 100*time.Millisecond, 300*time.Millisecond
-	switchRestartFn = func(ws *WebServer, tr, addr string) error {
-		if err := rewriteConfigLink(h.cfgPath, tr, addr); err != nil {
+	switchRestartFn = func(ws *WebServer, tr, addr, dial string) error {
+		if err := rewriteConfigLink(h.cfgPath, tr, addr, dial); err != nil {
 			return err
 		}
 		go func() {
@@ -351,7 +436,7 @@ func newSwitchHarness(t *testing.T, transport, adapterAddr string) (*switchHarne
 				f()
 			}
 			time.Sleep(300 * time.Millisecond) // Listener freigeben
-			h.start(tr, addr)
+			h.startDial(tr, addr, dial)
 			h.current().loadSwitchJob()
 		}()
 		return nil
@@ -359,7 +444,7 @@ func newSwitchHarness(t *testing.T, transport, adapterAddr string) (*switchHarne
 	t.Cleanup(func() {
 		switchDeviceWait, switchModeWait, switchRollback = old[0].(time.Duration), old[1].(time.Duration), old[2].(time.Duration)
 		switchPoll, switchRebootPause = old[3].(time.Duration), old[4].(time.Duration)
-		switchRestartFn = old[5].(func(*WebServer, string, string) error)
+		switchRestartFn = old[5].(func(*WebServer, string, string, string) error)
 		h.mu.Lock()
 		if h.cancel != nil {
 			h.cancel()
@@ -410,14 +495,14 @@ func runSwitchCase(t *testing.T, fromLink, fromMode, target string) (*switchHarn
 	h.onRestart = dev.dropTCP
 	addr := dev.ln.Addr().String()
 	if fromLink != "tcp" {
-		rewriteConfigLink(h.cfgPath, fromLink, addr)
+		rewriteConfigLink(h.cfgPath, fromLink, addr, "")
 		h.start(fromLink, addr)
 	} else {
 		h.start(fromLink, "")
 	}
 	waitConnected(t, h)
 	time.Sleep(2 * time.Second) // Geraet laeuft schon eine Weile (uptime > 0)
-	if err := h.current().StartTransportSwitch(target, addr, "Test", "tok", time.Now().Add(time.Hour), 0); err != nil {
+	if err := h.current().StartTransportSwitch(target, addr, "", "", "Test", "tok", time.Now().Add(time.Hour), 0); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	return h, dev, waitJob(t, h, 30*time.Second)
@@ -493,7 +578,7 @@ func TestTransportSwitch_NoAdapterRollsBack(t *testing.T) {
 	h.start("tcp", "")
 	waitConnected(t, h)
 	addr := dev.ln.Addr().String()
-	if err := h.current().StartTransportSwitch("SERIAL", addr, "Test", "", time.Time{}, 0); err != nil {
+	if err := h.current().StartTransportSwitch("SERIAL", addr, "", "", "Test", "", time.Time{}, 0); err != nil {
 		t.Fatal(err)
 	}
 	j := waitJob(t, h, 30*time.Second)
@@ -515,19 +600,19 @@ func TestTransportSwitch_Refusals(t *testing.T) {
 	h.start("tcp", "")
 	waitConnected(t, h)
 	ws := h.current()
-	if err := ws.StartTransportSwitch("WLAN", "", "Test", "", time.Time{}, 0); err == nil {
+	if err := ws.StartTransportSwitch("WLAN", "", "", "", "Test", "", time.Time{}, 0); err == nil {
 		t.Fatal("WLAN -> WLAN muss abgelehnt werden")
 	}
-	if err := ws.StartTransportSwitch("SERIAL", "", "Test", "", time.Time{}, 0); err == nil {
+	if err := ws.StartTransportSwitch("SERIAL", "", "", "", "Test", "", time.Time{}, 0); err == nil {
 		t.Fatal("ohne Adapter-Adresse muss abgelehnt werden")
 	}
-	if err := ws.StartTransportSwitch("FOO", "1.2.3.4:1000", "Test", "", time.Time{}, 0); err == nil {
+	if err := ws.StartTransportSwitch("FOO", "1.2.3.4:1000", "", "", "Test", "", time.Time{}, 0); err == nil {
 		t.Fatal("unbekannter Modus")
 	}
 	dev.mu.Lock()
 	dev.pending = true
 	dev.mu.Unlock()
-	if err := ws.StartTransportSwitch("SERIAL", "1.2.3.4:1000", "Test", "", time.Time{}, 0); err == nil || !strings.Contains(err.Error(), "net_pending") {
+	if err := ws.StartTransportSwitch("SERIAL", "1.2.3.4:1000", "", "", "Test", "", time.Time{}, 0); err == nil || !strings.Contains(err.Error(), "net_pending") {
 		t.Fatalf("offene Netzwerkaenderung: %v", err)
 	}
 }
@@ -550,5 +635,170 @@ func TestSalvageTruncatedConfignet(t *testing.T) {
 	case <-ch:
 	default:
 		t.Fatal("Antwort nicht beim wartenden Befehl (corr 9) angekommen")
+	}
+}
+
+func cfgDial(path string) string {
+	var c struct {
+		Dial string `json:"tcp_dial"`
+	}
+	data, _ := os.ReadFile(path)
+	json.Unmarshal(data, &c)
+	return c.Dial
+}
+
+func (d *fakeTMDevice) srvMode() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.tcpServer
+}
+
+// runTCPModeCase: wie runSwitchCase, mit Ziel-TCPMODE und Anwahl-Adresse.
+func runTCPModeCase(t *testing.T, fromLink, fromMode string, fromSrv bool, target, tcpMode string, dial func(*fakeTMDevice) string) (*switchHarness, *fakeTMDevice, *switchJob) {
+	h, _, tcpAddr := newSwitchHarness(t, fromLink, "")
+	dev := newFakeTMDevice(t, fromMode, tcpAddr)
+	h.onRestart = dev.dropTCP
+	dev.mu.Lock()
+	dev.window = 4 * time.Second
+	dev.mu.Unlock()
+	if fromSrv {
+		dev.mu.Lock()
+		dev.storedSrv = true
+		dev.mu.Unlock()
+		dev.reboot()
+		time.Sleep(1200 * time.Millisecond)
+	}
+	addr := dev.ln.Addr().String()
+	startDial := ""
+	if fromSrv {
+		startDial = dev.srvAddr
+	}
+	a := ""
+	if fromLink != "tcp" {
+		a = addr
+	}
+	rewriteConfigLink(h.cfgPath, fromLink, a, startDial)
+	h.startDial(fromLink, a, startDial)
+	waitConnected(t, h)
+	time.Sleep(2 * time.Second)
+	if err := h.current().StartTransportSwitch(target, addr, tcpMode, dial(dev), "Test", "", time.Time{}, 0); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	return h, dev, waitJob(t, h, 40*time.Second)
+}
+
+func TestTransportSwitch_WLANClientToServer(t *testing.T) {
+	h, dev, j := runTCPModeCase(t, "tcp", "WLAN", false, "WLAN", "SERVER", func(d *fakeTMDevice) string { return d.srvAddr })
+	if !j.OK {
+		dev.mu.Lock()
+		t.Logf("Geraet:\n%s", strings.Join(dev.log, "\n"))
+		dev.mu.Unlock()
+		t.Fatalf("Fehler: %s\n%v", j.Error, j.Log)
+	}
+	if !dev.srvMode() {
+		t.Fatal("Geraet nicht im Server-Modus")
+	}
+	if got := cfgDial(h.cfgPath); got != dev.srvAddr || cfgTransport(t, h.cfgPath) != "tcp" {
+		t.Fatalf("Stand-PC tcp_dial %q transport %q", got, cfgTransport(t, h.cfgPath))
+	}
+	dev.mu.Lock()
+	logs := strings.Join(dev.log, "\n")
+	dev.mu.Unlock()
+	if !strings.Contains(logs, "CONFIRMED via tcp") || strings.Contains(logs, "ROLLBACK") {
+		t.Fatalf("Bestaetigung falsch:\n%s", logs)
+	}
+	// danach erreichbar (Stand-PC waehlt an)
+	if h.current().freshConfignet() == nil {
+		t.Fatal("Geraet nach der Umschaltung nicht erreichbar")
+	}
+}
+
+func TestTransportSwitch_WLANServerToClient(t *testing.T) {
+	h, dev, j := runTCPModeCase(t, "tcp", "WLAN", true, "WLAN", "CLIENT", func(*fakeTMDevice) string { return "" })
+	if !j.OK {
+		t.Fatalf("Fehler: %s\n%v", j.Error, j.Log)
+	}
+	if dev.srvMode() {
+		t.Fatal("Geraet noch im Server-Modus")
+	}
+	if got := cfgDial(h.cfgPath); got != "" {
+		t.Fatalf("tcp_dial %q sollte entfernt sein", got)
+	}
+}
+
+func TestTransportSwitch_SERIALtoWLANServer(t *testing.T) {
+	h, dev, j := runTCPModeCase(t, "adapter", "SERIAL", false, "WLAN", "SERVER", func(d *fakeTMDevice) string { return d.srvAddr })
+	if !j.OK {
+		t.Fatalf("Fehler: %s\n%v", j.Error, j.Log)
+	}
+	if m, _ := dev.mode(); m != "WLAN" || !dev.srvMode() {
+		t.Fatalf("Geraet %s server=%v", m, dev.srvMode())
+	}
+	if cfgTransport(t, h.cfgPath) != "tcp" || cfgDial(h.cfgPath) != dev.srvAddr {
+		t.Fatalf("Stand-PC %s/%s", cfgTransport(t, h.cfgPath), cfgDial(h.cfgPath))
+	}
+}
+
+// falsche Adresse: Stand-PC erreicht das Geraet im Server-Modus nicht ->
+// keine Bestaetigung, Ruecksprung auf CLIENT, Stand-PC wie vorher.
+func TestTransportSwitch_ServerWrongAddrRollsBack(t *testing.T) {
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	wrong := l.Addr().String()
+	l.Close()
+	h, dev, j := runTCPModeCase(t, "tcp", "WLAN", false, "WLAN", "SERVER", func(*fakeTMDevice) string { return wrong })
+	if j.OK {
+		t.Fatal("Umschaltung haette fehlschlagen muessen")
+	}
+	if dev.srvMode() {
+		t.Fatal("Geraet nicht zurueckgesprungen")
+	}
+	time.Sleep(time.Second)
+	if cfgDial(h.cfgPath) != "" {
+		t.Fatalf("Stand-PC tcp_dial %q, erwartet wie vorher leer", cfgDial(h.cfgPath))
+	}
+}
+
+func TestSwitchChecks(t *testing.T) {
+	ws := &WebServer{cfg: &Config{TCPListen: ":9206"}}
+	has := func(list []string, sub string) bool {
+		for _, s := range list {
+			if strings.Contains(s, sub) {
+				return true
+			}
+		}
+		return false
+	}
+	// keine SSID: Fehler (WLAN und HYBRID), SERIAL ohne Pruefung
+	e, _ := ws.switchChecks("HYBRID", "", &ConfignetTelegram{})
+	if !has(e, "SSID") {
+		t.Fatalf("SSID leer: %v", e)
+	}
+	if e, w := ws.switchChecks("SERIAL", "", &ConfignetTelegram{}); len(e)+len(w) != 0 {
+		t.Fatalf("SERIAL: %v %v", e, w)
+	}
+	// Stand 6 vom 29.12.: PORT 9201 statt 9206, kein Passwort
+	cn := &ConfignetTelegram{SSID: "kdfb", Host: "127.0.0.1", Port: 9201, StaticIP: 1}
+	e, w := ws.switchChecks("WLAN", "CLIENT", cn)
+	if !has(e, "Port 9201") || !has(e, "9206") {
+		t.Fatalf("Portfehler erwartet: %v", e)
+	}
+	if !has(w, "PASS") {
+		t.Fatalf("Passwort-Warnung erwartet: %v", w)
+	}
+	// Server-Modus: Port egal, DHCP -> Warnung
+	cn.Pass, cn.StaticIP = "****", 0
+	e, w = ws.switchChecks("WLAN", "SERVER", cn)
+	if len(e) != 0 || !has(w, "DHCP") {
+		t.Fatalf("Server-Modus: %v %v", e, w)
+	}
+	// passend eingestellt: nichts
+	cn.Port, cn.StaticIP = 9206, 1
+	if e, w := ws.switchChecks("WLAN", "CLIENT", cn); len(e)+len(w) != 0 {
+		t.Fatalf("ok erwartet: %v %v", e, w)
+	}
+	// fremder HOST: nur Warnung
+	cn.Host = "203.0.113.7"
+	if e, w := ws.switchChecks("WLAN", "CLIENT", cn); len(e) != 0 || !has(w, "HOST") {
+		t.Fatalf("HOST-Warnung erwartet: %v %v", e, w)
 	}
 }

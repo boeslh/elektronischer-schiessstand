@@ -3,7 +3,8 @@
 // Erzeugung der Stand-PC-Konfiguration (standpc/main.go Config).
 //
 // Der Stand-PC laeuft auf diesem Geraet, nimmt die TCP-Verbindung des ESP32
-// per WLAN an und liefert der Anzeige dieselben Endpunkte wie ein externer
+// per WLAN an (bzw. waehlt den Messrahmen im WLAN-Server-Modus selbst an,
+// Firmware ab 4.30.0 TCPMODE=SERVER, "tcp_dial") und liefert der Anzeige dieselben Endpunkte wie ein externer
 // Stand-PC - die App verbindet sich dann mit 127.0.0.1. Jeder Durchgang wird
 // mit Disziplin und Zeitpunkt lokal gespeichert; der Schiessstand-Server kann
 // die Durchgaenge spaeter ueber die Adresse dieses Geraets importieren
@@ -19,7 +20,7 @@ const embeddedUrl = 'http://127.0.0.1:$embeddedHttpPort';
 class StandPcHost {
   static const _ch = MethodChannel('de.schiessstand.standanzeige/standpc');
 
-  static String config({required int laneNo, required int espPort, required String psk, String adapter = ''}) {
+  static String config({required int laneNo, required int espPort, required String psk, String adapter = '', String frame = ''}) {
     return const JsonEncoder.withIndent('  ').convert({
       'lane_no': laneNo,
       'standalone': true,
@@ -27,6 +28,8 @@ class StandPcHost {
       'transport': adapter.trim().isEmpty ? 'tcp' : 'tcp+adapter',
       if (adapter.trim().isNotEmpty) 'adapter_addr': adapter.trim(),
       'tcp_listen': ':$espPort',
+      // Messrahmen im WLAN-Server-Modus anwaehlen (tcp.go)
+      if (frame.trim().isNotEmpty) 'tcp_dial': frame.trim(),
       // auf allen Schnittstellen: der Server holt die Durchgaenge ueber das
       // WLAN ab und kann Disziplinen uebertragen
       'http_listen': ':$embeddedHttpPort',
@@ -50,8 +53,10 @@ class StandPcHost {
     });
   }
 
-  static Future<void> start({required int laneNo, required int espPort, required String psk, String adapter = ''}) =>
-      _ch.invokeMethod('start', {'config': config(laneNo: laneNo, espPort: espPort, psk: psk, adapter: adapter)});
+  static Future<void> start(
+          {required int laneNo, required int espPort, required String psk, String adapter = '', String frame = ''}) =>
+      _ch.invokeMethod('start',
+          {'config': config(laneNo: laneNo, espPort: espPort, psk: psk, adapter: adapter, frame: frame)});
 
   static Future<void> stop() => _ch.invokeMethod('stop');
 

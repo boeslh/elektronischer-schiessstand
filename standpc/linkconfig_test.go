@@ -14,7 +14,7 @@ func TestRewriteConfigLink(t *testing.T) {
 	if err := os.WriteFile(p, []byte(orig), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := rewriteConfigLink(p, "tcp+adapter", "192.168.9.75:1000"); err != nil {
+	if err := rewriteConfigLink(p, "tcp+adapter", "192.168.9.75:1000", ""); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(p)
@@ -32,7 +32,7 @@ func TestRewriteConfigLink(t *testing.T) {
 		t.Fatalf("Dateirechte geaendert: %v", st.Mode().Perm())
 	}
 	// leere Adresse entfernt den Eintrag wieder
-	if err := rewriteConfigLink(p, "tcp", ""); err != nil {
+	if err := rewriteConfigLink(p, "tcp", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = os.ReadFile(p)
