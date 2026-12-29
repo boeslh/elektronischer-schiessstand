@@ -26,6 +26,11 @@
 //	                Urkunden-Vorlagen und Schriften (ms_vorlagen, ms_fonts),
 //	                Mannschaftsklassen-Zuordnung (ms_klassen_map)
 //	konfigurationen lanes, devices, calibrations, simulator_configs
+//	preisschiessen  Preisschiessen und Vereinsabend-Saisons komplett
+//	                (preisschiessen, ps_* ohne die momentanen Stand-
+//	                Zuweisungen ps_lane_pending/ps_lane_selfservice) samt
+//	                den Durchgaengen ihrer Scheiben (sessions, shots) und
+//	                den Teilnehmern (shooters)
 //
 // Konsistenz: shooters/teams/events/starters werden auch OHNE eigene
 // Kategorie automatisch als referenzierte Teilmenge mitgenommen, wenn
@@ -61,13 +66,14 @@ type CategorySelection struct {
 	Ergebnisse      bool
 	Konfigurationen bool
 	Meisterschaften bool
+	Preisschiessen  bool
 	DateFrom        time.Time
 	DateTo          time.Time // exklusiv (naechster Tag nach dem gewaehlten 'Bis')
 }
 
 func (sel CategorySelection) empty() bool {
 	return !sel.Stammdaten && !sel.Disziplinen && !sel.Wettkaempfe &&
-		!sel.Ergebnisse && !sel.Konfigurationen && !sel.Meisterschaften
+		!sel.Ergebnisse && !sel.Konfigurationen && !sel.Meisterschaften && !sel.Preisschiessen
 }
 
 // Abgeleitete "wird uebertragen"-Flags fuer die zusammenhaengenden Tabellen -
@@ -79,18 +85,34 @@ type transferPlan struct {
 	savedAuswertungen, starters  bool
 	sessionsShots                bool
 	ms                           bool // Meisterschaften komplett
+	ps                           bool // Preisschiessen/Vereinsabend-Saisons komplett
 	pruneTeams, pruneShooters    bool
+}
+
+// psTransferTables: Tabellen der Kategorie Preisschiessen. Nicht dabei:
+// ps_lane_pending/ps_lane_selfservice (welcher Teilnehmer gerade an welchem
+// Stand wartet - gilt nur fuer die Quell-Anlage).
+var psTransferTables = []string{
+	"preisschiessen", "ps_anzeige_config", "ps_auswertung_status", "ps_gewinne",
+	"ps_teilnehmer", "ps_guthaben_buchungen", "ps_kaeufe", "ps_kauf_scheiben",
+	"ps_scheiben", "ps_scheibe_classes", "ps_scheibe_clubs", "ps_scheibe_requires_set",
+	"ps_sets", "ps_set_classes", "ps_set_items",
+	"ps_verein_punkte_zeitraum", "ps_verein_teilnahme",
+	"ps_wertungen", "ps_wertung_ergebnisse", "ps_wertung_punkte_ring", "ps_wertung_punkte_teiler", "ps_wertung_scheiben",
 }
 
 func planFor(sel CategorySelection) transferPlan {
 	var p transferPlan
 	p.ms = sel.Meisterschaften
-	p.sessionsShots = sel.Ergebnisse || p.ms
+	p.ps = sel.Preisschiessen
+	p.sessionsShots = sel.Ergebnisse || p.ms || p.ps
 	p.starters = sel.Wettkaempfe || sel.Ergebnisse || p.ms
 	p.events = p.starters
 	p.teams = sel.Stammdaten || p.starters
 	p.shooters = sel.Stammdaten || p.starters || p.sessionsShots
-	p.teamMembers = p.teams || p.shooters
+	// Mannschaftsmitglieder nur zusammen mit Mannschaften (Preisschiessen
+	// allein bringt Teilnehmer, aber keine Mannschaften mit)
+	p.teamMembers = p.teams
 	p.compParticipants = p.events
 	p.savedAuswertungen = p.events
 	p.pruneTeams = p.teams && !sel.Stammdaten
@@ -140,6 +162,9 @@ func tablesForSelection(sel CategorySelection) []string {
 	if sel.Konfigurationen {
 		t = append(t, "lanes", "devices", "calibrations", "simulator_configs")
 	}
+	if p.ps {
+		t = append(t, psTransferTables...)
+	}
 	return t
 }
 
@@ -178,6 +203,8 @@ type TransferSummary struct {
 	// nur beim Loeschen von Ergebnissen (delete-selection.go detachResults)
 	Spiele     *int `json:"spiele,omitempty"`
 	PSScheiben *int `json:"ps_scheiben_zurueckgesetzt,omitempty"`
+	// Preisschiessen und Vereinsabend-Saisons (Kategorie Preisschiessen)
+	Preisschiessen *int `json:"preisschiessen,omitempty"`
 	// nur beim Import: schon vorhandene Eintraege (gleicher Schluessel),
 	// die nicht erneut eingefuegt wurden
 	Vorhanden *int `json:"vorhanden_uebersprungen,omitempty"`
@@ -217,6 +244,13 @@ func countStaging(ctx context.Context, stage *pgx.Conn, sel CategorySelection) (
 	}
 	if sel.Konfigurationen {
 		s.Lanes = &lanes
+	}
+	if p.ps {
+		var n int
+		if err := stage.QueryRow(ctx, `SELECT count(*) FROM preisschiessen`).Scan(&n); err != nil {
+			return TransferSummary{}, err
+		}
+		s.Preisschiessen = &n
 	}
 	return s, nil
 }
@@ -403,6 +437,76 @@ func (a *APIServer) skipExistingInStaging(ctx context.Context, stage *pgx.Conn, 
 	return total, restoreStagingFKs(ctx, stage, fks)
 }
 
+// skipExistingPSInStaging entfernt in der Wegwerf-DB alle Preisschiessen,
+// die es in der Live-DB schon gibt (gleiche ID), samt allem, was an ihnen
+// haengt (per CASCADE) und den Durchgaengen ihrer Scheiben. Hat die Live-DB
+// ein "aktuelles" Preisschiessen, verlieren die importierten diese
+// Kennzeichnung (es darf nur eines geben). Liefert die Zahl der
+// ausgelassenen Preisschiessen.
+func (a *APIServer) skipExistingPSInStaging(ctx context.Context, stage *pgx.Conn) (int, error) {
+	var live []string
+	rows, err := a.store.pool.Query(ctx, `SELECT id::text FROM preisschiessen`)
+	if err != nil {
+		return 0, fmt.Errorf("vorhandene Preisschießen: %w", err)
+	}
+	for rows.Next() {
+		var id string
+		rows.Scan(&id)
+		live = append(live, id)
+	}
+	rows.Close()
+	var liveAktuell bool
+	if err := a.store.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM preisschiessen WHERE aktuell)`).Scan(&liveAktuell); err != nil {
+		return 0, err
+	}
+
+	tx, err := stage.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	n := 0
+	if len(live) > 0 {
+		if _, err := tx.Exec(ctx, `CREATE TEMP TABLE skip_ps_sessions ON COMMIT DROP AS
+			SELECT DISTINCT session_id AS id FROM ps_kauf_scheiben
+			WHERE session_id IS NOT NULL AND preisschiessen_id::text = ANY($1)`, live); err != nil {
+			return 0, fmt.Errorf("vorhandene Preisschießen auslassen: %w", err)
+		}
+		// erst die Teilnehmer (Kaeufe verweisen ohne CASCADE auf Scheiben)
+		if _, err := tx.Exec(ctx, `DELETE FROM ps_teilnehmer WHERE preisschiessen_id::text = ANY($1)`, live); err != nil {
+			return 0, fmt.Errorf("vorhandene Preisschießen auslassen: %w", err)
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM preisschiessen WHERE id::text = ANY($1)`, live)
+		if err != nil {
+			return 0, fmt.Errorf("vorhandene Preisschießen auslassen: %w", err)
+		}
+		n = int(tag.RowsAffected())
+		for _, q := range []string{
+			`ALTER TABLE shots DISABLE TRIGGER trg_shots_no_delete`,
+			`ALTER TABLE audit_log DISABLE TRIGGER USER`,
+			`UPDATE sessions SET continued_from = NULL WHERE continued_from IN (SELECT id FROM skip_ps_sessions)`,
+			`UPDATE sessions SET stechen_of = NULL WHERE stechen_of IN (SELECT id FROM skip_ps_sessions)`,
+			`UPDATE shots SET scored_for_session = NULL WHERE scored_for_session IN (SELECT id FROM skip_ps_sessions)`,
+			`DELETE FROM audit_log WHERE session_id IN (SELECT id FROM skip_ps_sessions)
+				OR shot_id IN (SELECT id FROM shots WHERE session_id IN (SELECT id FROM skip_ps_sessions))`,
+			`DELETE FROM shots WHERE session_id IN (SELECT id FROM skip_ps_sessions)`,
+			`DELETE FROM sessions WHERE id IN (SELECT id FROM skip_ps_sessions)`,
+			`ALTER TABLE shots ENABLE TRIGGER trg_shots_no_delete`,
+			`ALTER TABLE audit_log ENABLE TRIGGER USER`,
+		} {
+			if _, err := tx.Exec(ctx, q); err != nil {
+				return 0, fmt.Errorf("vorhandene Preisschießen auslassen: %w", err)
+			}
+		}
+	}
+	if liveAktuell {
+		if _, err := tx.Exec(ctx, `UPDATE preisschiessen SET aktuell = false WHERE aktuell`); err != nil {
+			return 0, err
+		}
+	}
+	return n, tx.Commit(ctx)
+}
+
 // isDataOnlyDump: true, wenn das Archiv keine Tabellendefinitionen enthaelt
 // (selektiver Export, dumpTables mit --data-only).
 func isDataOnlyDump(ctx context.Context, pgRestore, path string) (bool, error) {
@@ -527,6 +631,12 @@ func exportBaseFilename(sel CategorySelection) string {
 	if sel.Konfigurationen {
 		parts = append(parts, "konfigurationen")
 	}
+	if sel.Meisterschaften {
+		parts = append(parts, "meisterschaften")
+	}
+	if sel.Preisschiessen {
+		parts = append(parts, "preisschiessen")
+	}
 	label := strings.Join(parts, "-")
 	if label == "" {
 		label = "export"
@@ -576,6 +686,18 @@ func (a *APIServer) importSelection(ctx context.Context, sourcePath string, sel 
 	if err != nil {
 		return summary, err
 	}
+	// Preisschiessen, die es im Ziel schon gibt, komplett (mit ihren
+	// Durchgaengen) auslassen - sonst braechen deren Durchgaenge den Import ab
+	skippedPS := 0
+	if sel.Preisschiessen {
+		if skippedPS, err = a.skipExistingPSInStaging(ctx, stage); err != nil {
+			return summary, err
+		}
+		if summary.Preisschiessen != nil {
+			n := *summary.Preisschiessen - skippedPS
+			summary.Preisschiessen = &n
+		}
+	}
 	// Schon vorhandene Eintraege nicht erneut einfuegen (der Import ergaenzt,
 	// ersetzt nichts) - ausser Ergebnissen: bereits vorhandene Durchgaenge
 	// bedeuten "schon importiert" und brechen weiterhin ab.
@@ -583,6 +705,7 @@ func (a *APIServer) importSelection(ctx context.Context, sourcePath string, sel 
 	if err != nil {
 		return summary, err
 	}
+	skipped += skippedPS
 	if skipped > 0 {
 		summary.Vorhanden = &skipped
 	}
@@ -700,6 +823,9 @@ func pruneStagingDB(ctx context.Context, conn *pgx.Conn, sel CategorySelection) 
 		if p.ms {
 			keep = append(keep, isMS("event_id"))
 		}
+		if p.ps {
+			keep = append(keep, "id IN (SELECT session_id FROM ps_kauf_scheiben WHERE session_id IS NOT NULL)")
+		}
 		var args []any
 		if sel.Ergebnisse {
 			args = []any{sel.DateFrom, sel.DateTo}
@@ -727,6 +853,16 @@ func pruneStagingDB(ctx context.Context, conn *pgx.Conn, sel CategorySelection) 
 		msTeams = "ms_disziplin_id IS NOT NULL"
 	}
 
+	// Mitglieder der Starts nur, wenn die Starts mit uebertragen werden
+	starterShooters := ""
+	if p.starters {
+		starterShooters = " UNION SELECT shooter_id FROM starters"
+	}
+	psShooters := ""
+	if p.ps {
+		psShooters = " UNION SELECT shooter_id FROM ps_teilnehmer"
+	}
+
 	type step struct {
 		label string
 		run   bool
@@ -752,9 +888,11 @@ func pruneStagingDB(ctx context.Context, conn *pgx.Conn, sel CategorySelection) 
 		{"teams", p.pruneTeams, `DELETE FROM teams WHERE
 			id NOT IN (SELECT team_id FROM starters WHERE team_id IS NOT NULL)
 			AND NOT (` + msTeams + ` AND ` + fmt.Sprint(p.ms) + `)`, nil},
+		// Starts, die nicht uebertragen werden (z. B. nur Preisschiessen),
+		// halten in der Wegwerf-DB sonst ihre Mitglieder fest
+		{"starters (nicht übertragen)", p.pruneShooters && !p.starters, `DELETE FROM starters`, nil},
 		{"shooters", p.pruneShooters, `DELETE FROM shooters WHERE id NOT IN (
-			SELECT shooter_id FROM sessions WHERE shooter_id IS NOT NULL
-			UNION SELECT shooter_id FROM starters)`, nil},
+			SELECT shooter_id FROM sessions WHERE shooter_id IS NOT NULL` + starterShooters + psShooters + `)`, nil},
 		// (Meisterschafts-Angaben, -Disziplinen, -Durchgaenge und deren
 		// Mannschaften folgen per CASCADE)
 		{"events", p.events, `DELETE FROM events WHERE ` + dropCat("id") + ` AND id NOT IN (
@@ -780,22 +918,28 @@ func pruneStagingDB(ctx context.Context, conn *pgx.Conn, sel CategorySelection) 
 // detachStagingDB loest in der Wegwerf-DB alle Verweise, die das Zuschneiden
 // sonst per Fremdschluessel blockieren wuerden:
 //
-//   - Preisschiessen (preisschiessen, ps_*) und Spiele (spiel*) werden nie
-//     uebertragen, verweisen aber auf sessions/shots/shooters (z. B.
-//     ps_kauf_scheiben.session_id, ps_teilnehmer.shooter_id) - sie werden hier
-//     komplett geleert. Keine uebertragene Tabelle verweist auf sie, das
-//     CASCADE bleibt also innerhalb dieser Gruppe.
+//   - Spiele (spiel*) werden nie uebertragen, Preisschiessen (preisschiessen,
+//     ps_*) nur mit der Kategorie Preisschiessen; sie verweisen aber auf
+//     sessions/shots/shooters (z. B. ps_kauf_scheiben.session_id,
+//     ps_teilnehmer.shooter_id) - nicht uebertragene werden hier komplett
+//     geleert. Keine andere uebertragene Tabelle verweist auf sie, das
+//     CASCADE bleibt also innerhalb dieser Gruppe. Die Stand-Zuweisungen
+//     (ps_lane_pending/ps_lane_selfservice) werden immer geleert.
 //   - Selbstverweise auf Sessions ausserhalb des Zeitraums (Fortsetzung,
 //     Stechen, "gewertet fuer") werden auf NULL gesetzt - die Sessions im
 //     Zeitraum bleiben vollstaendig, nur der Bezug auf eine nicht
 //     mitexportierte Session entfaellt.
 func detachStagingDB(ctx context.Context, tx pgx.Tx, p transferPlan, sel CategorySelection) error {
 	var list *string
+	// Kategorie Preisschiessen gewaehlt: nur die Stand-Zuweisungen leeren
+	cond := `(tablename = 'preisschiessen' OR tablename LIKE 'ps\_%' OR tablename LIKE 'spiel%')`
+	if p.ps {
+		cond = `(tablename IN ('ps_lane_pending', 'ps_lane_selfservice') OR tablename LIKE 'spiel%')`
+	}
 	if err := tx.QueryRow(ctx, `
 		SELECT string_agg(format('%I', tablename), ', ')
 		FROM pg_tables
-		WHERE schemaname = 'public'
-		  AND (tablename = 'preisschiessen' OR tablename LIKE 'ps\_%' OR tablename LIKE 'spiel%')`,
+		WHERE schemaname = 'public' AND `+cond,
 	).Scan(&list); err != nil {
 		return fmt.Errorf("Zuschneiden (Preisschiessen/Spiele ermitteln): %w", err)
 	}
@@ -843,6 +987,8 @@ func parseCategorySelection(categories []string, dateFrom, dateTo string) (Categ
 			sel.Konfigurationen = true
 		case "meisterschaften":
 			sel.Meisterschaften = true
+		case "preisschiessen":
+			sel.Preisschiessen = true
 		default:
 			return sel, errBadRequest("unbekannte Kategorie: " + c)
 		}

@@ -35,6 +35,10 @@
   td.num{text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}
   td.actions{white-space:nowrap;text-align:right}
   td.actions>*{margin-left:6px}
+  tr.fresh td{background:#1a3a2a}
+  #backups-area td:first-child{word-break:break-all}
+  #backups-area td:nth-child(2),#backups-area td:nth-child(3){white-space:nowrap}
+  #backups-area td.actions>*{margin-left:4px;padding-left:9px;padding-right:9px}
 
   .btn{background:var(--acc);border:none;border-radius:6px;color:#0d1a16;
        font-size:13px;font-weight:600;padding:8px 18px;cursor:pointer;transition:opacity .15s;text-decoration:none;display:inline-block}
@@ -88,8 +92,8 @@
   <div class="section">
     <div class="hint">
       Sichert die komplette Datenbank (alle Stände, Stammdaten, Ergebnisse) als
-      Datei auf dem Server. Backups liegen außerhalb des Programmverzeichnisses
-      und werden hier aufgelistet.
+      Datei auf dem Server. Backups und Export-Dateien liegen außerhalb des
+      Programmverzeichnisses und werden hier aufgelistet, die neueste zuerst.
     </div>
     <div class="toolbar">
       <button type="button" class="btn" id="btn-backup" onclick="createBackup()">Jetzt sichern</button>
@@ -121,6 +125,13 @@
       Zeitraum) sowie die Urkunden-Vorlagen und Schriften. "Wettkämpfe" und
       "Ergebnisse" enthalten keine Meisterschaften.
     </div>
+    <div class="hint">
+      "Preisschießen / Vereinsabende" umfasst alle Preisschießen und
+      Vereinsabend-Saisons komplett - Teilnehmer (die Mitglieder kommen mit),
+      Kasse und Guthaben, Scheiben, Sets, Wertungen, Gewinne und die Durchgänge
+      der geschossenen Scheiben (ohne Zeitraum). Nicht dabei ist, welcher
+      Teilnehmer gerade an welchem Stand wartet.
+    </div>
     <div class="cat-group" id="exp-cats"></div>
     <div class="toolbar">
       <button type="button" class="btn" id="btn-export" onclick="runExport()">Exportieren</button>
@@ -136,7 +147,8 @@
       zurück und fügt sie zusätzlich zu den aktuellen Live-Daten ein - ersetzt
       nichts Bestehendes: schon vorhandene Mitglieder, Wettkämpfe, Disziplinen
       usw. bleiben, wie sie sind. Sind Ergebnisse des Zeitraums schon vorhanden,
-      wird der Import ganz abgebrochen (nichts doppelt).
+      wird der Import ganz abgebrochen (nichts doppelt). Ein Preisschießen bzw.
+      eine Vereinsabend-Saison, die es schon gibt, wird komplett übersprungen.
       Werden Ergebnisse gewählt, werden die dazugehörigen Mitglieder,
       Mannschaften und Wettkämpfe automatisch mit übernommen, auch wenn diese
       Bereiche nicht separat angehakt sind.
@@ -174,7 +186,9 @@
       bleiben sollen), wird die Löschung komplett abgebrochen - es wird dann nichts
       verändert. "Meisterschaften" löscht alle Meisterschaften samt Planung und
       Ergebnissen (Urkunden-Vorlagen bleiben); "Wettkämpfe" und "Ergebnisse"
-      lassen Meisterschaften unangetastet. Nur durchführen, wenn gerade kein Schießbetrieb läuft.
+      lassen Meisterschaften unangetastet. "Preisschießen / Vereinsabende" löscht
+      alle Preisschießen und Vereinsabend-Saisons mit Teilnehmern, Kasse, Scheiben,
+      Wertungen und den Durchgängen ihrer Scheiben. Nur durchführen, wenn gerade kein Schießbetrieb läuft.
     </div>
     <div class="cat-group" id="del-cats"></div>
     <div style="display:flex;gap:10px;align-items:center">
@@ -193,6 +207,9 @@
       Benutzerrollen bleiben erhalten. Von den Disziplinen bleiben nur die mit einer
       vorhandenen DSB-Regelnummer (Format "1.10") kleiner als der unten angegebenen
       Schwelle erhalten - alle anderen (auch ohne Regelnummer) werden mitgelöscht.
+      Fehlen danach Sportklassen oder die Standard-Disziplinen (DSB 1.10, 1.11, 2.10,
+      2.11), werden sie aus den Grunddaten wieder ergänzt - mit denselben
+      internen Kennungen wie bei einer Neuinstallation.
       Vor dem Zurücksetzen wird automatisch ein Sicherheits-Backup angelegt.
       Nur durchführen, wenn gerade kein Schießbetrieb läuft.
     </div>
@@ -244,6 +261,7 @@ function fmtDate(iso) {
 }
 
 // ─── Backups laden/anzeigen ─────────────────────────────────────────────────
+let freshBackup = ''; // zuletzt erzeugte/hochgeladene Datei (hervorgehoben)
 async function loadBackups() {
   document.getElementById('backups-area').innerHTML = '<div style="color:var(--dim);font-size:13px">Lade…</div>';
   try {
@@ -264,7 +282,7 @@ function renderBackups(backups) {
     </tr></thead><tbody>`;
     for (const b of backups) {
       const enc = encodeURIComponent(b.filename);
-      html += `<tr>
+      html += `<tr${b.filename === freshBackup ? ' class="fresh"' : ''}>
         <td>${esc(b.filename)}</td>
         <td class="num">${fmtSize(b.size_bytes)}</td>
         <td style="color:var(--dim)">${fmtDate(b.created_at)}</td>
@@ -272,6 +290,7 @@ function renderBackups(backups) {
           <a class="btn-sec" href="/api/admin/backups/${enc}/download">Herunterladen</a>
           <button type="button" class="btn-sec" onclick="renameBackup('${esc(b.filename)}')">Umbenennen</button>
           <button type="button" class="btn-danger" onclick="restoreServerBackup('${esc(b.filename)}')">Wiederherstellen</button>
+          <button type="button" class="btn-sec" data-fn="${esc(b.filename)}" onclick="deleteBackup(this.dataset.fn)" title="Datei vom Server löschen">Löschen</button>
         </td>
       </tr>`;
     }
@@ -295,7 +314,7 @@ const CATEGORIES = [
   {id: 'ergebnisse', label: 'Ergebnisse', dates: true},
   {id: 'konfigurationen', label: 'Konfigurationen'},
   {id: 'meisterschaften', label: 'Meisterschaften'},
-  {id: 'preisschiessen', label: 'Preisschießen', disabled: true},
+  {id: 'preisschiessen', label: 'Preisschießen / Vereinsabende'},
 ];
 
 function renderCategoryGroup(prefix, excludeIds) {
@@ -340,6 +359,7 @@ function summaryRows(s) {
   return [
     ['Mitglieder', s.shooters], ['Vereine', s.clubs], ['Mannschaften', s.teams],
     ['Disziplinen', s.disciplines], ['Wettkämpfe', s.events],
+    ['Preisschießen / Vereinsabend-Saisons', s.preisschiessen],
     ['Sessions', s.sessions], ['Schüsse', s.shots], ['Stände', s.lanes],
     ['Spiele gelöscht', s.spiele], ['Preisschießen-Scheiben auf „nicht geschossen“', s.ps_scheiben_zurueckgesetzt],
     ['schon vorhanden, übersprungen', s.vorhanden_uebersprungen],
@@ -369,7 +389,9 @@ async function runExport() {
     const j = await resp.json();
     if (!resp.ok) throw new Error(j.error || resp.statusText);
     msgEl.innerHTML = `<div class="msg ok"><strong>&#10003; Export erfolgreich: ${esc(j.filename)}</strong>
+      <a class="btn-sec" style="margin-left:10px" href="/api/admin/backups/${encodeURIComponent(j.filename)}/download">Herunterladen</a>
       <table style="margin-top:8px">${summaryRows(j.summary)}</table></div>`;
+    freshBackup = j.filename;
     await loadBackups();
   } catch(e) {
     msgEl.innerHTML = `<div class="msg err">Fehler: ${esc(e.message)}</div>`;
@@ -393,6 +415,7 @@ async function onImportFileSelected(e) {
     const j = await resp.json();
     if (!resp.ok) throw new Error(j.error || resp.statusText);
     importUploadedFilename = j.filename;
+    freshBackup = j.filename;
     statusEl.textContent = `Hochgeladen als "${j.filename}" - wird als Quelle verwendet.`;
     await loadBackups();
     document.getElementById('sel-import-backup').value = j.filename;
@@ -520,7 +543,9 @@ async function createBackup() {
     const resp = await fetch('/api/admin/backups', {method: 'POST'});
     const j = await resp.json();
     if (!resp.ok) throw new Error(j.error || resp.statusText);
-    msgEl.innerHTML = `<div class="msg ok">&#10003; Backup ${esc(j.filename)} erstellt.</div>`;
+    msgEl.innerHTML = `<div class="msg ok">&#10003; Backup ${esc(j.filename)} erstellt.
+      <a class="btn-sec" style="margin-left:10px" href="/api/admin/backups/${encodeURIComponent(j.filename)}/download">Herunterladen</a></div>`;
+    freshBackup = j.filename;
     await loadBackups();
   } catch(e) {
     msgEl.innerHTML = `<div class="msg err">Fehler: ${esc(e.message)}</div>`;
@@ -530,6 +555,20 @@ async function createBackup() {
 }
 
 // ─── Umbenennen ──────────────────────────────────────────────────────────────
+async function deleteBackup(filename) {
+  if (!confirm(`Datei "${filename}" endgültig vom Server löschen?\n\nDas lässt sich nicht rückgängig machen – vorher ggf. herunterladen.`)) return;
+  const msgEl = document.getElementById('backup-msg');
+  try {
+    const resp = await fetch(`/api/admin/backups/${encodeURIComponent(filename)}`, {method: 'DELETE'});
+    const j = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(j.error || resp.statusText);
+    msgEl.innerHTML = `<div class="msg ok">&#10003; "${esc(filename)}" gelöscht.</div>`;
+    await loadBackups();
+  } catch(e) {
+    msgEl.innerHTML = `<div class="msg err">Fehler: ${esc(e.message)}</div>`;
+  }
+}
+
 async function renameBackup(filename) {
   const suggested = filename.replace(/\.dump$/, '');
   const input = prompt('Neuer Name für dieses Backup:', suggested);

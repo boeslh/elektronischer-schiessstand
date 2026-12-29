@@ -11,7 +11,7 @@ Module verwenden. Die Seite hat fünf Reiter:
 | **Vereine** | Vereine mit Zuordnung zum Gau, CSV-Import |
 | **Mitglieder** | Schützen mit Verein, Geburtsdatum, Passnummer, Sportklasse, Kontaktdaten (u. a. E-Mail für den Ergebnisversand), CSV-Import |
 | **Mannschaften** | Mannschaften eines Vereins mit ihren Mitgliedern (für Wettkämpfe) |
-| **Sportklassen** | Klassen wie Herren I, Damen II, Jugend; Zuordnung nach Alter |
+| **Sportklassen** | Klassen wie Herren I, Damen II, Jugend; Zuordnung nach Alter; CSV-Import aus dem Verwaltungstool und **CSV-Export** im selben Format (ISO-8859-1, Semikolon, Spalten KLASSENNR, KLASSE, KlasseKURZ, ALTERVON, ALTERBIS, TYP, KLASSENTYP). Werden Ergebnisse, Wettkämpfe oder Preisschießen auf eine andere Anlage übertragen, die Sportklassen stattdessen mit dem Bereich *Disziplinen* in [Import/Export](08-verwaltung.md#importexport) übertragen – nur dann behalten sie ihre interne Kennung, auf die Starts und Teilnehmer verweisen |
 
 ![Mitglieder](bilder/stammdaten-mitglieder.png)
 

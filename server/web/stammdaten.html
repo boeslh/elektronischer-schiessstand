@@ -449,7 +449,7 @@ form input:focus, form select:focus { outline: none; border-color: #e94560; }
   <!-- Import -->
   <div class="card import-card">
     <h2 onclick="toggleClassImport()">
-      CSV-Import Sportklassen
+      CSV-Import / -Export Sportklassen
       <span class="toggle" id="skimport-toggle">▼ öffnen</span>
     </h2>
     <div class="import-body" id="skimport-body">
@@ -459,6 +459,10 @@ form input:focus, form select:focus { outline: none; border-color: #e94560; }
         ALTERVON, ALTERBIS, TYP (0=Kugel/1=Bogen/2=Kugel Auflage), KLASSENTYP
         (Geschlecht: 1=männlich/0=weiblich). Vorhandene Klassen werden anhand
         der Klassennummer aktualisiert.
+      </p>
+      <p style="font-size:.83rem;color:#a0a0c0;margin-bottom:10px">
+        <a class="btn-edit" href="/api/shooter-classes/export.csv" style="text-decoration:none;display:inline-block;padding:6px 12px">Sportklassen als CSV exportieren</a>
+        <span style="margin-left:8px">alle Sportklassen in genau diesem Format – lässt sich hier wieder importieren.</span>
       </p>
       <div class="file-row">
         <input type="file" id="skimport-file" accept=".csv" onchange="parseShooterClassCSV()">

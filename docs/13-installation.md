@@ -214,6 +214,14 @@ Eine Übersicht aller Verbindungen zeigt das Diagramm in
 4. [Import/Export](08-verwaltung.md#importexport): ein erstes Backup
    anlegen.
 
+Eine neue Datenbank enthält schon die **Sportklassen** und die
+**Disziplinen** nach DSB 1.10, 1.11, 2.10 und 2.11 (LG/LP-20, -40,
+Auflage), auf jeder Anlage mit denselben internen Kennungen.
+Ergebnisse, Wettkämpfe und Preisschießen lassen sich dadurch per
+Import/Export zwischen Anlagen übertragen. Sportklassen deshalb auf einer
+neuen Anlage nicht zusätzlich per CSV importieren, wenn später Daten
+übertragen werden sollen.
+
 ## Stände einrichten
 
 Jeder Stand besteht aus einer **Messplatine** (ESP32 im Kugelfang), einem

@@ -324,17 +324,21 @@ if $INSTALL_SERVER; then
     [[ -n "${EXISTING_LISTEN}" ]] && DEFAULT_SERVER_LISTEN="${EXISTING_LISTEN}"
   fi
   DB_PASSWORD="$(ask_val "Passwort fuer die Datenbankrolle 'schiessstand'" "${DEFAULT_DB_PASSWORD}")"
-  if ! sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='schiessstand'" | grep -q 1; then
+  # psql als postgres aus "/" starten: sonst meldet psql bei jedem Aufruf
+  # 'could not change directory to "<Installationsverzeichnis>"', wenn das
+  # Verzeichnis (z.B. unter /home) fuer postgres nicht lesbar ist
+  pg_psql() { (cd / && sudo -u postgres psql "$@"); }
+  if ! pg_psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='schiessstand'" | grep -q 1; then
     # CREATEDB: der Server legt fuer den selektiven Export/Import (Import/
     # Export-Kachel) kurzzeitig eine Wegwerf-Datenbank an (siehe
     # staged-transfer.go stagedSetup) - ohne dieses Recht schlaegt die
     # Funktion mit "keine Berechtigung, um Datenbank zu erzeugen" fehl.
-    sudo -u postgres psql -c "CREATE USER schiessstand WITH PASSWORD '${DB_PASSWORD}' CREATEDB;" >/dev/null
+    pg_psql -c "CREATE USER schiessstand WITH PASSWORD '${DB_PASSWORD}' CREATEDB;" >/dev/null
   else
-    sudo -u postgres psql -c "ALTER USER schiessstand WITH PASSWORD '${DB_PASSWORD}' CREATEDB;" >/dev/null
+    pg_psql -c "ALTER USER schiessstand WITH PASSWORD '${DB_PASSWORD}' CREATEDB;" >/dev/null
   fi
-  if ! sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='schiessstand'" | grep -q 1; then
-    sudo -u postgres psql -c "CREATE DATABASE schiessstand OWNER schiessstand;" >/dev/null
+  if ! pg_psql -tAc "SELECT 1 FROM pg_database WHERE datname='schiessstand'" | grep -q 1; then
+    pg_psql -c "CREATE DATABASE schiessstand OWNER schiessstand;" >/dev/null
   fi
 
   SERVER_LISTEN="$(ask_val "HTTP-Adresse des Servers" "${DEFAULT_SERVER_LISTEN}")"

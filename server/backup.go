@@ -44,6 +44,7 @@ type BackupInfo struct {
 	Filename  string `json:"filename"`
 	SizeBytes int64  `json:"size_bytes"`
 	CreatedAt string `json:"created_at"`
+	mod       time.Time
 }
 
 func (a *APIServer) resolvePgTool(name string) (string, error) {
@@ -113,9 +114,17 @@ func listBackups(dir string) ([]BackupInfo, error) {
 		out = append(out, BackupInfo{
 			Filename: e.Name(), SizeBytes: info.Size(),
 			CreatedAt: info.ModTime().Format(time.RFC3339),
+			mod:       info.ModTime(),
 		})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Filename > out[j].Filename })
+	// neueste zuerst (nach Dateinamen sortiert standen Exporte und
+	// hochgeladene Dateien hinter allen "schiessstand_..."-Sicherungen)
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].mod.Equal(out[j].mod) {
+			return out[i].mod.After(out[j].mod)
+		}
+		return out[i].Filename > out[j].Filename
+	})
 	return out, nil
 }
 
@@ -311,6 +320,24 @@ func (a *APIServer) renameBackupHandler(w http.ResponseWriter, r *http.Request) 
 		return nil, fmt.Errorf("umbenennen fehlgeschlagen: %w", err)
 	}
 	return map[string]any{"ok": true, "filename": newName}, nil
+}
+
+// DELETE /api/admin/backups/{filename}: Backup bzw. Export-Datei loeschen.
+func (a *APIServer) deleteBackupHandler(w http.ResponseWriter, r *http.Request) (any, error) {
+	if _, err := a.requireAdmin(w, r); err != nil {
+		return nil, err
+	}
+	path, err := safeBackupPath(a.backupDir, r.PathValue("filename"))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil, &httpError{code: http.StatusNotFound, msg: "Backup nicht gefunden"}
+	}
+	if err := os.Remove(path); err != nil {
+		return nil, fmt.Errorf("löschen fehlgeschlagen: %w", err)
+	}
+	return map[string]any{"ok": true}, nil
 }
 
 func (a *APIServer) downloadBackupHandler(w http.ResponseWriter, r *http.Request) {

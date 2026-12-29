@@ -148,6 +148,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/admin/backups", a.h(a.createBackupHandler))
 	mux.HandleFunc("GET /api/admin/backups/{filename}/download", a.downloadBackupHandler)
 	mux.HandleFunc("PUT /api/admin/backups/{filename}/rename", a.h(a.renameBackupHandler))
+	mux.HandleFunc("DELETE /api/admin/backups/{filename}", a.h(a.deleteBackupHandler))
 	mux.HandleFunc("POST /api/admin/backups/{filename}/restore", a.h(a.restoreBackupHandler))
 	mux.HandleFunc("POST /api/admin/restore-upload", a.h(a.restoreUploadHandler))
 	mux.HandleFunc("POST /api/admin/backups/upload", a.h(a.uploadBackupHandler))
@@ -257,6 +258,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("PUT /api/shooter-classes/{id}", a.h(a.updateShooterClass))
 	mux.HandleFunc("DELETE /api/shooter-classes/{id}", a.h(a.deleteShooterClass))
 	mux.HandleFunc("POST /api/shooter-classes/import", a.h(a.importShooterClasses))
+	mux.HandleFunc("GET /api/shooter-classes/export.csv", a.exportShooterClassesCSV)
 
 	mux.HandleFunc("GET /api/shooters", a.h(a.listShooters))
 	mux.HandleFunc("GET /api/shooters/list", a.h(a.listShootersFull))

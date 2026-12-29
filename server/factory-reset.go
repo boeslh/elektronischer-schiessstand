@@ -26,7 +26,15 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+
+	"github.com/jackc/pgx/v5"
 )
+
+// grunddatenMigration: Sportklassen und Standard-Disziplinen mit festen IDs
+// (siehe Datei) - das Zuruecksetzen spielt fehlende wieder ein.
+const grunddatenMigration = "124_grunddaten_sportklassen_disziplinen.sql"
 
 // factoryResetWipeTables: alles ausser Konfiguration/Hardware-Zuordnung und
 // den Disziplinen selbst (die werden separat gefiltert geloescht, siehe
@@ -106,6 +114,16 @@ func (a *APIServer) factoryReset(ctx context.Context, keepRuleNoBelow int) (Fact
 		return summary, fmt.Errorf("Disziplinen bereinigen fehlgeschlagen: %w", err)
 	}
 	summary.DisciplinesRemoved = int(tag.RowsAffected())
+
+	// Grunddaten (Sportklassen, Disziplinen 1.10/1.11/2.10/2.11) wieder
+	// einspielen, falls welche fehlen - die Sessions sind hier schon geleert
+	seed, err := os.ReadFile(filepath.Join(a.migrationsDir, grunddatenMigration))
+	if err != nil {
+		return summary, fmt.Errorf("Grunddaten nicht gefunden: %w", err)
+	}
+	if _, err := tx.Exec(ctx, string(seed), pgx.QueryExecModeSimpleProtocol); err != nil {
+		return summary, fmt.Errorf("Grunddaten einspielen fehlgeschlagen: %w", err)
+	}
 
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM disciplines`).Scan(&summary.DisciplinesKept); err != nil {
 		return summary, err

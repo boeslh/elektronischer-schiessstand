@@ -140,22 +140,35 @@ und die **IP-Adresse des Geräts** (siehe [IP-Adressschema](10-kommunikation.md#
 Nur für Admin. Datensicherung und Datenpflege:
 
 - **Datenbank-Backup:** komplette Sicherung als Datei auf dem Server
-  erstellen, herunterladen, umbenennen und wiederherstellen. Die
+  erstellen, herunterladen, umbenennen, wiederherstellen und löschen (mit
+  Rückfrage). Die Liste enthält auch die Export-Dateien und zeigt die neueste
+  zuerst; nach dem Sichern oder Exportieren steht direkt ein Link zum
+  Herunterladen in der Meldung. Die
   Wiederherstellung ersetzt den gesamten Datenbestand in einem Schritt –
   schlägt sie fehl, bleibt alles unverändert. Vorher wird der aktuelle Stand
   gesichert. Ältere Sicherungen (frühere Programmversion) werden danach
   automatisch auf den aktuellen Stand gebracht. Das [Protokoll](#protokoll)
   bleibt vollständig erhalten.
 - **Selektiver Export/Import:** nur ausgewählte Bereiche (z. B. Stammdaten)
-  übertragen. Ergebnisse lassen sich auf einen Zeitraum beschränken.
+  übertragen. Ergebnisse lassen sich auf einen Zeitraum beschränken. Zu
+  jedem Export legt der Server zusätzlich eine komplette Sicherung an (die
+  Quelle des Exports); sie bleibt in der Liste und kann gelöscht werden.
   Importieren lässt sich aus einer Sicherung oder einer Export-Datei. Der
   Import ergänzt nur: schon vorhandene Mitglieder, Wettkämpfe, Disziplinen,
   Stände usw. bleiben unverändert (in der Zusammenfassung als „schon
   vorhanden, übersprungen“). Sind Ergebnisse des Zeitraums schon vorhanden,
-  wird nichts importiert. Preisschießen (mit Kasse), Spiele und Fotos werden
-  dabei nicht übertragen – dafür die komplette Sicherung verwenden; nach dem
-  Löschen und erneuten Importieren von Ergebnissen sind Preisschießen-Scheiben
-  deshalb nicht mehr mit ihrem Durchgang verknüpft. Bezüge von Ergebnissen
+  wird nichts importiert. **Preisschießen / Vereinsabende** überträgt alle
+  Preisschießen und Vereinsabend-Saisons komplett: Teilnehmer (die Mitglieder
+  kommen mit), Kasse und Guthaben, Scheiben, Sets, Wertungen, Gewinne und die
+  Durchgänge der geschossenen Scheiben – ohne die momentanen
+  Stand-Zuweisungen. Disziplinen, Klassen, Vereine und Stände müssen im Ziel
+  vorhanden sein. Beim Import wird ein schon vorhandenes Preisschießen bzw.
+  eine vorhandene Saison komplett übersprungen; hat das Ziel schon ein
+  „aktuelles“ Preisschießen, verliert das importierte diese Kennzeichnung.
+  Spiele und Fotos werden nicht übertragen – dafür die komplette Sicherung
+  verwenden. Werden nur Ergebnisse (ohne Preisschießen) gelöscht und erneut
+  importiert, sind Preisschießen-Scheiben danach nicht mehr mit ihrem
+  Durchgang verknüpft. Bezüge von Ergebnissen
   auf Durchgänge außerhalb des Zeitraums (Fortsetzung, Stechen) entfallen im
   Export.
 - **Meisterschaften** sind eine eigene Kategorie: alle Meisterschaften
@@ -176,9 +189,16 @@ Nur für Admin. Datensicherung und Datenpflege:
   - Läuft im Zeitraum noch ein Durchgang oder ein Spiel, wird nichts
     gelöscht. Leere Durchgänge ohne Schüsse werden unabhängig vom Zeitraum
     mit entfernt, außer sie warten gerade an einem Stand.
+  - **Preisschießen / Vereinsabende** löscht alle Preisschießen und
+    Vereinsabend-Saisons mit Teilnehmern, Kasse, Scheiben, Wertungen,
+    Stand-Zuweisungen und den Durchgängen ihrer Scheiben; die Mitglieder
+    bleiben (außer Stammdaten ist mit gewählt).
   - Die Löschung erscheint mit allen Zahlen im [Protokoll](#protokoll).
 - **Auf Werkszustand zurücksetzen:** Anlage in den Auslieferungszustand
-  bringen.
+  bringen. Sportklassen bleiben erhalten, von den Disziplinen die mit
+  DSB-Regelnummer unter der angegebenen Schwelle. Fehlende Sportklassen und
+  Standard-Disziplinen (1.10, 1.11, 2.10, 2.11) werden aus den
+  Grunddaten wieder ergänzt.
 - **Wiederherstellung von Datei:** eine heruntergeladene Sicherung wieder
   einspielen. Die Datei wird vorher vollständig geprüft; defekte oder
   abgeschnittene Dateien werden abgewiesen.
