@@ -89,6 +89,18 @@ sudo ./install.sh
 Das Skript arbeitet in sieben Schritten und fragt nur, was es nicht selbst
 weiß. **Enter** übernimmt jeweils die Vorgabe in eckigen Klammern.
 
+| Option | Wirkung |
+|---|---|
+| `-all` | alle Komponenten installieren (Server, Stand-PC, Preisanzeige, Wertmaschine) und, falls connman das Netzwerk verwaltet, auf NetworkManager umstellen |
+| `-y` | keine Rückfragen, überall die Vorgabe. Ein neu angelegter Systembenutzer bekommt dabei kein Passwort (später `sudo passwd <Benutzer>`); Pakete werden ohne Rückfragen installiert (vorhandene Konfigurationsdateien bleiben), die Datenbank mit den Vorgaben eingerichtet (zufälliges Passwort der Datenbankrolle); die Netzwerk-Umstellung (nur mit `-all`) setzt die statische Adresse **192.168.9.3/24**, Gateway und DNS **192.168.9.1** |
+| `--user <Name>` | Systembenutzer der Dienste ohne Rückfrage |
+
+`sudo ./install.sh -all -y` installiert also alles ohne eine einzige Frage.
+Eine andere Adresse geht mit Umgebungsvariablen, z. B.
+`sudo NET_ADDR=192.168.9.2/24 ./install.sh -all -y` (`NET_GW`, `NET_DNS`
+entsprechend). Mit `-y` gilt auch die Vorgabe „Demo-Datenbank einspielen:
+ja“, sofern das Paket eine enthält (nur Pakete vom Entwicklungsrechner).
+
 | Schritt | Was passiert | Fragen (Vorgabe) |
 |---|---|---|
 | 1/7 Basis-Pakete | installiert fehlende Grundwerkzeuge; ein `deb cdrom:`-Eintrag in `/etc/apt/sources.list` wird auskommentiert | – |
@@ -113,6 +125,30 @@ die Aufgaben mit root-Rechten für den Server erledigen:
 (`SCHIESSSTAND_WERTMASCHINE_PSK`), beide in `/etc/schiessstand/server.env`.
 Stand-PCs auf demselben Rechner bekommen den Stand-PC-Schlüssel automatisch.
 Am Ende zeigt das Skript die Adressen der eingerichteten Dienste.
+
+**Netzwerk (connman → NetworkManager):** Verwaltet connman das Netzwerk
+(manche Desktop-Installationen), bietet das Skript zum Schluss an, auf
+NetworkManager umzustellen (Vorgabe: nein). Es fragt nach der
+kabelgebundenen Schnittstelle und nach **DHCP** oder **statischer IP**
+(Adresse mit Präfix, Gateway, DNS; Vorgaben sind die aktuellen Werte).
+Dasselbe geht später einzeln mit `sudo ./netzwerk-umstellen.sh`, auch ohne
+Rückfragen, z. B.:
+
+```bash
+sudo ./netzwerk-umstellen.sh --iface enp1s0 --static 192.168.9.3/24 \
+     --gateway 192.168.9.1 --dns 192.168.9.1 --yes
+sudo ./netzwerk-umstellen.sh --iface enp1s0 --dhcp
+./netzwerk-umstellen.sh --dry-run        # nur anzeigen, nichts ändern
+```
+
+Das Skript installiert `network-manager`, legt das Profil
+`/etc/NetworkManager/system-connections/schiessstand-<Schnittstelle>.nmconnection`
+an und kommentiert Einträge der Schnittstelle in `/etc/network/interfaces`
+aus (Sicherung `.bak`). Umgeschaltet wird im Hintergrund – eine
+SSH-Verbindung darf dabei abbrechen, bei geänderter Adresse neu verbinden.
+Hat die Schnittstelle nach 60 Sekunden keine (bzw. nicht die gewünschte)
+Adresse, schaltet der Rechner von selbst auf connman zurück. Das Ergebnis
+steht in `/var/log/schiessstand-netzwerk.log`.
 
 Ein erneuter Aufruf von `install.sh` aktualisiert eine bestehende
 Installation; vorhandene Konfigurationen bleiben, wenn man das Überschreiben

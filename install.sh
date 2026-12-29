@@ -28,15 +28,42 @@ GO_VERSION="1.26.4"
 # aktualisieren, jeweils mit den Vorgaben (bestehende Konfiguration bleibt) -
 # fuer den Update-Dienst der Update-Kachel (update/schiessstand-update.sh).
 # --user U: Systembenutzer der Dienste (sonst Rueckfrage, Vorgabe myshoot).
+# -all / --all: alle Komponenten installieren (Server, StandPC, Preisanzeige,
+#   Wertmaschine) und - falls connman das Netz verwaltet - auf
+#   NetworkManager umstellen (netzwerk-umstellen.sh).
+# -y / --yes: keine Rueckfragen, ueberall die Vorgabe; die Netzwerk-
+#   Umstellung (mit -all) setzt dann 192.168.9.3/24, Gateway und DNS
+#   192.168.9.1 (Vorgaben ueberschreibbar mit NET_ADDR/NET_GW/NET_DNS).
+#   Pakete werden ohne debconf-/Konfigurationsdatei-Rueckfragen installiert
+#   (vorhandene Konfigurationsdateien bleiben), die Datenbank mit den
+#   Vorgaben eingerichtet.
+#   Beispiel Komplettinstallation ohne Rueckfragen: sudo ./install.sh -all -y
 AUTO_UPDATE=false
+INSTALL_ALL=false
+ASSUME_YES=false
 CLI_USER=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --auto-update) AUTO_UPDATE=true; shift ;;
     --user)        CLI_USER="$2"; shift 2 ;;
+    -all|--all)    INSTALL_ALL=true; shift ;;
+    -y|--yes)      ASSUME_YES=true; shift ;;
+    -h|--help)     sed -n '3,20p;27,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unbekannte Option: $1" >&2; exit 1 ;;
   esac
 done
+NET_ADDR="${NET_ADDR:-192.168.9.3/24}"
+NET_GW="${NET_GW:-192.168.9.1}"
+NET_DNS="${NET_DNS:-${NET_GW}}"
+
+# Paketinstallation ohne Rueckfragen (-y bzw. automatisches Update): keine
+# debconf-Dialoge, bei geaenderten Konfigurationsdateien die vorhandene
+# behalten, needrestart startet Dienste selbst neu statt zu fragen
+APT_OPTS=(-y -qq)
+if $ASSUME_YES || $AUTO_UPDATE; then
+  export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+  APT_OPTS+=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+fi
 
 # OFFLINE_DIR: von package.sh --with-deps mitgeliefertes Abhaengigkeiten-
 # Buendel (Go-Toolchain, Go-Modul-Cache, apt-.deb-Pakete) - existiert nur,
@@ -85,7 +112,7 @@ apt_ensure() {
     echo "    Installiere: ${missing[*]}"
     if [[ -d "${OFFLINE_DIR}/apt" ]] && compgen -G "${OFFLINE_DIR}/apt/*.deb" > /dev/null; then
       echo "    (offline aus mitgelieferten .deb-Paketen: ${OFFLINE_DIR}/apt)"
-      apt-get install -y -qq "${OFFLINE_DIR}/apt"/*.deb
+      apt-get install "${APT_OPTS[@]}" "${OFFLINE_DIR}/apt"/*.deb
     else
       # "|| true": ein einzelnes nicht erreichbares Repo (z.B. verbliebener
       # cdrom-Eintrag) liefert einen Fehlercode, auch wenn alle anderen
@@ -93,7 +120,7 @@ apt_ensure() {
       # danach von selbst fehl, falls das Paket wirklich nirgends verfuegbar
       # ist.
       apt-get update -qq || true
-      apt-get install -y -qq "${missing[@]}"
+      apt-get install "${APT_OPTS[@]}" "${missing[@]}"
     fi
   fi
 }
@@ -101,7 +128,7 @@ ask_yn() {
   # ask_yn "Frage" default(j|n)  ->  Rueckgabewert 0=ja, 1=nein
   local prompt="$1" default="${2:-j}" reply hint
   [[ "$default" == "j" ]] && hint="[J/n]" || hint="[j/N]"
-  if $AUTO_UPDATE; then
+  if $AUTO_UPDATE || $ASSUME_YES; then
     echo "${prompt} ${hint} -> ${default} (automatisch)" >&2
     [[ "$default" =~ ^[jJyY] ]]
     return
@@ -114,7 +141,7 @@ ask_yn() {
 ask_val() {
   # ask_val "Frage" "Standard"  ->  Ausgabe auf stdout
   local prompt="$1" default="$2" reply
-  if $AUTO_UPDATE; then
+  if $AUTO_UPDATE || $ASSUME_YES; then
     echo "${prompt} [${default}] -> ${default} (automatisch)" >&2
     echo "${default}"
     return
@@ -169,8 +196,12 @@ if id "${RUN_USER}" &>/dev/null; then
 else
   echo "    Lege Benutzer '${RUN_USER}' an..."
   useradd -m -s /bin/bash "${RUN_USER}"
-  echo "    Passwort setzen (fuer lokale Anmeldung/SSH):"
-  passwd "${RUN_USER}" || echo "    WARNUNG: Passwort nicht gesetzt, spaeter mit 'sudo passwd ${RUN_USER}' nachholen."
+  if $ASSUME_YES; then
+    echo "    WARNUNG: ohne Rueckfragen (-y) kein Passwort gesetzt - spaeter mit 'sudo passwd ${RUN_USER}' nachholen."
+  else
+    echo "    Passwort setzen (fuer lokale Anmeldung/SSH):"
+    passwd "${RUN_USER}" || echo "    WARNUNG: Passwort nicht gesetzt, spaeter mit 'sudo passwd ${RUN_USER}' nachholen."
+  fi
 fi
 usermod -aG dialout "${RUN_USER}" 2>/dev/null || true
 TARGET_HOME="/home/${RUN_USER}"
@@ -263,7 +294,11 @@ if service_exists schiessstand-server; then
   echo "    Server ist bereits installiert ($(systemctl is-active schiessstand-server 2>/dev/null))."
   ask_yn "Server aktualisieren (Binary neu bauen, Konfiguration beibehalten, DB-Schema aktualisieren)?" j && INSTALL_SERVER=true
 else
-  $AUTO_UPDATE || { ask_yn "Server (zentrale Verwaltung, Datenbank) installieren?" j && INSTALL_SERVER=true || true; }
+  if $INSTALL_ALL && ! $AUTO_UPDATE; then
+    echo "    Server (zentrale Verwaltung, Datenbank) installieren? -> ja (-all)"; INSTALL_SERVER=true
+  else
+    $AUTO_UPDATE || { ask_yn "Server (zentrale Verwaltung, Datenbank) installieren?" j && INSTALL_SERVER=true || true; }
+  fi
 fi
 
 STANDPC_EXISTING_COUNT="$(existing_standpc_lanes)"
@@ -271,7 +306,11 @@ if (( STANDPC_EXISTING_COUNT > 0 )); then
   echo "    StandPC ist bereits installiert (${STANDPC_EXISTING_COUNT} Instanz(en) gefunden)."
   ask_yn "StandPC aktualisieren (bestehende Konfiguration bleibt erhalten, kann pro Bahn ueberschrieben werden)?" j && INSTALL_STANDPC=true
 else
-  $AUTO_UPDATE || { ask_yn "StandPC (Treffererfassung je Bahn) installieren?" j && INSTALL_STANDPC=true || true; }
+  if $INSTALL_ALL && ! $AUTO_UPDATE; then
+    echo "    StandPC (Treffererfassung je Bahn) installieren? -> ja (-all)"; INSTALL_STANDPC=true
+  else
+    $AUTO_UPDATE || { ask_yn "StandPC (Treffererfassung je Bahn) installieren?" j && INSTALL_STANDPC=true || true; }
+  fi
 fi
 
 if service_exists schiessstand-preisanzeige; then
@@ -279,7 +318,11 @@ if service_exists schiessstand-preisanzeige; then
   echo "    Preisanzeige ist bereits installiert ($(systemctl is-active schiessstand-preisanzeige 2>/dev/null))."
   ask_yn "Preisanzeige aktualisieren?" j && INSTALL_PREISANZEIGE=true
 else
-  $AUTO_UPDATE || { ask_yn "Preisanzeige/Display-Server (Kiosk/Ergebnisse) installieren?" n && INSTALL_PREISANZEIGE=true || true; }
+  if $INSTALL_ALL && ! $AUTO_UPDATE; then
+    echo "    Preisanzeige/Display-Server (Kiosk/Ergebnisse) installieren? -> ja (-all)"; INSTALL_PREISANZEIGE=true
+  else
+    $AUTO_UPDATE || { ask_yn "Preisanzeige/Display-Server (Kiosk/Ergebnisse) installieren?" n && INSTALL_PREISANZEIGE=true || true; }
+  fi
 fi
 
 if service_exists schiessstand-wertmaschine; then
@@ -287,7 +330,11 @@ if service_exists schiessstand-wertmaschine; then
   echo "    Wertmaschine-Anbindung ist bereits installiert ($(systemctl is-active schiessstand-wertmaschine 2>/dev/null))."
   ask_yn "Wertmaschine-Anbindung aktualisieren?" j && INSTALL_WERTMASCHINE=true
 else
-  $AUTO_UPDATE || { ask_yn "Wertmaschine-Anbindung (Disag RM III/IV) installieren?" n && INSTALL_WERTMASCHINE=true || true; }
+  if $INSTALL_ALL && ! $AUTO_UPDATE; then
+    echo "    Wertmaschine-Anbindung (Disag RM III/IV) installieren? -> ja (-all)"; INSTALL_WERTMASCHINE=true
+  else
+    $AUTO_UPDATE || { ask_yn "Wertmaschine-Anbindung (Disag RM III/IV) installieren?" n && INSTALL_WERTMASCHINE=true || true; }
+  fi
 fi
 
 if ! $INSTALL_SERVER && ! $INSTALL_STANDPC && ! $INSTALL_PREISANZEIGE && ! $INSTALL_WERTMASCHINE; then
@@ -641,3 +688,25 @@ echo "╠═══════════════════════�
 echo "║  DB-Backups   : ${TARGET_HOME}/db-backups                     "
 echo "║  Logs         : sudo journalctl -u schiessstand-<dienst> -f   "
 echo "╚══════════════════════════════════════════════════════════════╝"
+
+# ── Netzwerk: connman -> NetworkManager (optional) ──────────────────────────
+# Manche Debian-Installationen (z.B. mit bestimmten Desktops) verwalten das
+# Netz mit connman. Auf Wunsch auf NetworkManager umstellen, mit DHCP oder
+# statischer IP - siehe netzwerk-umstellen.sh (auch einzeln aufrufbar). Nicht
+# beim automatischen Update.
+if ! $AUTO_UPDATE && [[ -x "${SCRIPT_DIR}/netzwerk-umstellen.sh" ]] \
+   && { systemctl is-active --quiet connman 2>/dev/null || dpkg -s connman &>/dev/null; }; then
+  section "Netzwerk"
+  echo "    Das Netzwerk wird von connman verwaltet."
+  NET_ARGS=()
+  # ohne Rueckfragen: statische Adresse nach IP-Schema (Server-Rechner)
+  $ASSUME_YES && NET_ARGS=(--static "${NET_ADDR}" --gateway "${NET_GW}" --dns "${NET_DNS}" --yes)
+  if $INSTALL_ALL || ask_yn "Auf NetworkManager umstellen (DHCP oder statische IP)?" "n"; then
+    $INSTALL_ALL && echo "    Umstellung auf NetworkManager (-all)"
+    $ASSUME_YES && echo "    Statische Adresse ${NET_ADDR}, Gateway ${NET_GW}, DNS ${NET_DNS} (-y)"
+    "${SCRIPT_DIR}/netzwerk-umstellen.sh" "${NET_ARGS[@]+"${NET_ARGS[@]}"}" \
+      || echo "    WARNUNG: Netzwerk-Umstellung nicht durchgeführt – später mit sudo ${SCRIPT_DIR}/netzwerk-umstellen.sh"
+  else
+    echo "    Unverändert. Später möglich mit: sudo ${SCRIPT_DIR}/netzwerk-umstellen.sh"
+  fi
+fi

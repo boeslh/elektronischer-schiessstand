@@ -13,6 +13,7 @@
 !/datenmodell.sql
 !/install-services.sh
 !/install.sh
+!/netzwerk-umstellen.sh
 !/package.sh
 !/release.json
 !/update/
