@@ -38,20 +38,34 @@ GO_VERSION="1.26.4"
 #   (vorhandene Konfigurationsdateien bleiben), die Datenbank mit den
 #   Vorgaben eingerichtet.
 #   Beispiel Komplettinstallation ohne Rueckfragen: sudo ./install.sh -all -y
+# -dbpass PASSWORT / --dbpass PASSWORT: Passwort der Datenbankrolle
+#   'schiessstand' ohne Rueckfrage setzen - bei einer bestehenden Anlage
+#   auch zum Aendern (PostgreSQL, server.env, Preisanzeige- und Stand-PC-
+#   Konfigurationen). Erlaubt: Buchstaben, Ziffern und . _ ~ - (mind. 8).
 AUTO_UPDATE=false
 INSTALL_ALL=false
 ASSUME_YES=false
 CLI_USER=""
+CLI_DBPASS=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --auto-update) AUTO_UPDATE=true; shift ;;
     --user)        CLI_USER="$2"; shift 2 ;;
     -all|--all)    INSTALL_ALL=true; shift ;;
     -y|--yes)      ASSUME_YES=true; shift ;;
-    -h|--help)     sed -n '3,20p;27,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -dbpass|--dbpass)
+                   CLI_DBPASS="${2:-}"; shift 2 || { echo "-dbpass braucht ein Passwort" >&2; exit 1; } ;;
+    -h|--help)     sed -n '3,20p;/^# --auto-update/,/^AUTO_UPDATE=/{/^AUTO_UPDATE=/!p}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unbekannte Option: $1" >&2; exit 1 ;;
   esac
 done
+# Datenbank-Passwort steht roh in der DSN (postgres://schiessstand:PW@...)
+# und im SQL - nur Zeichen, die dort nichts verschieben
+valid_dbpass() { [[ "$1" =~ ^[A-Za-z0-9._~-]{8,}$ ]]; }
+if [[ -n "${CLI_DBPASS}" ]] && ! valid_dbpass "${CLI_DBPASS}"; then
+  echo "-dbpass: mindestens 8 Zeichen, nur Buchstaben, Ziffern und . _ ~ -" >&2
+  exit 1
+fi
 NET_ADDR="${NET_ADDR:-192.168.9.3/24}"
 NET_GW="${NET_GW:-192.168.9.1}"
 NET_DNS="${NET_DNS:-${NET_GW}}"
@@ -370,7 +384,17 @@ if $INSTALL_SERVER; then
     EXISTING_LISTEN="$(grep -oP '(?<=SCHIESSSTAND_LISTEN=).*' /etc/schiessstand/server.env || true)"
     [[ -n "${EXISTING_LISTEN}" ]] && DEFAULT_SERVER_LISTEN="${EXISTING_LISTEN}"
   fi
-  DB_PASSWORD="$(ask_val "Passwort fuer die Datenbankrolle 'schiessstand'" "${DEFAULT_DB_PASSWORD}")"
+  if [[ -n "${CLI_DBPASS}" ]]; then
+    DB_PASSWORD="${CLI_DBPASS}"
+    echo "    Passwort der Datenbankrolle 'schiessstand': aus -dbpass"
+  else
+    DB_PASSWORD="$(ask_val "Passwort fuer die Datenbankrolle 'schiessstand'" "${DEFAULT_DB_PASSWORD}")"
+  fi
+  # nur ein neu gesetztes Passwort pruefen - ein vorhandenes bleibt nutzbar
+  if [[ "${DB_PASSWORD}" != "${DEFAULT_DB_PASSWORD}" ]] && ! valid_dbpass "${DB_PASSWORD}"; then
+    echo "FEHLER: Datenbank-Passwort: mindestens 8 Zeichen, nur Buchstaben, Ziffern und . _ ~ -" >&2
+    exit 1
+  fi
   # psql als postgres aus "/" starten: sonst meldet psql bei jedem Aufruf
   # 'could not change directory to "<Installationsverzeichnis>"', wenn das
   # Verzeichnis (z.B. unter /home) fuer postgres nicht lesbar ist
@@ -433,7 +457,11 @@ elif $NEEDS_DB || $INSTALL_WERTMASCHINE; then
   SERVER_URL="http://${SERVER_IP}:${SERVER_PORT}"
   DB_HOST="${SERVER_IP}"
   if $NEEDS_DB; then
-    DB_PASSWORD="$(ask_val "Passwort der Datenbankrolle 'schiessstand' auf dem Server" "")"
+    if [[ -n "${CLI_DBPASS}" ]]; then
+      DB_PASSWORD="${CLI_DBPASS}"
+    else
+      DB_PASSWORD="$(ask_val "Passwort der Datenbankrolle 'schiessstand' auf dem Server" "")"
+    fi
     echo "    Hinweis: Die Postgres-Instanz auf ${SERVER_IP} muss Verbindungen von"
     echo "    diesem Rechner annehmen (listen_addresses/pg_hba.conf)."
   fi
@@ -470,6 +498,26 @@ with open(path, "w") as f:
     f.write("\n")
 print(f"    Stand-PC-Schlüssel eingetragen: {path}")
 PYEOF2
+}
+
+# Datenbank-Adresse (postgres_dsn) in eine bestehende Stand-PC-Konfiguration
+# eintragen, falls sie dort steht und abweicht (geaendertes Passwort).
+# Rueckgabe 0 = geaendert.
+set_standpc_dsn() {
+  [[ -n "${DSN}" && -n "${DB_PASSWORD}" && -f "$1" ]] || return 1
+  python3 - "$1" "${DSN}" << 'PYEOF3'
+import json, sys, collections
+path, dsn = sys.argv[1], sys.argv[2]
+with open(path) as f:
+    cfg = json.load(f, object_pairs_hook=collections.OrderedDict)
+if "postgres_dsn" not in cfg or cfg.get("postgres_dsn") == dsn:
+    sys.exit(1)
+cfg["postgres_dsn"] = dsn
+with open(path, "w") as f:
+    json.dump(cfg, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+print(f"    Datenbank-Passwort eingetragen: {path}")
+PYEOF3
 }
 
 if $INSTALL_STANDPC; then
@@ -564,15 +612,20 @@ EOF
     fi
 
     set_server_psk "${CONFIG_PATH}" || true
+    set_standpc_dsn "${CONFIG_PATH}" || true
     bash "${STANDPC_DIR}/install-service.sh" \
       --config "${CONFIG_PATH}" \
       --user "${RUN_USER}" \
       --name "${SVC_NAME}"
   done
-  # Weitere Stände (create-lane.sh) ebenfalls mit dem Schluessel versorgen
+  # Weitere Stände (create-lane.sh) ebenfalls mit Schluessel und
+  # Datenbank-Passwort versorgen
   for cfg in "${STANDPC_DIR}"/config-lane*.json; do
     [[ -f "${cfg}" ]] || continue
-    if set_server_psk "${cfg}"; then
+    changed=false
+    set_server_psk "${cfg}" && changed=true
+    set_standpc_dsn "${cfg}" && changed=true
+    if $changed; then
       unit="schiessstand-standpc-$(basename "${cfg}" .json | sed 's/^config-//')"
       systemctl restart "${unit}.service" 2>/dev/null || true
     fi
@@ -709,4 +762,22 @@ if ! $AUTO_UPDATE && [[ -x "${SCRIPT_DIR}/netzwerk-umstellen.sh" ]] \
   else
     echo "    Unverändert. Später möglich mit: sudo ${SCRIPT_DIR}/netzwerk-umstellen.sh"
   fi
+fi
+
+# ── Datenbank-Passwort ausgeben ─────────────────────────────────────────────
+if ! $AUTO_UPDATE && [[ -n "${DB_PASSWORD}" ]]; then
+  echo ""
+  if $INSTALL_SERVER; then
+    echo "  Passwort der Datenbankrolle 'schiessstand': ${DB_PASSWORD}"
+  else
+    echo "  Verwendetes Passwort der Datenbankrolle 'schiessstand' (Server ${DB_HOST}): ${DB_PASSWORD}"
+  fi
+  echo "  (steht auch in /etc/schiessstand/server.env bzw. den Konfigurationen - gut aufbewahren)"
+  echo ""
+  echo "  Passwort ändern: install.sh erneut mit dem neuen Passwort aufrufen, z. B."
+  echo "      sudo ${SCRIPT_DIR}/install.sh -dbpass 'NeuesPasswort-2027' -y"
+  echo "  Das setzt es in PostgreSQL und trägt es in server.env sowie in die Preisanzeige-"
+  echo "  und Stand-PC-Konfigurationen dieses Rechners ein. Erlaubt sind Buchstaben, Ziffern"
+  echo "  und . _ ~ - (mindestens 8 Zeichen). Stand-PCs/Preisanzeige auf anderen Rechnern"
+  echo "  dort ebenfalls mit -dbpass aktualisieren."
 fi

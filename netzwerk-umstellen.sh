@@ -12,7 +12,9 @@
 #   ./netzwerk-umstellen.sh --dry-run                   # nur anzeigen
 #
 # Ablauf:
-#   1. network-manager installieren (solange connman das Netz noch hält)
+#   1. network-manager und network-manager-gnome (Netzwerk-Symbol und
+#      Verbindungseditor fuer den Desktop) installieren, solange connman das
+#      Netz noch haelt
 #   2. Verbindungsprofil /etc/NetworkManager/system-connections/
 #      schiessstand-<iface>.nmconnection schreiben; steht die Schnittstelle
 #      in /etc/network/interfaces, werden diese Zeilen auskommentiert
@@ -40,7 +42,7 @@ FORCE=false      # auch ohne connman (zum Testen mit --dry-run)
 LOG=/var/log/schiessstand-netzwerk.log
 WAIT_S=60
 
-usage() { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '3,30p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -186,11 +188,15 @@ fi
 ask_yn "Netzwerk jetzt auf NetworkManager umstellen?" j || { echo "    Abgebrochen – nichts verändert."; exit 0; }
 
 # ── 1. Paket (connman hält das Netz noch) ──────────────────────────────────
-if ! dpkg -s network-manager &>/dev/null; then
-  echo "    Installiere network-manager ..."
+NM_PKGS=()
+for p in network-manager network-manager-gnome; do
+  dpkg -s "$p" &>/dev/null || NM_PKGS+=("$p")
+done
+if (( ${#NM_PKGS[@]} > 0 )); then
+  echo "    Installiere ${NM_PKGS[*]} ..."
   apt-get update -qq || true
   DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -qq \
-    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold network-manager
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${NM_PKGS[@]}"
 fi
 # Das Paket startet NetworkManager sofort - bis zum Umschalten anhalten,
 # damit er connman nicht dazwischenfunkt

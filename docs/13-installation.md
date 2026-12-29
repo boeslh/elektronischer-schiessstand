@@ -94,6 +94,12 @@ weiß. **Enter** übernimmt jeweils die Vorgabe in eckigen Klammern.
 | `-all` | alle Komponenten installieren (Server, Stand-PC, Preisanzeige, Wertmaschine) und, falls connman das Netzwerk verwaltet, auf NetworkManager umstellen |
 | `-y` | keine Rückfragen, überall die Vorgabe. Ein neu angelegter Systembenutzer bekommt dabei kein Passwort (später `sudo passwd <Benutzer>`); Pakete werden ohne Rückfragen installiert (vorhandene Konfigurationsdateien bleiben), die Datenbank mit den Vorgaben eingerichtet (zufälliges Passwort der Datenbankrolle); die Netzwerk-Umstellung (nur mit `-all`) setzt die statische Adresse **192.168.9.3/24**, Gateway und DNS **192.168.9.1** |
 | `--user <Name>` | Systembenutzer der Dienste ohne Rückfrage |
+| `-dbpass <Passwort>` | Passwort der Datenbankrolle `schiessstand` ohne Rückfrage setzen (sonst Rückfrage mit zufälligem Vorschlag). Erlaubt: Buchstaben, Ziffern und `. _ ~ -`, mindestens 8 Zeichen. Bei einer bestehenden Anlage ändert ein erneuter Aufruf mit `-dbpass` das Passwort in PostgreSQL, in `/etc/schiessstand/server.env` und in den Preisanzeige- und Stand-PC-Konfigurationen dieses Rechners |
+
+Am Ende gibt das Skript das Passwort der Datenbankrolle aus (gut aufbewahren)
+und zeigt, wie es sich ändern lässt: `sudo ./install.sh -dbpass 'NeuesPasswort-2027' -y`.
+Stand-PCs oder Preisanzeige auf anderen Rechnern danach dort ebenfalls mit
+`-dbpass` aktualisieren.
 
 `sudo ./install.sh -all -y` installiert also alles ohne eine einzige Frage.
 Eine andere Adresse geht mit Umgebungsvariablen, z. B.
@@ -141,7 +147,7 @@ sudo ./netzwerk-umstellen.sh --iface enp1s0 --dhcp
 ./netzwerk-umstellen.sh --dry-run        # nur anzeigen, nichts ändern
 ```
 
-Das Skript installiert `network-manager`, legt das Profil
+Das Skript installiert `network-manager` und `network-manager-gnome` (Netzwerk-Symbol und Verbindungseditor auf dem Desktop), legt das Profil
 `/etc/NetworkManager/system-connections/schiessstand-<Schnittstelle>.nmconnection`
 an und kommentiert Einträge der Schnittstelle in `/etc/network/interfaces`
 aus (Sicherung `.bak`). Umgeschaltet wird im Hintergrund – eine
