@@ -5,6 +5,28 @@
 // sehen darf. window.SCHIESSSTAND_ROLE steht danach fuer andere Seiten
 // bereit (z.B. um den "annullieren"-Button oder Korrektur-UI ein-/auszublenden).
 
+// Verbindungsfehler verstaendlich melden: fetch() wirft bei fehlender
+// Verbindung einen TypeError mit browserabhaengigem Text ("Failed to fetch",
+// "NetworkError when attempting to fetch resource.", "Load failed"). Die
+// Seiten zeigen meist "Fehler: " + e.message - deshalb hier zentral durch
+// einen deutschen Hinweis ersetzen. Kein automatisches Wiederholen: eine
+// Aktion (z.B. Spieler pausieren) koennte den Server bereits erreicht haben.
+(function () {
+  if (window.__ssFetchWrapped || typeof window.fetch !== 'function') return;
+  window.__ssFetchWrapped = true;
+  const orig = window.fetch;
+  window.fetch = function () {
+    return orig.apply(this, arguments).catch(e => {
+      if (e && e.name === 'TypeError') {
+        const n = new TypeError('Keine Verbindung zum Server – bitte erneut versuchen (' + e.message + ')');
+        n.cause = e;
+        throw n;
+      }
+      throw e; // z.B. AbortError unveraendert
+    });
+  };
+})();
+
 (function () {
   // Wird beim Start aus /api/roles/public geladen (siehe fetchPublicRoles) -
   // enthaelt so auch selbst angelegte Rollen (Benutzerverwaltung), nicht nur

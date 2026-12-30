@@ -215,6 +215,11 @@ Browser bzw. die Standanzeige-App
 - hält eine **SSE-Verbindung** `/events`, über die der Stand-PC sofort
   `shot` (neuer Schuss), `status` (Modus, Disziplin, Schütze, Schießzeit,
   Sperre, Stechschuss), `preisschiessen` und `fontsizes` schickt,
+  dazu alle 15 Sekunden ein `ping` als Lebenszeichen. Kommt 45 Sekunden
+  lang nichts an (Tablet im Standby, WLAN-Wechsel, „hängende“ Verbindung)
+  oder baut der Browser die Verbindung selbst neu auf, wartet die Anzeige,
+  bis der Stand-PC antwortet, und lädt sich dann neu – so fehlen auch
+  keine Schüsse aus der Lücke,
 - sendet Bedienaktionen als `POST`: `/mode` (Probe/Wertung), `/freigeben`,
   `/discipline`, `/preisschiessen/…`, `/ergebnis/…`. Bei gesperrter
   Bedienung lehnt der Stand-PC sie ab.

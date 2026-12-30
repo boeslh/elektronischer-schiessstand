@@ -147,6 +147,9 @@ func (ws *WebServer) Run(ctx context.Context) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", ws.handleIndex)
 	mux.HandleFunc("GET /events", ws.handleSSE)
+	mux.HandleFunc("GET /spiel-brett", ws.handleSpielBrett)
+	mux.HandleFunc("GET /spiel-brett.json", ws.handleSpielBrettJSON)
+	mux.HandleFunc("GET /spiel.js", ws.handleSpielJS)
 	mux.HandleFunc("GET /shots", ws.handleShots)
 	mux.HandleFunc("GET /status", ws.handleStatus)
 	mux.HandleFunc("GET /device", ws.handleDevice) // Firmware-Abgleich der Update-Kachel (server/update.go)
@@ -183,7 +186,7 @@ func (ws *WebServer) Run(ctx context.Context) {
 	mux.HandleFunc("GET /api/device-config", ws.fromServer(ws.handleDeviceConfigSnapshot))
 	ws.registerAdminRoutes(mux)
 
-	srv := &http.Server{Addr: ws.cfg.HTTPListen, Handler: mux}
+	srv := &http.Server{Addr: ws.cfg.HTTPListen, Handler: withPanicGuard(mux)}
 	go func() {
 		<-ctx.Done()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -381,6 +384,13 @@ func (ws *WebServer) handleShots(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
+// sseKeepAlive: Abstand der ping-Events; der Browser-Watchdog
+// (web/index.html) gilt nach 3 verpassten pings (45 s) als getrennt.
+const (
+	sseKeepAlive    = 15 * time.Second
+	sseWriteTimeout = 10 * time.Second
+)
+
 func (ws *WebServer) handleSSE(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -417,19 +427,39 @@ func (ws *WebServer) handleSSE(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 	}
 
-	keepAlive := time.NewTicker(20 * time.Second)
+	// Keepalive als sichtbares "ping"-Event (nicht nur als SSE-Kommentar):
+	// Kommentare sieht das JavaScript im Browser nicht, das ping-Event
+	// dagegen schon - die Anzeige (web/index.html) erkennt daran eine
+	// "haengende" Verbindung (Tablet im Standby, WLAN-Wechsel, halb-offene
+	// TCP-Verbindung), die der Browser selbst nie als Fehler meldet, und
+	// baut sie neu auf. Die Standanzeige-App ignoriert unbekannte Events.
+	keepAlive := time.NewTicker(sseKeepAlive)
 	defer keepAlive.Stop()
+
+	// Schreib-Timeout je Event: bei einem Client, der nichts mehr abnimmt,
+	// wuerde Write sonst unbegrenzt blockieren, sobald der Socket-Puffer
+	// voll ist - die Verbindung bliebe als Leiche in ws.clients haengen.
+	rc := http.NewResponseController(w)
+	send := func(event string, data []byte) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout))
+		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data); err != nil {
+			return false
+		}
+		return rc.Flush() == nil
+	}
 
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-keepAlive.C:
-			fmt.Fprint(w, ": keepalive\n\n")
-			flusher.Flush()
+		case t := <-keepAlive.C:
+			if !send("ping", []byte(strconv.FormatInt(t.Unix(), 10))) {
+				return
+			}
 		case msg := <-ch:
-			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", msg.event, msg.data)
-			flusher.Flush()
+			if !send(msg.event, msg.data) {
+				return
+			}
 		}
 	}
 }

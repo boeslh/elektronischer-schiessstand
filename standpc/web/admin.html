@@ -324,6 +324,23 @@
 </div>
 
 <script>
+// Verbindungsfehler verstaendlich melden (wie server/web/role.js): fetch()
+// wirft bei fehlender Verbindung einen TypeError ("Failed to fetch" o.ae.).
+(function () {
+  const orig = window.fetch;
+  window.fetch = function () {
+    return orig.apply(this, arguments).catch(e => {
+      if (e && e.name === 'TypeError') {
+        const n = new TypeError('Keine Verbindung zum Stand-PC – bitte erneut versuchen (' + e.message + ')');
+        n.cause = e;
+        throw n;
+      }
+      throw e;
+    });
+  };
+})();
+</script>
+<script>
 let configKeys = [];
 let keysFrom421 = [], keysFrom423 = [], keysFrom425 = [], keysFrom428 = [], keysFrom429 = [], keysFrom430 = []; // erst ab Firmware 4.21.0 (BUFFER) bzw. 4.23.0 (Adapter)
 let keysFrom420 = [], keysUntil419 = []; // Schluessel nur ab Firmware 4.20.0 bzw. nur bis 4.19

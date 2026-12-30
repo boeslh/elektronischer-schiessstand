@@ -60,6 +60,9 @@ type Lane struct {
 	// Stand ist reserviert und wartet auf Teilnehmerauswahl am Stand-PC - hat
 	// noch KEINE Session, darf trotzdem nicht regulaer belegt werden.
 	PSSelfServiceName string `json:"ps_selfservice_name,omitempty"`
+	// PSPendingName: dem Stand ist ein Preisschießen-Teilnehmer zugewiesen,
+	// der dort noch seine Scheibe wählen muss (ps_lane_pending), "#Nr Name".
+	PSPendingName string `json:"ps_pending_name,omitempty"`
 	// Art der Selbstbedienungs-Reservierung: "ps" (Preisschiessen) oder "wk"
 	// (Wettkampf, migrations/110 - PSSelfServiceName ist dann der Name des
 	// Wettkampfs, SelfServiceEventID seine ID)
@@ -160,7 +163,11 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 		       COALESCE(se.event_id::text,''),
 		       CASE WHEN lsv.event_id IS NOT NULL THEN 'wk' WHEN lsv.preisschiessen_id IS NOT NULL THEN 'ps' ELSE '' END,
 		       COALESCE(lsv.event_id::text,''),
-		       COALESCE(se.maintenance AND se.paper_feed_off, false)
+		       COALESCE(se.maintenance AND se.paper_feed_off, false),
+		       COALESCE((SELECT '#' || t.teilnehmer_nr || ' ' || sh2.last_name || ', ' || sh2.first_name
+		                 FROM ps_lane_pending lp JOIN ps_teilnehmer t ON t.id = lp.teilnehmer_id
+		                 JOIN shooters sh2 ON sh2.id = t.shooter_id
+		                 WHERE lp.lane_id = l.id), '')
 		FROM lanes l
 		LEFT JOIN LATERAL (
 		    SELECT * FROM sessions
@@ -189,7 +196,7 @@ func (s *Store) ListLanes(ctx context.Context) ([]Lane, error) {
 			&l.SessionID, &l.SessionState, &l.ShooterID, &l.ShooterName, &l.Discipline,
 			&l.ShotCount, &l.TotalRings, &l.EventName, &l.EventType,
 			&l.PSSelfServiceName, &l.Maintenance, &l.StechenNo, &l.UILocked, &l.Virtual,
-			&l.EventID, &l.SelfServiceKind, &l.SelfServiceEventID, &l.PaperFeedOff); err != nil {
+			&l.EventID, &l.SelfServiceKind, &l.SelfServiceEventID, &l.PaperFeedOff, &l.PSPendingName); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -228,15 +235,132 @@ func (s *Store) SetLaneLastSeen(ctx context.Context, laneNo int) error {
 
 // TransferSession verschiebt eine Session von ihrer aktuellen Lane auf eine andere.
 // Die Ziel-Lane darf keine aktive Session haben.
+// TransferSession legt eine laufende Session auf einen anderen Stand
+// (Standaktionen -> Transfer). Der Ziel-Stand muss frei sein (keine aktive
+// Session, nicht für die Preisschießen-Selbstbedienung reserviert; virtuelle
+// Stände nehmen beliebig viele auf). Gehört die Session zu einem laufenden
+// Spiel, zieht das Spiel mit um: spiel_staende (über welche Session an
+// welchem Stand geschossen wird) und alle Spieler des alten Stands - sonst
+// würde das Spiel den Stand weiter beim alten Stand führen ("wer ist dran"
+// an der Anzeige, Stand-Freigabe, Spielerwechsel). Die Scheibe (LG/LP)
+// steckt in der Disziplin der Session ("Spiel LG"/"Spiel LP") und wandert
+// mit; der Ziel-Stand-PC stellt den Scheibenwechsler danach selbst ein.
+// Alles in einer Transaktion; der Weckruf an beide Stand-PCs kommt über den
+// Trigger auf sessions.lane_id (migrations/118).
 func (s *Store) TransferSession(ctx context.Context, sessionID string, toLaneNo int) error {
-	_, err := s.pool.Exec(ctx, `
-		UPDATE sessions SET lane_id = (
-			SELECT id FROM lanes WHERE lane_no = $2 AND active
-		)
-		WHERE id = $1::uuid
-		  AND status IN ('assigned','sighting','match','paused')`,
-		sessionID, toLaneNo)
-	return err
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var fromLaneNo int
+	err = tx.QueryRow(ctx, `
+		SELECT l.lane_no FROM sessions se JOIN lanes l ON l.id = se.lane_id
+		WHERE se.id = $1::uuid AND se.status IN ('assigned','sighting','match','paused')
+		FOR UPDATE OF se`, sessionID).Scan(&fromLaneNo)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errBadRequest("Session ist nicht mehr aktiv")
+	}
+	if err != nil {
+		return err
+	}
+	if fromLaneNo == toLaneNo {
+		return errBadRequest(fmt.Sprintf("Session läuft bereits auf Stand %d", toLaneNo))
+	}
+	var toLaneID string
+	var toVirtual bool
+	err = tx.QueryRow(ctx, `SELECT id, virtual FROM lanes WHERE lane_no = $1 AND active FOR UPDATE`,
+		toLaneNo).Scan(&toLaneID, &toVirtual)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errBadRequest(fmt.Sprintf("Stand %d gibt es nicht", toLaneNo))
+	}
+	if err != nil {
+		return err
+	}
+	var busy, selfService, psPending bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM sessions WHERE lane_id = $1
+		                 AND status IN ('assigned','sighting','match','paused')),
+		       EXISTS (SELECT 1 FROM ps_lane_selfservice WHERE lane_id = $1),
+		       EXISTS (SELECT 1 FROM ps_lane_pending WHERE lane_id = $1)`,
+		toLaneID).Scan(&busy, &selfService, &psPending); err != nil {
+		return err
+	}
+	if psPending {
+		return errBadRequest(fmt.Sprintf("Stand %d %s", toLaneNo, psPendingMsg))
+	}
+	if busy && !toVirtual {
+		return errBadRequest(fmt.Sprintf("Stand %d ist belegt – bitte zuerst freigeben", toLaneNo))
+	}
+	if selfService {
+		return errBadRequest(fmt.Sprintf("Stand %d ist für die Preisschießen-Selbstbedienung reserviert", toLaneNo))
+	}
+
+	// Laufendes Spiel dieser Session?
+	var spielID string
+	err = tx.QueryRow(ctx, `
+		SELECT st.spiel_id::text FROM spiel_staende st JOIN spiele sp ON sp.id = st.spiel_id
+		WHERE st.session_id = $1::uuid AND sp.status = 'laeuft'
+		LIMIT 1`, sessionID).Scan(&spielID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if spielID != "" {
+		if toVirtual {
+			return errBadRequest("ein Spiel kann nicht auf einen virtuellen Stand übertragen werden")
+		}
+		// Pausierte Spieler, die schon dem Ziel-Stand zugeordnet sind, müssen
+		// dieselbe Scheibe haben (ein Stand = eine Session = eine Scheibe).
+		var konflikt string
+		err = tx.QueryRow(ctx, `
+			SELECT sh.last_name || ', ' || sh.first_name || ' (' || z.scheibe || ')'
+			FROM spiel_spieler z JOIN shooters sh ON sh.id = z.shooter_id
+			WHERE z.spiel_id = $1 AND z.lane_no = $2
+			  AND z.scheibe <> ALL (SELECT scheibe FROM spiel_spieler WHERE spiel_id = $1 AND lane_no = $3)
+			LIMIT 1`, spielID, toLaneNo, fromLaneNo).Scan(&konflikt)
+		if err == nil {
+			return errBadRequest(fmt.Sprintf("Stand %d ist im Spiel bereits %s zugeordnet – alle Spieler eines Stands brauchen dieselbe Scheibe", toLaneNo, konflikt))
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE sessions SET lane_id = $2 WHERE id = $1::uuid`,
+		sessionID, toLaneID); err != nil {
+		return err
+	}
+
+	if spielID != "" {
+		if _, err := tx.Exec(ctx, `
+			UPDATE spiel_staende SET lane_no = $3 WHERE spiel_id = $1 AND session_id = $2::uuid`,
+			spielID, sessionID, toLaneNo); err != nil {
+			return err
+		}
+		var namen string
+		if err := tx.QueryRow(ctx, `
+			WITH u AS (
+			    UPDATE spiel_spieler SET lane_no = $3 WHERE spiel_id = $1 AND lane_no = $2
+			    RETURNING nr, shooter_id)
+			SELECT COALESCE(string_agg(btrim(sh.first_name || ' ' || sh.last_name), ', ' ORDER BY u.nr), '')
+			FROM u JOIN shooters sh ON sh.id = u.shooter_id`,
+			spielID, fromLaneNo, toLaneNo).Scan(&namen); err != nil {
+			return err
+		}
+		text := fmt.Sprintf("Stand %d auf Stand %d übertragen", fromLaneNo, toLaneNo)
+		if namen != "" {
+			text += " (" + namen + ")"
+		}
+		raw, _ := json.Marshal(map[string]any{"text": text})
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO spiel_zuege (spiel_id, seq, art, spieler_nr, lane_no, gewertet, ergebnis)
+			VALUES ($1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM spiel_zuege WHERE spiel_id = $1),
+			        'stand', NULL, $2, FALSE, $3)`, spielID, toLaneNo, raw); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // ImportShot beschreibt einen einzelnen importierten Schuss.
@@ -324,15 +448,21 @@ func (s *Store) EnsureLanes(ctx context.Context, count int) error {
 // Stammdaten
 // ----------------------------------------------------------------------------
 
-func (s *Store) ListShooters(ctx context.Context, search string) ([]Shooter, error) {
+// ListShooters: Schnellsuche nach Name/Passnummer. prioOnly schränkt auf
+// Mitglieder von Vereinen mit Suchpriorität ein (clubs.search_priority);
+// ist kein Verein priorisiert, wirkt der Filter nicht (sonst bliebe jede
+// Suche leer).
+func (s *Store) ListShooters(ctx context.Context, search string, prioOnly bool) ([]Shooter, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT sh.id, sh.last_name, sh.first_name,
 		       COALESCE(sh.pass_no,''), COALESCE(c.name,''), COALESCE(sh.birth_date::text,'')
 		FROM shooters sh LEFT JOIN clubs c ON c.id = sh.club_id
-		WHERE name_beginnt(sh.last_name, sh.first_name, $1)
-		   OR ($1 <> '' AND starts_with(lower(COALESCE(sh.pass_no,'')), lower(btrim($1))))
+		WHERE (name_beginnt(sh.last_name, sh.first_name, $1)
+		       OR ($1 <> '' AND starts_with(lower(COALESCE(sh.pass_no,'')), lower(btrim($1)))))
+		  AND (NOT $2 OR COALESCE(c.search_priority, false)
+		       OR NOT EXISTS (SELECT 1 FROM clubs WHERE search_priority))
 		ORDER BY starts_with(lower(sh.last_name), lower(btrim(split_part($1, ',', 1)))) DESC,
-		         sh.last_name, sh.first_name LIMIT 100`, search)
+		         sh.last_name, sh.first_name LIMIT 100`, search, prioOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -618,6 +748,24 @@ func (s *Store) DeleteDiscipline(ctx context.Context, id string) error {
 
 var ErrLaneBusy = errors.New("Stand ist bereits belegt")
 var ErrLaneInSelfService = errors.New("Stand ist für Selbstbedienung reserviert")
+
+// ErrLanePSPending: dem Stand ist ein Preisschießen-Teilnehmer zugewiesen,
+// der dort noch seine Scheibe wählen muss (ps_lane_pending). Wickelt
+// ErrLaneInSelfService ein - Stellen, die nur darauf prüfen, behandeln den
+// Stand damit ebenfalls als reserviert (HTTP 409).
+const psPendingMsg = "ist einem Preisschießen-Teilnehmer zugewiesen, der dort noch seine Scheibe wählen muss – " +
+	"am Stand im Preisschießen-Menü „Stand freigeben“ oder die Zuweisung im Preis- & Vereinsschießen aufheben"
+
+var ErrLanePSPending = &wrapErr{msg: "Stand " + psPendingMsg, inner: ErrLaneInSelfService}
+
+// wrapErr: eigene Meldung, errors.Is trifft zusätzlich inner.
+type wrapErr struct {
+	msg   string
+	inner error
+}
+
+func (e *wrapErr) Error() string { return e.msg }
+func (e *wrapErr) Unwrap() error { return e.inner }
 var ErrDisciplinePaperOnly = errors.New("Papierscheiben-Disziplin darf nicht auf eine echte Stand-PC-Bahn zugewiesen werden")
 
 // AssignLane belegt einen Stand: legt eine Session an (Status 'assigned').
@@ -764,6 +912,21 @@ func (s *Store) assignLane(ctx context.Context, laneNo int,
 	}
 	if inSelfService && !allowSelfService {
 		return "", ErrLaneInSelfService
+	}
+	// Wartende Preisschießen-Zuweisung (ps_lane_pending): der Stand ist für
+	// einen Teilnehmer vorgesehen - eine normale Belegung (Standsteuerung,
+	// Spiel, Meisterschaft ...) darf ihn nicht übernehmen, sonst laufen am
+	// Stand-PC Preisschießen-Menü und fremde Session gleichzeitig. Der
+	// Preisschießen-Ablauf selbst (allowSelfService) belegt genau diesen Stand.
+	if !allowSelfService {
+		var pending bool
+		if err := tx.QueryRow(ctx,
+			`SELECT EXISTS(SELECT 1 FROM ps_lane_pending WHERE lane_id=$1)`, laneID).Scan(&pending); err != nil {
+			return "", err
+		}
+		if pending {
+			return "", ErrLanePSPending
+		}
 	}
 
 	// Aktuelle Kalibrierung holen oder Default anlegen
@@ -1423,6 +1586,9 @@ type ClubFull struct {
 	GauID       string `json:"gau_id"`
 	GauName     string `json:"gau_name"`
 	MemberCount *int   `json:"member_count"`
+	// SearchPriority: Mitglieder dieses Vereins erscheinen in Suchen mit
+	// "nur priorisierte Vereine" (ListShooters prioOnly).
+	SearchPriority bool `json:"search_priority"`
 }
 
 type ImportClubEntry struct {
@@ -1437,7 +1603,7 @@ func (s *Store) ListClubsFull(ctx context.Context) ([]ClubFull, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id, c.name, COALESCE(c.short_name,''),
 		       COALESCE(c.external_no,''), COALESCE(c.gau_id::text,''),
-		       COALESCE(g.name,''), c.member_count
+		       COALESCE(g.name,''), c.member_count, c.search_priority
 		FROM clubs c
 		LEFT JOIN gaue g ON g.id = c.gau_id
 		ORDER BY c.external_no NULLS LAST, c.name`)
@@ -1449,7 +1615,7 @@ func (s *Store) ListClubsFull(ctx context.Context) ([]ClubFull, error) {
 	for rows.Next() {
 		var c ClubFull
 		if err := rows.Scan(&c.ID, &c.Name, &c.ShortName,
-			&c.ExternalNo, &c.GauID, &c.GauName, &c.MemberCount); err != nil {
+			&c.ExternalNo, &c.GauID, &c.GauName, &c.MemberCount, &c.SearchPriority); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -1460,10 +1626,10 @@ func (s *Store) ListClubsFull(ctx context.Context) ([]ClubFull, error) {
 func (s *Store) CreateClub(ctx context.Context, c ClubFull) (string, error) {
 	var id string
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO clubs (name, short_name, external_no, gau_id, member_count)
-		VALUES ($1, NULLIF($2,''), NULLIF($3,''), NULLIF($4,'')::uuid, $5)
+		INSERT INTO clubs (name, short_name, external_no, gau_id, member_count, search_priority)
+		VALUES ($1, NULLIF($2,''), NULLIF($3,''), NULLIF($4,'')::uuid, $5, $6)
 		RETURNING id`,
-		c.Name, c.ShortName, c.ExternalNo, c.GauID, c.MemberCount).Scan(&id)
+		c.Name, c.ShortName, c.ExternalNo, c.GauID, c.MemberCount, c.SearchPriority).Scan(&id)
 	return id, err
 }
 
@@ -1474,9 +1640,10 @@ func (s *Store) UpdateClub(ctx context.Context, c ClubFull) error {
 		    short_name   = NULLIF($2,''),
 		    external_no  = NULLIF($3,''),
 		    gau_id       = NULLIF($4,'')::uuid,
-		    member_count = $5
+		    member_count = $5,
+		    search_priority = $7
 		WHERE id = $6`,
-		c.Name, c.ShortName, c.ExternalNo, c.GauID, c.MemberCount, c.ID)
+		c.Name, c.ShortName, c.ExternalNo, c.GauID, c.MemberCount, c.ID, c.SearchPriority)
 	return err
 }
 

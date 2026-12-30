@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spielbrett</title>
+<style>html,body{margin:0;background:#1d2b1a;overflow:hidden}</style>
+</head>
+<body>
+<!-- Spielbrett verkleinert für die Anzeige am Stand (web/index.html blendet
+     diese Seite als iframe rechts unten ein). spiel.js und die Brettdaten
+     holt der Stand-PC beim Server (standpc/spiel.go), das Anzeigegerät
+     braucht also keinen eigenen Zugang zum Server. -->
+<script src="/spiel.js"></script>
+<script>
+SpielAnzeige.starte(document.body, {url: '/spiel-brett.json', nurBrett: true});
+// Seitenverhältnis des Bretts an die Anzeige melden (Größe des Fensters)
+(function melden() {
+  const svg = document.querySelector('.sp-brett svg');
+  const vb = svg && svg.viewBox && svg.viewBox.baseVal;
+  if (vb && vb.width && vb.height) parent.postMessage({spielBrett: vb.width / vb.height}, location.origin);
+  else setTimeout(melden, 500);
+})();
+</script>
+</body>
+</html>

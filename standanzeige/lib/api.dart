@@ -73,8 +73,8 @@ class SseEvent {
 }
 
 /// Liest /events dauerhaft. Bei Abbruch, Fehler oder wenn laenger als
-/// [stallTimeout] nichts ankommt (der Stand-PC sendet alle 20 s ein
-/// Keepalive), wird die Verbindung verworfen und nach kurzer Pause neu
+/// [stallTimeout] nichts ankommt (der Stand-PC sendet alle 15 s ein
+/// 'ping'-Event), wird die Verbindung verworfen und nach kurzer Pause neu
 /// aufgebaut. [onOpen] laeuft nach jedem erfolgreichen (Re-)Connect - dort
 /// gleicht die Anzeige ihren kompletten Zustand neu ab.
 class SseConnection {

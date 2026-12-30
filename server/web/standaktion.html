@@ -474,7 +474,7 @@ function updateTransferInfo() {
     html += `<br><strong>Ziel-Stand ${selDstNo}</strong>: ${dst.shooter_name ? esc(dst.shooter_name) : 'Frei'}`;
     if (dst.session_id) {
       infoBox.className = 'info-box warn';
-      html += ' <span style="color:var(--warn)">⚠ Ziel-Stand ist belegt – Session wird überschrieben!</span>';
+      html += ' <span style="color:var(--warn)">⚠ Ziel-Stand ist belegt – bitte zuerst freigeben.</span>';
     } else {
       infoBox.className = 'info-box active';
     }
@@ -483,6 +483,7 @@ function updateTransferInfo() {
     html += '<br><span style="color:var(--dim)">Ziel-Stand wählen (freier Stand, grün markiert)</span>';
   }
 
+  html += '<br><span style="font-size:11px;color:var(--dim)">Läuft am Quell-Stand ein Spiel, zieht es mit um (alle Spieler dieses Stands, Scheibe LG/LP bleibt).</span>';
   html += '<br><span style="font-size:11px;color:var(--dim)">Hinweis: Schuss-History aus der DB bleibt erhalten. Nur im JSONL gespeicherte Schüsse (ohne postgres_dsn) werden nicht automatisch übernommen.</span>';
 
   infoBox.innerHTML = html;

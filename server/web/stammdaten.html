@@ -156,7 +156,7 @@ form input:focus, form select:focus { outline: none; border-color: #e94560; }
         <button class="btn-new" onclick="recalculateAllMemberCounts()" title="Mitgliederzahl bei allen Vereinen neu aus den tatsächlich eingetragenen Mitgliedern ermitteln">Mitgliederzahlen neu berechnen</button>
       </div>
       <table>
-        <thead><tr><th>Nr.</th><th>Name</th><th>Gau</th><th>Mitglieder</th><th></th></tr></thead>
+        <thead><tr><th>Nr.</th><th>Name</th><th>Gau</th><th>Mitglieder</th><th title="Suchpriorität: Mitglieder dieses Vereins erscheinen in Suchen mit „nur priorisierte Vereine“">Prio</th><th></th></tr></thead>
         <tbody id="club-tbody"></tbody>
       </table>
     </div>
@@ -176,6 +176,11 @@ form input:focus, form select:focus { outline: none; border-color: #e94560; }
         <select id="cf-gau"><option value="">– kein Gau –</option></select>
         <label for="cf-members">Mitglieder</label>
         <input type="number" id="cf-members" min="0" placeholder="z.B. 120">
+        <div class="check-row" style="margin-top:10px">
+          <input type="checkbox" id="cf-prio">
+          <label for="cf-prio">Suchpriorität</label>
+        </div>
+        <div class="hint" style="font-size:.78rem;color:#888;margin-top:2px">Mitglieder priorisierter Vereine erscheinen in Suchen mit der Option „nur priorisierte Vereine“ (Anmeldung Preis- und Vereinsschießen, Spiele, Standsteuerung).</div>
         <div class="form-actions">
           <button type="submit" class="btn-save">Speichern</button>
           <button type="button" class="btn-cancel" onclick="clearClubForm()">Abbrechen</button>
@@ -617,6 +622,7 @@ function renderClubs(list) {
       <td><strong>${esc(c.name)}</strong>${c.short_name ? `<br><small style="color:#888">${esc(c.short_name)}</small>` : ''}</td>
       <td style="font-size:.82rem">${esc(c.gau_name)}</td>
       <td style="text-align:right">${c.member_count != null ? c.member_count : '–'}</td>
+      <td style="text-align:center"><input type="checkbox" ${c.search_priority ? 'checked' : ''} title="Suchpriorität" onchange="toggleClubPrio('${c.id}', this)"></td>
       <td class="row-actions">
         <button class="btn-edit" onclick="editClub('${c.id}')">Bearbeiten</button>
         <button class="btn-del"  onclick="deleteClub('${c.id}','${esc(c.name)}')">Löschen</button>
@@ -663,6 +669,7 @@ function editClub(id) {
   document.getElementById('cf-short').value = c.short_name || '';
   document.getElementById('cf-no').value = c.external_no || '';
   document.getElementById('cf-members').value = c.member_count != null ? c.member_count : '';
+  document.getElementById('cf-prio').checked = !!c.search_priority;
   fillGauSelect(c.gau_id);
   hideMsg('cf-msg');
   switchTab('vereine', document.querySelectorAll('.tab-btn')[1]);
@@ -677,6 +684,7 @@ async function saveClub(e) {
     external_no:  document.getElementById('cf-no').value.trim(),
     gau_id:       document.getElementById('cf-gau').value,
     member_count: mc !== '' ? parseInt(mc) : null,
+    search_priority: document.getElementById('cf-prio').checked,
   };
   try {
     if (id) await api(`/clubs/${id}`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
@@ -685,6 +693,17 @@ async function saveClub(e) {
     clearClubForm();
     await loadClubs();
   } catch(err) { showMsg('cf-msg', 'Fehler: ' + err.message, 'err'); }
+}
+// Suchpriorität direkt in der Liste umschalten (PUT mit dem vollständigen Datensatz)
+async function toggleClubPrio(id, cb) {
+  const c = clubs.find(x => x.id === id);
+  if (!c) return;
+  const body = { name: c.name, short_name: c.short_name || '', external_no: c.external_no || '',
+                 gau_id: c.gau_id || '', member_count: c.member_count, search_priority: cb.checked };
+  try {
+    await api(`/clubs/${id}`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    c.search_priority = cb.checked;
+  } catch(err) { cb.checked = !cb.checked; alert('Fehler: ' + err.message); }
 }
 async function deleteClub(id, name) {
   if (!confirm(`Verein "${name}" wirklich löschen?\nNur möglich wenn keine Schützen zugeordnet sind.`)) return;

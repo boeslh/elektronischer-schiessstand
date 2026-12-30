@@ -63,6 +63,9 @@
   .sp-steuer{display:flex;gap:.8vw;align-items:center;font-size:2vh}
   .sp-steuer button{font:inherit;font-size:2.2vh;background:#ffd54f;color:#3e2723;border:.3vh solid #5d4037;border-radius:1vh;padding:.5vh 1.2vw;cursor:pointer}
   .sp-steuer select{font:inherit;font-size:1.9vh}
+  .sp-root.nur-brett .sp-seite{display:none}
+  .sp-root.nur-brett .sp-brett{flex:1;padding:0}
+  .sp-root.nur-brett .sp-brett svg{height:100vh;width:100vw;max-width:none}
   .sp-ende{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);z-index:5}
   .sp-ende .k{background:#fff8e7;color:#3e2723;border:.8vh solid #5d4037;border-radius:3vh;padding:4vh 5vw;text-align:center;
     box-shadow:1.2vh 1.2vh 0 #3e2723;transform:rotate(-2deg)}
@@ -886,7 +889,7 @@
     const st = document.createElement('style');
     st.textContent = CSS;
     document.head.appendChild(st);
-    root.innerHTML = `<div class="sp-root"><div class="sp-brett"></div><div class="sp-seite">
+    root.innerHTML = `<div class="sp-root${opts.nurBrett ? ' nur-brett' : ''}"><div class="sp-brett"></div><div class="sp-seite">
       <div><div class="sp-titel"></div><div class="sp-unter"></div></div>
       <div class="sp-dran"></div><div class="sp-liste"></div>
       <div class="sp-log"></div><div class="sp-steuer"></div></div></div>`;

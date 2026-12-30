@@ -59,6 +59,15 @@ sich gleich: angezeigt werden nur Namen, die mit dem eingegebenen Text
 - „, Hans“ sucht nur nach dem Vornamen.
 - Wo es passt, wird auch nach Passnummer oder Teilnehmernummer gesucht.
 
+**Nur priorisierte Vereine:** Bei der Anmeldung zum Preis- und
+Vereinsschießen, bei den Spielen und beim Belegen eines Standes in der
+Standsteuerung lässt sich die Suche mit dem Häkchen **nur priorisierte
+Vereine** auf Mitglieder der Vereine einschränken, die in den Stammdaten
+eine **Suchpriorität** haben (z. B. der eigene Verein). Bei Spielen und bei
+Preisschießen der Art „Vereinsabend-Saison“ ist das Häkchen
+voreingestellt, sonst nicht. Ist kein Verein priorisiert, findet die Suche
+wie gewohnt alle Mitglieder.
+
 ## Rollen und Rechte
 
 Die Anlage arbeitet mit **Rollen** statt persönlichen Benutzerkonten. Unten

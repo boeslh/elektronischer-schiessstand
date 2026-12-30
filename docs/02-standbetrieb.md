@@ -290,7 +290,10 @@ Hilfsfunktionen für Störungen im laufenden Betrieb:
 
 - **Schütze transferieren:** Eine laufende Sitzung auf einen anderen, freien
   Stand verschieben, z. B. bei einem Geräteausfall. Erst den Quell-Stand,
-  dann den Ziel-Stand anklicken.
+  dann den Ziel-Stand anklicken. Gehört die Sitzung zu einem laufenden
+  [Spiel](12-spiele.md), zieht das Spiel mit um: alle Spieler des alten
+  Stands schießen am neuen weiter, die Scheibe (LG/LP) bleibt, der
+  Spielverlauf vermerkt den Wechsel.
 - **Lokale Durchgänge importieren:** Durchgänge, die ein Stand ohne Server
   geschossen hat (z. B. die Standanzeige-App mit
   [eingebautem Stand-PC](09-apps.md#eingebauter-stand-pc)), vom Stand-PC

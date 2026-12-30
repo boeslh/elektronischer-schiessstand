@@ -699,6 +699,8 @@ func laneAssignError(err error) string {
 	switch {
 	case errors.Is(err, ErrLaneBusy):
 		return "Stand ist belegt"
+	case errors.Is(err, ErrLanePSPending):
+		return ErrLanePSPending.Error()
 	case errors.Is(err, ErrLaneInSelfService):
 		return ErrLaneInSelfService.Error()
 	case errors.Is(err, pgx.ErrNoRows):

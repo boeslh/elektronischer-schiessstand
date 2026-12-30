@@ -22,7 +22,8 @@ Preisschießen wählt man oben rechts in der Auswahlliste.
 
 ## Anmeldung
 
-Mitglied suchen (siehe [Namenssuche](01-ueberblick.md#namenssuche)) oder
+Mitglied suchen (siehe [Namenssuche](01-ueberblick.md#namenssuche); bei
+einer Vereinsabend-Saison ist „nur priorisierte Vereine“ voreingestellt) oder
 direkt neu anlegen. Danach geht
 es automatisch in der Kasse weiter.
 

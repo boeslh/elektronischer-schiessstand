@@ -105,6 +105,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/spiele/{id}/abbrechen", a.h(a.spielAktion(a.spiele.Abbrechen)))
 	mux.HandleFunc("POST /api/spiele/{id}/zuruecknehmen", a.h(a.spielAktion(a.spiele.Zuruecknehmen)))
 	mux.HandleFunc("POST /api/spiele/{id}/werten", a.h(a.spielAktion(a.spiele.Werten)))
+	mux.HandleFunc("POST /api/spiele/{id}/stand-anzeige", a.h(a.spielStandAnzeige))
 	mux.HandleFunc("POST /api/spiele/{id}/unterbrechen", a.h(a.spielAktion(a.spiele.Unterbrechen)))
 	mux.HandleFunc("POST /api/spiele/{id}/fortsetzen", a.h(a.spielFortsetzen))
 	mux.HandleFunc("POST /api/spiele/{id}/spieler/{nr}/{aktion}", a.h(a.spielSpielerAktion))
@@ -524,7 +525,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/import-session", a.h(a.withTile("standaktion", a.importSession)))
 	mux.HandleFunc("POST /api/lanes/{no}/push-disciplines", a.h(a.pushDisciplinesToStandPC))
 
-	srv := &http.Server{Addr: a.listen, Handler: withAuditInfo(mux)}
+	srv := &http.Server{Addr: a.listen, Handler: withRecover(withAuditInfo(mux))}
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -792,7 +793,8 @@ func (a *APIServer) putMaintenancePaperFeed(w http.ResponseWriter, r *http.Reque
 }
 
 func (a *APIServer) listShooters(w http.ResponseWriter, r *http.Request) (any, error) {
-	return a.store.ListShooters(r.Context(), r.URL.Query().Get("q"))
+	q := r.URL.Query()
+	return a.store.ListShooters(r.Context(), q.Get("q"), q.Get("prio") == "1")
 }
 
 func (a *APIServer) createShooter(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -2057,17 +2059,9 @@ func (a *APIServer) transferSession(w http.ResponseWriter, r *http.Request) (any
 	if body.SessionID == "" || body.ToLaneNo == 0 {
 		return nil, errBadRequest("session_id und to_lane_no erforderlich")
 	}
-	if err := a.store.TransferSession(r.Context(), body.SessionID, body.ToLaneNo); err != nil {
+	if err := a.spiele.TransferSession(r.Context(), body.SessionID, body.ToLaneNo); err != nil {
 		return nil, err
 	}
-	// Live-State der alten Lane löschen damit der Dot sofort grau wird
-	a.liveStates.Range(func(k, v any) bool {
-		ls := v.(LaneLiveState)
-		if ls.WertungCount > 0 {
-			return true
-		}
-		return true
-	})
 	return map[string]string{"status": "ok"}, nil
 }
 

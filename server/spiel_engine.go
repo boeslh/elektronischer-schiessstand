@@ -64,6 +64,9 @@ type SpielOptionen struct {
 	// Zieleinlauf (1..99; 0 = unbegrenzt, nur alte Spiele); Ringkampf:
 	// Schüsse je Spieler insgesamt
 	Runden int `json:"runden,omitempty"`
+	// StandAnzeige: Spielbrett verkleinert rechts unten in der Anzeige am
+	// Stand-PC einblenden (für alle Spieltypen, keine Typ-Option).
+	StandAnzeige bool `json:"stand_anzeige,omitempty"`
 }
 
 // Schritt: ein Feld auf dem Weg eines Zugs (für die Animation).

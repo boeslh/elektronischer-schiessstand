@@ -297,7 +297,9 @@ func (e *spielEingabe) pruefen() (spielModul, error) {
 		}
 		scheibeJeStand[p.LaneNo] = p.Scheibe
 	}
+	standAnzeige := e.Optionen.StandAnzeige // allgemein, nicht Teil der Typ-Optionen
 	e.Optionen = normalisiereOptionen(m, e.Optionen)
+	e.Optionen.StandAnzeige = standAnzeige
 	if mm, ok := m.(spielMannschaften); ok {
 		namen := mm.Mannschaften()
 		e.Optionen.Teams = make([]int, len(e.Spieler))
@@ -758,6 +760,9 @@ func (e *SpielEngine) Starten(ctx context.Context, id string) error {
 			if errors.Is(err, ErrLaneBusy) {
 				return errBadRequest(fmt.Sprintf("Stand %d ist belegt – bitte zuerst freigeben", lane))
 			}
+			if errors.Is(err, ErrLanePSPending) {
+				return errBadRequest(fmt.Sprintf("Stand %d %s", lane, psPendingMsg))
+			}
 			if errors.Is(err, ErrLaneInSelfService) {
 				return errBadRequest(fmt.Sprintf("Stand %d ist für die Preisschießen-Selbstbedienung reserviert – "+
 					"am Stand „Preisschießmodus verlassen“", lane))
@@ -927,6 +932,9 @@ func (e *SpielEngine) standBelegen(ctx context.Context, st *spielStand, nr, lane
 	if err != nil {
 		if errors.Is(err, ErrLaneBusy) {
 			return errBadRequest(fmt.Sprintf("Stand %d ist belegt – bitte zuerst freigeben", lane))
+		}
+		if errors.Is(err, ErrLanePSPending) {
+			return errBadRequest(fmt.Sprintf("Stand %d %s", lane, psPendingMsg))
 		}
 		if errors.Is(err, ErrLaneInSelfService) {
 			return errBadRequest(fmt.Sprintf("Stand %d ist für die Preisschießen-Selbstbedienung reserviert", lane))
@@ -1107,6 +1115,16 @@ func (e *SpielEngine) SpielerStand(ctx context.Context, id string, nr, lane int,
 	return e.standAendern(ctx, st, nr, lane, scheibe)
 }
 
+// TransferSession: Standaktion "Transfer" (Store.TransferSession) unter der
+// Sperre der Engine, damit keine Auswertung mit dem alten Stand dazwischen
+// läuft. Noch nicht ausgewertete Schüsse werden vorher gewertet.
+func (e *SpielEngine) TransferSession(ctx context.Context, sessionID string, toLaneNo int) error {
+	e.verarbeiteAlle(ctx)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.store.TransferSession(ctx, sessionID, toLaneNo)
+}
+
 // SpielerFortsetzen: pausierten Spieler wieder mitspielen lassen; sein Stand
 // (oder der angegebene) wird bei Bedarf wieder belegt.
 func (e *SpielEngine) SpielerFortsetzen(ctx context.Context, id string, nr, lane int, scheibe string) error {
@@ -1235,6 +1253,9 @@ func (e *SpielEngine) Fortsetzen(ctx context.Context, id string, zu []SpielStand
 		switch {
 		case errors.Is(err, ErrLaneBusy):
 			probleme = append(probleme, fmt.Sprintf("Stand %d ist belegt", lane))
+			continue
+		case errors.Is(err, ErrLanePSPending):
+			probleme = append(probleme, fmt.Sprintf("Stand %d %s", lane, psPendingMsg))
 			continue
 		case errors.Is(err, ErrLaneInSelfService):
 			probleme = append(probleme, fmt.Sprintf("Stand %d ist für die Preisschießen-Selbstbedienung reserviert", lane))
@@ -1428,6 +1449,10 @@ type SpielLaneInfo struct {
 	Vorrat       string `json:"vorrat,omitempty"`
 	// weitere Spielinfo für den Stand ("Seil 5 zu Rot · Markierung 15")
 	Zusatz string `json:"zusatz,omitempty"`
+	// StandAnzeige: Spielbrett verkleinert in der Anzeige am Stand-PC
+	// einblenden (Option beim Anlegen); der Stand-PC holt die Brettdaten
+	// über GET /spiel-brett.json (standpc/spiel.go).
+	StandAnzeige bool `json:"stand_anzeige,omitempty"`
 	// Einheit der Position statt "Feld" (z.B. "Steine"; leer = Feld/Punkte)
 	Einheit string `json:"einheit,omitempty"`
 }
@@ -1459,6 +1484,7 @@ func (e *SpielEngine) LaneInfo(ctx context.Context, laneNo int) (*SpielLaneInfo,
 	info := &SpielLaneInfo{SpielID: sp.ID, Name: sp.Name, TypName: sp.TypName, WertArt: sp.Optionen.Wert,
 		RueckArt:     map[string]string{"ring": "ring", "zehntel": "zehntel"}[sp.Optionen.Rueck],
 		Spielscheibe: sp.Optionen.spielscheibe(),
+		StandAnzeige: sp.Optionen.StandAnzeige,
 		Ende:         z.Ende, Hier: []spielStandFigur{}, Rangliste: []spielStandFigur{}}
 	var b struct {
 		Felder int `json:"felder"`
@@ -1609,6 +1635,32 @@ func (a *APIServer) spielAktion(fn func(ctx context.Context, id string) error) h
 		}
 		return map[string]bool{"ok": true}, nil
 	}
+}
+
+// spielStandAnzeige: POST /api/spiele/{id}/stand-anzeige {an} - Spielbrett
+// in der Anzeige am Stand-PC ein-/ausblenden, auch während das Spiel läuft
+// (die Stand-PCs übernehmen es mit der nächsten Spielinfo-Abfrage, ~1 s).
+func (a *APIServer) spielStandAnzeige(w http.ResponseWriter, r *http.Request) (any, error) {
+	if _, err := a.requireTile(w, r, "spiele"); err != nil {
+		return nil, err
+	}
+	body, err := decodeBody[struct {
+		An bool `json:"an"`
+	}](r)
+	if err != nil {
+		return nil, errBadRequest("ungültige Eingabe")
+	}
+	tag, err := a.store.pool.Exec(r.Context(), `
+		UPDATE spiele SET optionen = CASE WHEN $2 THEN optionen || '{"stand_anzeige": true}'::jsonb
+		                                  ELSE optionen - 'stand_anzeige' END
+		WHERE id = $1 AND status IN ('vorbereitet', 'laeuft', 'unterbrochen')`, r.PathValue("id"), body.An)
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, errBadRequest("nur bei einem vorbereiteten, laufenden oder unterbrochenen Spiel möglich")
+	}
+	return map[string]bool{"ok": true}, nil
 }
 
 // spielFortsetzen: POST /api/spiele/{id}/fortsetzen {zuordnung: [{nr, lane_no, scheibe}]}

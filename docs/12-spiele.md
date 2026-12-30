@@ -48,7 +48,9 @@ Im Formular für ein neues Spiel werden festgelegt:
   danach endet das Spiel und die erreichte Position entscheidet. So zieht
   sich ein Spiel nicht endlos, wenn einzelne Spieler weit zurückliegen.
 - **Spieler in Zugreihenfolge:** Schütze aus den Mitgliedern (Suche nach
-  Namen; ein Gast kann direkt als neuer Schütze angelegt werden), **Stand**
+  Namen, voreingestellt nur Mitglieder priorisierter Vereine – siehe
+  [Namenssuche](01-ueberblick.md#namenssuche); ein Gast kann direkt als
+  neuer Schütze angelegt werden), **Stand**
   und **Scheibe** (LG oder LP). Mehrere Spieler können sich einen Stand
   teilen, sie schießen dann abwechselnd auf dieselbe Scheibe. Die
   Reihenfolge lässt sich verschieben oder **auslosen**.
@@ -101,7 +103,9 @@ Position und eigenen Knöpfen:
   ein Stand nicht richtig funktioniert), auf Wunsch mit anderer Scheibe.
   Schießt dort schon ein Spieler dieses Spiels, teilen sie sich den Stand
   (gleiche Scheibe nötig). Der alte Stand wird frei, sobald dort niemand mehr
-  spielt.
+  spielt. Einen ganzen Stand mit allen seinen Spielern verschiebt auch
+  **Standaktion → Schütze transferieren** (siehe
+  [Standaktion](02-standbetrieb.md#standaktion)).
 
 Sind alle übrigen Spieler pausiert, ist niemand am Zug („Spielpause“), bis
 einer fortgesetzt wird. Pausen, Standwechsel und Freigaben erscheinen in der
@@ -128,6 +132,16 @@ Auch ein unterbrochenes Spiel kann direkt gewertet oder abgebrochen werden.
 Spieler dieses Stands dran ist, sonst „Bitte warten – … ist dran“ bzw. „…
 pausiert“; rechts die Positionen der Spieler dieses Stands und der letzte
 Zug.*
+
+**Spielbrett am Stand:** Mit dem Häkchen **Spielbrett verkleinert in der
+Anzeige am Stand einblenden** beim Anlegen erscheint das Spielbrett mit allen
+Figuren zusätzlich rechts unten in der Anzeige am Stand-PC (höchstens die
+halbe Höhe und 40 % der Breite, also höchstens 20 % des Bildschirms; Klicks
+gehen durch). Das Anzeigegerät braucht dafür keinen Zugang zum Server – der
+Stand-PC holt die Daten selbst. Im laufenden oder unterbrochenen Spiel
+schaltet **🖼 Brett am Stand einblenden / ausblenden** in der Spielkarte das
+Brett jederzeit um; die Stände übernehmen das nach etwa einer Sekunde. Die
+native Standanzeige-App zeigt das Brett nicht.
 
 ## Anzeige
 

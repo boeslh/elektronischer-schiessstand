@@ -198,6 +198,15 @@ systemctl list-units 'schiessstand-*'       # alle Dienste der Anlage
 sudo journalctl -u schiessstand-server -f   # Protokoll eines Dienstes
 ```
 
+**Fehlermeldungen im Browser:** „Keine Verbindung zum Server – bitte erneut
+versuchen“ heißt, die Anfrage hat den Server nicht erreicht (Netz,
+Neustart). „Interner Fehler bei …“ ist ein Programmfehler; Anfrage und
+Code-Stelle stehen dann im Protokoll:
+
+```bash
+sudo journalctl -u schiessstand-server --since today | grep -A30 PANIC
+```
+
 | Dienst | Aufgabe |
 |---|---|
 | `schiessstand-server` | Verwaltung, Datenbankzugriff, REST-API |

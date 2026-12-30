@@ -251,6 +251,9 @@ body.sl-picking .sl-lane.free:hover{background:#1d3a28}
       <div class="card">
         <h2>Mitglied suchen</h2>
         <input type="search" id="an-q" placeholder="Nachname, Vorname…" oninput="anSearchShooters()">
+        <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.85rem;cursor:pointer" title="Nur Mitglieder von Vereinen mit Suchpriorität (Stammdaten → Vereine) suchen">
+          <input type="checkbox" id="an-prio" onchange="anSearchShooters()" style="width:auto;margin:0"> nur priorisierte Vereine
+        </label>
         <div class="search-results" id="an-results" style="display:none"></div>
         <button type="button" class="btn-link" style="margin-top:10px" onclick="anToggleNewMember()">+ Neues Mitglied anlegen</button>
 
@@ -1232,9 +1235,20 @@ window.addEventListener('message', async ev => {
 let anRegisteredMap = {}; // shooter_id -> teilnehmer_nr
 let anSearchTimer = null;
 
+// "nur priorisierte Vereine": Default je Preisschießen - bei einer
+// Vereinsabend-Saison an, sonst aus. Nur beim Wechsel des Preisschießens
+// (bzw. der Art) gesetzt, damit eine Umstellung von Hand erhalten bleibt.
+let anPrioPsId = null;
+function anPrioDefault(force) {
+  if (!currentPS || (!force && anPrioPsId === currentPS.id)) return;
+  anPrioPsId = currentPS.id;
+  document.getElementById('an-prio').checked = (currentPS.kind || 'preisschiessen') === 'vereinsabend_saison';
+}
+
 async function anLoadRegisteredMap() {
   anRegisteredMap = {};
   if (!currentPS) return;
+  anPrioDefault(false);
   const list = await api(`/preisschiessen/${currentPS.id}/teilnehmer`) || [];
   for (const t of list) anRegisteredMap[t.shooter_id] = t.teilnehmer_nr;
 }
@@ -1251,7 +1265,8 @@ function anSearchShooters() {
   const results = document.getElementById('an-results');
   if (!q) { results.style.display = 'none'; return; }
   anSearchTimer = setTimeout(async () => {
-    const list = await api('/shooters?q=' + encodeURIComponent(q)) || [];
+    const prio = document.getElementById('an-prio').checked ? '&prio=1' : '';
+    const list = await api('/shooters?q=' + encodeURIComponent(q) + prio) || [];
     results.style.display = list.length ? 'block' : 'none';
     results.innerHTML = list.map(sh => {
       const nr = anRegisteredMap[sh.id];
@@ -3406,6 +3421,7 @@ async function vwChangeKind() {
     const idx = psList.findIndex(p => p.id === currentPS.id);
     if (idx !== -1) psList[idx] = currentPS;
     vwFillKind(currentPS);
+    anPrioDefault(true);
     showMsg('vw-kind-msg', kind === 'vereinsabend_saison' ? 'Umgestellt auf Vereinsabend-Saison.' : 'Umgestellt auf Preisschießen.', 'ok');
   } catch (err) { showMsg('vw-kind-msg', 'Fehler: ' + err.message, 'err'); }
 }

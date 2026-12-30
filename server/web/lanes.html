@@ -258,6 +258,7 @@
     </div>
   </div>
 
+  <div id="psPendingInfo" class="hint" style="display:none;margin:8px 0;color:var(--warn, #e0a040)"></div>
   <!-- Belegen (wenn frei) -->
   <div id="assignBox">
     <div class="row">
@@ -267,6 +268,9 @@
         <button type="button" class="sp-clear" id="shooterClear" title="Auswahl löschen (anonym)" onclick="spWaehlen(null)">✕</button>
         <div class="sp-list" id="shooterList"></div>
       </div>
+      <label style="display:flex;align-items:center;gap:4px;font-size:.85rem;cursor:pointer;white-space:nowrap" title="Nur Mitglieder von Vereinen mit Suchpriorität (Stammdaten → Vereine) suchen">
+        <input type="checkbox" id="shooterPrio" style="width:auto;margin:0"> nur prior. Vereine
+      </label>
       <input type="hidden" id="shooterSel" value="">
       <select id="discSel"></select>
       <button onclick="assign()">Stand belegen</button>
@@ -348,11 +352,15 @@ const STATUS_CSS = {
 // Wettkampf-Selbstbedienung (selfservice_kind 'wk'): nur solange der Stand
 // auf die Starterwahl wartet als Reservierung zeigen - schießt dort jemand,
 // ist es eine ganz normale Wettkampf-Belegung.
+// psPendingWaiting: Preisschießen-Teilnehmer ist dem Stand zugewiesen und
+// wählt dort noch seine Scheibe (ps_lane_pending), keine Session aktiv.
+function psPendingWaiting(l) { return !!l.ps_pending_name && !l.session_id; }
 function laneSBWaiting(l) {
   return !!l.ps_selfservice_name && !(l.selfservice_kind === 'wk' && l.session_id);
 }
 function laneStatus(l) {
   if (laneSBWaiting(l)) return {cls: 'ps', label: l.selfservice_kind === 'wk' ? 'Selbstbedienung' : 'Preisschießen'};
+  if (psPendingWaiting(l)) return {cls: 'ps', label: 'Preisschießen'};
   if (!l.session_id) return {cls: 'frei', label: 'Frei'};
   if (l.stechen_no) return {cls: 'stechen', label: `Stechschuss ${l.stechen_no}`};
   if (l.maintenance) {
@@ -453,8 +461,8 @@ async function refreshLanes() {
       ${`<input type="checkbox" class="mark" title="Stand markieren (gemeinsame Standaktionen)"
         ${marked.has(l.lane_no) ? 'checked' : ''} onclick="event.stopPropagation(); toggleMark(${l.lane_no}, this.checked)">`}
       <div class="no">Stand ${l.lane_no}${l.ui_locked ? ' <span title="Bedienung an der Schützenanzeige gesperrt">🔒</span>' : ''}</div>
-      <div class="who">${laneSBWaiting(l) ? esc(l.ps_selfservice_name) : (l.shooter_name || (l.session_id ? 'anonym' : '—'))}</div>
-      <div class="disc">${laneSBWaiting(l) ? (l.selfservice_kind === 'wk' ? 'wartet auf Starterwahl am Stand' : 'wartet auf Teilnehmerwahl am Stand') : (l.discipline || '')}</div>
+      <div class="who">${laneSBWaiting(l) ? esc(l.ps_selfservice_name) : (l.shooter_name || (l.session_id ? 'anonym' : psPendingWaiting(l) ? esc(l.ps_pending_name) : '—'))}</div>
+      <div class="disc">${laneSBWaiting(l) ? (l.selfservice_kind === 'wk' ? 'wartet auf Starterwahl am Stand' : 'wartet auf Teilnehmerwahl am Stand') : psPendingWaiting(l) ? 'Preisschießen – wartet auf Scheibenwahl am Stand' : (l.discipline || '')}</div>
       <div class="event">${eventLabel(l)}</div>
       <div class="score">${laneScore(l)}</div>
       <div class="state ${cls}">${label}</div>`;
@@ -699,6 +707,13 @@ function renderDetail() {
     : 'Schütze kann die Schützenanzeige bedienen';
   // Preisschießen-Selbstbedienung: keine reguläre Belegung, nur Freigeben
   const ps = laneSBWaiting(l);
+  // Wartende Preisschießen-Zuweisung (Teilnehmer wählt seine Scheibe am
+  // Stand): keine reguläre Belegung - der Server lehnt sie ohnehin ab.
+  const psWait = psPendingWaiting(l);
+  document.getElementById('psPendingInfo').style.display = psWait ? '' : 'none';
+  if (psWait) document.getElementById('psPendingInfo').textContent =
+    `Stand ${l.lane_no} ist dem Preisschießen-Teilnehmer ${l.ps_pending_name} zugewiesen, der dort noch seine Scheibe wählen muss. ` +
+    'Zum Freigeben am Stand im Preisschießen-Menü „Stand freigeben“ wählen oder die Zuweisung im Preis- & Vereinsschießen aufheben.';
   const wkSB = l.selfservice_kind === 'wk';
   document.getElementById('psBox').style.display = ps ? '' : 'none';
   document.getElementById('psLeaveBtn').textContent = wkSB ? 'Selbstbedienung beenden' : 'Preisschießmodus beenden / Stand freigeben';
@@ -706,7 +721,7 @@ function renderDetail() {
     ? `Stand ${l.lane_no} ist für den Wettkampf „${l.ps_selfservice_name}“ in Selbstbedienung reserviert und wartet auf die Starterwahl am Stand-PC.`
     : `Stand ${l.lane_no} ist im Preisschießen-Selbstbedienungsmodus für „${l.ps_selfservice_name}“ reserviert` +
       (l.session_id ? ` – gerade schießt ${l.shooter_name || 'ein Teilnehmer'}.` : ' und wartet auf die Teilnehmerwahl am Stand-PC.');
-  document.getElementById('assignBox').style.display = l.session_id || ps ? 'none' : '';
+  document.getElementById('assignBox').style.display = l.session_id || ps || psWait ? 'none' : '';
   document.getElementById('controlBox').style.display = l.session_id && !ps ? '' : 'none';
   document.getElementById('maintHint').style.display = l.maintenance ? 'block' : 'none';
   document.getElementById('maintPaperToggle').style.display = l.maintenance && isAdmin() ? 'block' : 'none';
@@ -871,7 +886,8 @@ function spZeichnen() {
 }
 async function spSuchen(q) {
   const seq = ++spSeq;
-  const list = await api('/shooters?q=' + encodeURIComponent(q)) || [];
+  const prio = document.getElementById('shooterPrio').checked ? '&prio=1' : '';
+  const list = await api('/shooters?q=' + encodeURIComponent(q) + prio) || [];
   if (seq !== spSeq) return; // veraltete Antwort
   spTreffer = list.slice(0, 50);
   spAkt = spTreffer.length ? 0 : -1;

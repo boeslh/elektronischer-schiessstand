@@ -322,6 +322,11 @@ body.pad-active [data-padnr]::before {
 #padHelp .menu-panel { margin: 0; width: 620px; max-width: calc(100vw - 24px);
   max-height: calc(100vh - 24px); overflow-y: auto; }
 #padDialog { z-index: 1500; }
+#spielBrett {
+  position: fixed; right: 8px; bottom: 8px; height: 50vh; max-height: 50vh; max-width: 40vw;
+  border: 2px solid #5d4037; border-radius: 10px; background: #1d2b1a;
+  box-shadow: 0 4px 18px rgba(0,0,0,.6); z-index: 90; pointer-events: none;
+}
 #padDialog .menu-panel { margin: 0; width: 480px; max-width: calc(100vw - 24px); }
 .pad-msg { padding: 16px 18px 8px; font-size: var(--fs-menu); white-space: pre-line; line-height: 1.35; }
 .pad-btns { display: flex; gap: 10px; justify-content: flex-end; padding: 10px 18px 16px; }
@@ -572,6 +577,23 @@ body.pad-active .pad-btns .pad-k { display: inline; }
   </div>
 </div>
 
+<script>
+// Verbindungsfehler verstaendlich melden (wie server/web/role.js): fetch()
+// wirft bei fehlender Verbindung einen TypeError ("Failed to fetch" o.ae.).
+(function () {
+  const orig = window.fetch;
+  window.fetch = function () {
+    return orig.apply(this, arguments).catch(e => {
+      if (e && e.name === 'TypeError') {
+        const n = new TypeError('Keine Verbindung zum Stand-PC – bitte erneut versuchen (' + e.message + ')');
+        n.cause = e;
+        throw n;
+      }
+      throw e;
+    });
+  };
+})();
+</script>
 <script>
 // ── Konstanten ───────────────────────────────────────────────────────────────
 const CALIBER = 4.5; // Kaliberdurchmesser mm (4,5 mm Diabolo)
@@ -1818,7 +1840,50 @@ function applyOrReloadOnHistoryChange(st) {
   applyStatus(st);
 }
 
+// ── Verbindungs-Watchdog (Keepalive) ─────────────────────────────────────
+// Der Stand-PC sendet alle 15 s ein 'ping'-Event (standpc/web.go handleSSE).
+// Manche Browser (Tablet im Standby, WLAN-Wechsel, halb-offene TCP-
+// Verbindung) melden eine tote Verbindung nie als Fehler - die Anzeige
+// stand dann still. Kommt 45 s lang nichts an, oder hat der Browser die
+// Verbindung aufgegeben, wird gewartet, bis der Stand-PC wieder antwortet,
+// und dann die Seite neu geladen. Ebenso bei jedem automatischen Reconnect
+// des Browsers: ein Neuladen holt garantiert alle in der Luecke
+// geschossenen Schuesse und den aktuellen Zustand (auch neues JS nach
+// einem Update/Neustart des Stand-PC).
+const SSE_STALL_MS = 45000;
+let sseLast = Date.now();
+let sseOpenedOnce = false;
+let sseRecovering = false;
+function sseAlive() { sseLast = Date.now(); }
+function sseRecover() {
+  if (sseRecovering) return;
+  sseRecovering = true;
+  try { es.close(); } catch (e) {}
+  connEl.textContent = 'Verbindung unterbrochen – verbinde neu…'; connEl.className = '';
+  const probe = () => {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 5000);
+    fetch('/status', { cache: 'no-store', signal: ctl.signal })
+      .then(r => { clearTimeout(t); if (!r.ok) throw new Error(r.status); location.reload(); })
+      .catch(() => { clearTimeout(t); setTimeout(probe, 5000); });
+  };
+  probe();
+}
+function sseCheck(maxAge) {
+  if (es.readyState === EventSource.CLOSED || Date.now() - sseLast > maxAge) sseRecover();
+}
+setInterval(() => sseCheck(SSE_STALL_MS), 5000);
+// Rueckkehr aus Standby/Hintergrund bzw. Netz wieder da: sofort pruefen
+// (Timer laufen im Hintergrund gedrosselt oder gar nicht).
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sseCheck(20000); });
+window.addEventListener('online', () => sseCheck(20000));
+window.addEventListener('pageshow', ev => { if (ev.persisted) sseRecover(); });
+es.addEventListener('ping', sseAlive);
+
 es.onopen  = () => {
+  if (sseOpenedOnce) { location.reload(); return; }
+  sseOpenedOnce = true;
+  sseAlive();
   connEl.textContent = '● live'; connEl.className = 'live';
   // Nach jedem (Re-)Connect (auch nach einer kurzen Netzwerkunterbrechung)
   // den Status frisch abgleichen: ein waehrend der Verbindungsluecke
@@ -1858,9 +1923,36 @@ function spielFeld(f, ziel, punkte) {
   return f <= 0 ? 'Start' : (ziel && f >= ziel ? 'Ziel' : 'Feld ' + f);
 }
 function spielEsc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+// Spielbrett verkleinert rechts unten (Option "stand_anzeige" beim Anlegen
+// des Spiels): iframe auf /spiel-brett (standpc/spiel.go, dieselbe Zeichnung
+// wie die große Spiel-Anzeige). Höchstens 50 % Höhe × 40 % Breite = 20 %
+// der Bildschirmfläche; die Breite folgt dem Seitenverhältnis des Bretts.
+// Klicks gehen durch (pointer-events: none), die Bedienung bleibt frei.
+let spielBrettSV = 1;
+function spielBrett(an) {
+  let f = document.getElementById('spielBrett');
+  if (!an) { if (f) f.remove(); return; }
+  if (!f) {
+    f = document.createElement('iframe');
+    f.id = 'spielBrett';
+    f.src = '/spiel-brett';
+    f.title = 'Spielbrett';
+    f.setAttribute('tabindex', '-1');
+    document.body.appendChild(f);
+  }
+  f.style.width = `min(calc(50vh * ${spielBrettSV}), 40vw)`;
+}
+window.addEventListener('message', ev => {
+  if (ev.origin !== location.origin || !ev.data || !(ev.data.spielBrett > 0)) return;
+  spielBrettSV = ev.data.spielBrett;
+  const f = document.getElementById('spielBrett');
+  if (f) f.style.width = `min(calc(50vh * ${spielBrettSV}), 40vw)`;
+});
+
 function renderSpiel(sp) {
   const b = document.getElementById('spielBanner');
   document.body.classList.toggle('spiel', !!sp);
+  spielBrett(!!(sp && sp.stand_anzeige));
   if (!sp) { spielWarDran = false; return; }
   const haupt = document.getElementById('sbHaupt'), neben = document.getElementById('sbNeben');
   const fig = f => `<span class="sb-fig"><span class="sb-dot" style="background:${f.farbe}"></span>${spielEsc(f.name)}: ${f.pausiert ? '⏸ pausiert · ' : ''}${f.platz ? f.platz + '. Platz' : spielFeld(f.pos, sp.ziel, sp.einheit || sp.punkte)}</span>`;
