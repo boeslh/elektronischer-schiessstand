@@ -906,6 +906,7 @@ func (m *SessionManager) Run(ctx context.Context) {
 	client := &http.Client{Timeout: 3 * time.Second}
 	m.pollClient, m.sessionURL, m.psURL, m.devModeURL = client, url, psURL, devModeURL
 	go m.runSpielPoll(ctx) // Spiele der Kachel "Spiele" (spiel.go)
+	go m.runTrainingPoll(ctx) // Trainingswettkampf mit virtuellen Gegnern (training.go)
 	go m.runPush(ctx) // Weckruf vom Server (push.go)
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()

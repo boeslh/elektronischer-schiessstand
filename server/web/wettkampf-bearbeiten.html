@@ -33,9 +33,10 @@ tr:last-child td{border-bottom:none}
 label{display:block;font-size:.78rem;color:var(--dim);margin-bottom:4px;margin-top:10px}
 label:first-of-type{margin-top:0}
 /* Felder in eingeblendeten Unterbereichen (Wertungsart, Mannschaftswertung) mit normalem Abstand */
-#cf-modus-wrap label,#cf-bestof-wrap label{margin-top:10px}
+#cf-modus-wrap label,#cf-bestof-wrap label,#cf-training-zeit-wrap label{margin-top:10px}
+#cf-training-zeit-wrap .hint{margin-top:4px}
 #cf-modus-wrap .hint,#cf-timemode ~ .hint{margin-top:4px}
-input[type=text],input[type=date],input[type=search],select,textarea{
+input[type=text],input[type=number],input[type=date],input[type=search],select,textarea{
   width:100%;background:#0e1218;border:1px solid var(--line);border-radius:6px;
   color:var(--text);font-size:.85rem;padding:7px 10px;transition:border-color .15s
 }
@@ -56,6 +57,15 @@ textarea{resize:vertical;min-height:56px}
 .badge{border-radius:10px;padding:2px 9px;font-size:.7rem;font-weight:600;letter-spacing:.4px;white-space:nowrap}
 .badge-einzel{background:#1a2a3a;color:#64b5f6}
 .badge-runde{background:#1a3a2a;color:#4ab8a0}
+.badge-training{background:#2a2140;color:#b39ddb}
+#tr-list table{width:100%;border-collapse:collapse;font-size:.82rem}
+#tr-list th{text-align:left;color:var(--dim);font-weight:500;padding:4px 6px;border-bottom:1px solid var(--line)}
+#tr-list td{padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+#tr-list input,#tr-list select{font-size:.8rem;padding:4px 6px}
+#tr-list .tr-st{font-size:.75rem;color:var(--dim);white-space:nowrap}
+#tr-list .tr-st.laeuft{color:var(--warn,#ffb347)} #tr-list .tr-st.fertig{color:var(--acc)}
+#tr-qlist .q{display:flex;gap:10px;padding:5px 6px;border-bottom:1px solid var(--line);cursor:pointer;font-size:.82rem}
+#tr-qlist .q:hover{background:#1a222c}
 .badge-gruppe{background:#3a2a1a;color:#ffb347}
 .badge-planned{background:#2a2a3a;color:#a0a0d0}
 .badge-running{background:#1a3a2a;color:#4ab8a0}
@@ -181,6 +191,20 @@ body.wkl-picking .wkl-tile.free,body.wkl-dragging .wkl-tile.free{cursor:pointer;
         <option value="gruppe">Gruppenwettkampf (Mannschaften / Vereine / Gaue)</option>
       </select>
 
+      <div id="cf-training-wrap" style="display:none">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:10px">
+          <input type="checkbox" id="cf-training" style="width:auto" onchange="syncModusVisibility()">
+          <span>Trainingswettkampf mit virtuellen Gegnern</span>
+        </label>
+        <div id="cf-training-zeit-wrap" style="display:none">
+          <label for="cf-training-zeit">Wertungszeit der virtuellen Gegner (Minuten)</label>
+          <input type="number" id="cf-training-zeit" min="1" max="600" step="1" placeholder="leer = Wertungszeit der Disziplin" style="max-width:260px">
+          <div class="hint">Die Gegner starten, sobald der erste echte Starter in die Wertung geht, und teilen ihre Schüsse
+            nach ihrem Tempo auf diese Zeit auf. Leer = Wertungszeit der Disziplin (ohne Zeit: 75 s je Schuss).
+            Trainingswettkämpfe erscheinen nicht in der Online-Anzeige.</div>
+        </div>
+      </div>
+
       <div id="cf-modus-wrap" style="display:none">
         <label for="cf-modus">Wertungsart</label>
         <select id="cf-modus" onchange="syncModusVisibility()">
@@ -265,6 +289,8 @@ body.wkl-picking .wkl-tile.free,body.wkl-dragging .wkl-tile.free{cursor:pointer;
         <button type="button" class="btn-cancel" onclick="goBack()">Abbrechen</button>
         <button type="button" class="btn-new" id="btn-auswertung" style="display:none" onclick="gotoAuswertung()">⬡ Auswertung</button>
         <button type="button" class="btn-new" id="btn-standbelegung" style="display:none" onclick="gotoStandbelegung()">⚔ Standbelegung</button>
+        <button type="button" class="btn-new" id="btn-live" style="display:none" onclick="window.open('/training-live?id=' + activeComp.id, '_blank')"
+                title="Rangliste und Scheiben aller Teilnehmer live">📺 Live-Ansicht</button>
       </div>
       <div id="cf-msg" class="msg"></div>
     </form>
@@ -320,6 +346,24 @@ body.wkl-picking .wkl-tile.free,body.wkl-dragging .wkl-tile.free{cursor:pointer;
     </div>
     <div id="dt-gruppe-results" class="search-results" style="display:none"></div>
     <div id="dt-gruppe-msg" class="msg"></div>
+  </div>
+
+  <!-- ── Trainingswettkampf: virtuelle Gegner (server/training.go) ── -->
+  <div class="card" id="dt-training" style="display:none">
+    <h2>🤖 Virtuelle Gegner</h2>
+    <p class="hint" id="tr-hint" style="margin-bottom:10px"></p>
+    <div id="tr-fehler" class="msg err"></div>
+    <div id="tr-list"></div>
+    <div id="tr-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"></div>
+    <div id="tr-quellen" style="display:none;margin-top:10px;background:#0e1218;border:1px solid var(--line);border-radius:6px;padding:10px">
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+        <b style="font-size:.85rem">Vorhandenes Ergebnis als Gegner</b>
+        <input type="search" id="tr-q" placeholder="Name suchen…" oninput="trQuellenLaden()" style="flex:1">
+        <button type="button" class="btn-cancel" onclick="trQuellenZu()">Schließen</button>
+      </div>
+      <div id="tr-qlist" style="max-height:260px;overflow:auto"></div>
+    </div>
+    <div id="tr-msg" class="msg"></div>
   </div>
 
   <div class="card" id="dt-starters" style="display:none">
@@ -458,6 +502,7 @@ let disciplines = [], clubs = [], gaue = [], teams = [];
 let activeComp = null;
 let participants = [];
 let starters = [];
+let allStarters = [];
 
 // ── Zurück-Navigation ────────────────────────────────────────────────────
 // Diese Seite wird aus der Wettkampf-Liste (kuenftig evtl. weiteren
@@ -512,12 +557,20 @@ function fillForm(c) {
   document.getElementById('cf-bestof').value   = String(c.best_of != null ? c.best_of : 5);
   document.getElementById('cf-timemode').value = c.time_mode || 'soft';
   document.getElementById('cf-switchmode').value = c.switch_mode || 'individuell';
+  document.getElementById('cf-training').checked = !!c.training;
+  document.getElementById('cf-training-zeit').value = c.training_zeit_s ? Math.round(c.training_zeit_s / 60) : '';
   syncModusVisibility();
 }
 
 function syncModusVisibility() {
-  document.getElementById('cf-modus-wrap').style.display =
-    document.getElementById('cf-type').value === 'runde' ? 'block' : 'none';
+  const typ = document.getElementById('cf-type').value;
+  document.getElementById('cf-modus-wrap').style.display = typ === 'runde' ? 'block' : 'none';
+  // Trainingswettkampf: nur Einzel und Runde
+  const trOk = typ === 'einzel' || typ === 'runde';
+  document.getElementById('cf-training-wrap').style.display = trOk ? 'block' : 'none';
+  if (!trOk) document.getElementById('cf-training').checked = false;
+  document.getElementById('cf-training-zeit-wrap').style.display =
+    document.getElementById('cf-training').checked ? 'block' : 'none';
   // beste N nur bei der Mannschaftswertung (Paarung: Punkte je Paarung)
   document.getElementById('cf-bestof-wrap').style.display =
     document.getElementById('cf-modus').value === 'paarung' ? 'none' : 'block';
@@ -542,6 +595,7 @@ function updateHeader() {
     (date ? `${date}&nbsp;&nbsp;` : '')+
     (c.discipline_name ? `${esc(c.discipline_name)}&nbsp;&nbsp;` : '')+
     (c.type === 'runde' && c.runde_modus === 'paarung' ? `<span class="badge badge-runde" style="margin-right:6px">Paarungen</span>` : '')+
+    (c.training ? `<span class="badge badge-training" style="margin-right:6px">🤖 Training</span>` : '')+
     (c.liga ? `${esc(c.liga)}&nbsp;&nbsp;` : '')+
     (c.location ? `📍 ${esc(c.location)}` : '');
 }
@@ -573,13 +627,17 @@ async function saveCompetition(e) {
     best_of:       parseInt(document.getElementById('cf-bestof').value),
     time_mode:     document.getElementById('cf-timemode').value,
     switch_mode:   document.getElementById('cf-switchmode').value,
+    training:      document.getElementById('cf-training').checked,
+    training_zeit_s: parseInt(document.getElementById('cf-training-zeit').value) > 0
+      ? parseInt(document.getElementById('cf-training-zeit').value) * 60 : null,
   };
   try {
     if (compID) {
       await api(`/competitions/${compID}`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
       await loadCompetition();
       updateHeader();
-      if (activeComp.type === 'runde') renderStarters();
+      showDetailSections();
+      if (activeComp.type === 'runde') { renderRundeParticipants(); renderStarters(); }
       showMsg('cf-msg', 'Gespeichert.', 'ok');
     } else {
       const res = await api('/competitions', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
@@ -593,7 +651,10 @@ function showDetailSections() {
   document.getElementById('dt-runde').style.display  = activeComp.type === 'runde'  ? 'block' : 'none';
   document.getElementById('dt-gruppe').style.display = activeComp.type === 'gruppe' ? 'block' : 'none';
   document.getElementById('dt-starters').style.display = 'block';
+  document.getElementById('dt-training').style.display = activeComp.training ? 'block' : 'none';
+  document.getElementById('btn-live').style.display = activeComp.training ? 'inline-block' : 'none';
   if (activeComp.type === 'runde') fillRundeSelects();
+  if (activeComp.training) trLoad(); else clearInterval(trTimer);
 }
 
 // ── Runde: Heim/Gast-Dropdowns ────────────────────────────────────────────
@@ -819,9 +880,14 @@ function renderRundeParticipants() {
     chips.innerHTML = '<div style="color:var(--dim);font-size:.82rem;margin-bottom:8px">Noch keine Mannschaften zugewiesen</div>';
   }
 
-  document.getElementById('dt-runde-form').style.display = (heim && gast) ? 'none' : 'grid';
-  document.getElementById('dt-runde-save').style.display = (heim && gast) ? 'none' : '';
-  document.getElementById('dt-runde-import').style.display = (heim && gast) ? '' : 'none';
+  const tr = activeComp && activeComp.training;
+  const fertig = tr ? !!heim : (heim && gast);
+  document.getElementById('dt-runde-form').style.display = fertig ? 'none' : 'grid';
+  document.getElementById('dt-runde-save').style.display = fertig ? 'none' : '';
+  document.getElementById('dt-runde-import').style.display = fertig ? '' : 'none';
+  // Trainingswettkampf: Gast ist die virtuelle Mannschaft (Karte "Virtuelle Gegner")
+  document.getElementById('dt-gast-sel').parentElement.style.display = tr ? 'none' : '';
+  document.getElementById('dt-runde-import').textContent = tr ? '⬇ Starter der Heim-Mannschaft übernehmen' : '⬇ Starter beider Mannschaften übernehmen';
 }
 
 // Starter beider Mannschaften (Heim und Gast) uebernehmen
@@ -829,6 +895,7 @@ async function importBothTeams() {
   let total = 0;
   try {
     for (const p of participants) {
+      if (p.virtual) continue;
       const res = await api(`/competitions/${activeComp.id}/starters/import-team`, {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({team_id: p.team_id}),
@@ -845,6 +912,21 @@ async function importBothTeams() {
 async function saveRundeParticipants() {
   const heimID = document.getElementById('dt-heim-sel').value;
   const gastID = document.getElementById('dt-gast-sel').value;
+  if (activeComp.training) {
+    // Training: nur Heim, Gast ist die virtuelle Mannschaft
+    if (!heimID) { showMsg('dt-runde-msg', 'Bitte die Heim-Mannschaft wählen.', 'err'); return; }
+    try {
+      for (const p of participants) if (!p.virtual) await api(`/competitions/${activeComp.id}/participants/${p.id}`, {method:'DELETE'});
+      await api(`/competitions/${activeComp.id}/participants`, {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({team_id: heimID, sort_order: 0})});
+      await loadParticipants();
+      if (!starters.length && confirm('Heim-Mannschaft übernommen. Sollen gleich alle Mitglieder als Starter übernommen werden?')) {
+        await importBothTeams();
+      }
+      await trMannschaft(true);
+    } catch(err) { showMsg('dt-runde-msg', 'Fehler: '+err.message, 'err'); }
+    return;
+  }
   if (!heimID || !gastID) { showMsg('dt-runde-msg', 'Bitte Heim- und Gast-Mannschaft wählen.', 'err'); return; }
   if (heimID === gastID) { showMsg('dt-runde-msg', 'Heim- und Gast-Mannschaft müssen verschieden sein.', 'err'); return; }
   try {
@@ -968,7 +1050,10 @@ async function removeParticipant(pid, name) {
 // ── Starter ────────────────────────────────────────────────────────────────
 async function loadStarters() {
   if (!activeComp) { starters = []; return; }
-  starters = await api(`/competitions/${activeComp.id}/starters`) || [];
+  allStarters = await api(`/competitions/${activeComp.id}/starters`) || [];
+  // virtuelle Gegner verwaltet die Karte "Virtuelle Gegner" - nicht in der
+  // Starterliste, nicht in der Standbelegung
+  starters = allStarters.filter(s => !s.virtual);
   renderStarters();
 }
 
@@ -992,8 +1077,9 @@ function renderStarters() {
 
   if (activeComp.type === 'runde' && participants.length > 0) {
     simpleRow.style.display = 'none';
-    content.innerHTML = isPaarung() ? pairOverviewHTML() : '';
+    content.innerHTML = isPaarung() && !activeComp.training ? pairOverviewHTML() : '';
     for (const p of participants) {
+      if (p.virtual) continue; // virtuelle Mannschaft: Karte "Virtuelle Gegner"
       const label = p.sort_order === 0 ? 'Heim' : 'Gast';
       const teamStarters = starters.filter(s => s.team_id === p.team_id);
       const sec = document.createElement('div');
@@ -1172,7 +1258,7 @@ function wklAvailable() {
 }
 function wklIsPaarung() {
   const { heim, gast } = pairTeams();
-  return isPaarung() && !!heim && !!gast;
+  return isPaarung() && !!heim && !!gast && !activeComp.training;
 }
 function wklName(s) { return `${s.last_name}, ${s.first_name}`; }
 function wklLaneOf(s) { return wklLanes.find(l => l.session_id && l.shooter_id && l.shooter_id === s.shooter_id) || null; }
@@ -1731,6 +1817,144 @@ async function importTeam(teamID, teamName) {
     await loadStarters();
     await loadCompetition();
   } catch(err) { showMsg('dt-starter-msg', 'Fehler: '+err.message, 'err'); }
+}
+
+// ── Trainingswettkampf: virtuelle Gegner (server/training.go) ─────────────
+let tr = null, trTimer = null, trQuelleFuer = null;
+const TR_STATUS = { wartet: 'wartet auf Wertungsbeginn', laeuft: 'schießt', fertig: 'fertig' };
+async function trLoad() {
+  try { tr = await api(`/competitions/${activeComp.id}/training`); }
+  catch (err) { document.getElementById('tr-list').innerHTML = `<div class="msg err" style="display:block">${esc(err.message)}</div>`; return; }
+  trRender();
+  clearInterval(trTimer);
+  trTimer = setInterval(() => { if (!document.hidden && !document.querySelector('#tr-list :focus')) trRefresh(); }, 4000);
+}
+async function trRefresh() {
+  try { tr = await api(`/competitions/${activeComp.id}/training`); trRender(); } catch (e) {}
+}
+function trOpts(list, sel, label) {
+  return list.map(x => `<option value="${x.key}" ${x.key === sel ? 'selected' : ''}>${esc(label(x))}</option>`).join('');
+}
+const trStufeLabel = x => `${x.name} (${String(x.schnitt.toFixed(1)).replace('.', ',')} ±${x.bereich})`;
+const trTempoLabel = x => `${x.name} (${x.bummler ? '99 %, erste Hälfte langsam' : Math.round(x.anteil * 100) + ' %'})`;
+function trRender() {
+  if (!tr) return;
+  const runde = activeComp.type === 'runde';
+  const min = Math.round(tr.wertungszeit_s / 60);
+  document.getElementById('tr-hint').innerHTML = `Die Gegner schießen nur die Wertung (${tr.schuesse} Schuss in ${min} min) und starten,
+    sobald der erste echte Starter in die Wertung geht. <b>Stufe</b>: Schnitt je 10 Schuss in Zehntel ± Streuung je Serie;
+    bei Ganzring liegt das Ergebnis rund 5 Ringe darunter. <b>Tempo</b>: nach diesem Anteil der Wertungszeit fertig.
+    <b>Ergebnis</b>: ein vorhandenes Ergebnis derselben Disziplin, zeitlich so, wie es geschossen wurde.` +
+    (runde ? ' Beim Rundenwettkampf hat die virtuelle Mannschaft so viele Gegner wie die Heim-Mannschaft Starter.' : '');
+  const fe = document.getElementById('tr-fehler');
+  fe.textContent = tr.stufen_fehler || ''; fe.style.display = tr.stufen_fehler ? 'block' : 'none';
+  const g = tr.gegner || [];
+  let h = '';
+  if (g.length) {
+    h = `<table><tr>${runde ? '<th>Paar</th>' : ''}<th>Name</th><th>Art</th><th>Stufe / Ergebnis</th><th>Tempo</th><th>Stand</th><th></th></tr>`;
+    for (const x of g) {
+      const lock = x.status !== 'wartet' ? 'disabled title="Hat schon geschossen – zum Ändern „Gegner zurücksetzen“"' : '';
+      const stufe = x.art === 'stufe'
+        ? `<select ${lock} onchange="trSave('${x.id}', {stufe: this.value})">${trOpts(tr.stufen, x.stufe, trStufeLabel)}</select>`
+        : `<button type="button" class="btn-cancel" ${lock} style="font-size:.75rem;padding:4px 8px" onclick="trQuellenAuf('${x.id}')">${x.quelle_text ? esc(x.quelle_text) : 'Ergebnis wählen …'}</button>`;
+      const tempo = x.art === 'stufe'
+        ? `<select ${lock} onchange="trSave('${x.id}', {tempo: this.value})">${trOpts(tr.tempi, x.tempo, trTempoLabel)}</select>`
+        : '<span class="tr-st">wie geschossen</span>';
+      const stand = x.status === 'wartet' ? TR_STATUS.wartet
+        : `${TR_STATUS[x.status]} · ${x.schuesse}/${tr.schuesse}${x.ergebnis != null ? ' · ' + String(x.ergebnis).replace('.', ',') : ''}`;
+      h += `<tr>${runde ? `<td>${x.pair_no || ''}</td>` : ''}
+        <td><input type="text" value="${esc(x.name)}" maxlength="60" ${lock} onchange="trSave('${x.id}', {name: this.value})" style="width:150px"></td>
+        <td><select ${lock} onchange="trArt('${x.id}', this.value)" style="min-width:96px">
+          <option value="stufe" ${x.art === 'stufe' ? 'selected' : ''}>Stufe</option>
+          <option value="ergebnis" ${x.art === 'ergebnis' ? 'selected' : ''}>Ergebnis</option></select></td>
+        <td>${stufe}</td><td>${tempo}</td><td class="tr-st ${x.status}">${stand}</td>
+        <td>${runde ? '' : `<button type="button" class="btn-cancel" style="font-size:.75rem;padding:3px 8px;color:var(--err)" onclick="trDel('${x.id}')" title="Gegner entfernen">✕</button>`}</td></tr>`;
+    }
+    h += '</table>';
+  } else {
+    h = `<div class="hint">${runde ? 'Noch keine virtuelle Mannschaft – zuerst oben die Heim-Mannschaft wählen und ihre Starter übernehmen, dann „Virtuelle Mannschaft abgleichen“.'
+      : 'Noch keine virtuellen Gegner.'}</div>`;
+  }
+  document.getElementById('tr-list').innerHTML = h;
+  const laeuft = g.some(x => x.status !== 'wartet');
+  let a = '';
+  if (runde) {
+    a += `<select id="tr-v-stufe">${trOpts(tr.stufen, 'erfahren', trStufeLabel)}</select>
+      <select id="tr-v-tempo">${trOpts(tr.tempi, 'mittel', trTempoLabel)}</select>
+      <button type="button" class="btn-new" onclick="trMannschaft(false)" title="Virtuelle Mannschaft auf so viele Gegner bringen wie die Heim-Mannschaft Starter hat (neue Gegner mit dieser Stufe und diesem Tempo)">⇄ Virtuelle Mannschaft abgleichen</button>`;
+  } else {
+    a += `<button type="button" class="btn-new" onclick="trAdd('stufe')">+ Gegner (Stufe)</button>
+      <button type="button" class="btn-new" onclick="trQuellenAuf('neu')">+ Gegner aus vorhandenem Ergebnis</button>`;
+  }
+  if (laeuft) a += `<button type="button" class="btn-cancel" onclick="trReset()" title="Schüsse der Gegner löschen – sie starten beim nächsten Wertungsbeginn neu">↺ Gegner zurücksetzen</button>`;
+  document.getElementById('tr-actions').innerHTML = a;
+}
+async function trSave(id, change) {
+  const x = (tr.gegner || []).find(g => g.id === id);
+  if (!x) return;
+  const body = { name: x.name, art: x.art, stufe: x.stufe, tempo: x.tempo, quelle_session_id: x.quelle_session_id || '', ...change };
+  try {
+    await api(`/competitions/${activeComp.id}/training/gegner/${id}`, { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+    await trRefresh();
+  } catch (err) { showMsg('tr-msg', 'Fehler: ' + err.message, 'err'); await trRefresh(); }
+}
+function trArt(id, art) {
+  if (art === 'ergebnis') { trQuellenAuf(id); trRender(); return; }
+  trSave(id, { art: 'stufe', quelle_session_id: '' });
+}
+async function trAdd(art, quelle) {
+  try {
+    await api(`/competitions/${activeComp.id}/training/gegner`, { method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ art, stufe: 'erfahren', tempo: 'mittel', quelle_session_id: quelle || '' }) });
+    await trRefresh();
+  } catch (err) { showMsg('tr-msg', 'Fehler: ' + err.message, 'err'); }
+}
+async function trDel(id) {
+  if (!confirm('Diesen virtuellen Gegner entfernen?')) return;
+  try { await api(`/competitions/${activeComp.id}/training/gegner/${id}`, { method: 'DELETE' }); await trRefresh(); }
+  catch (err) { showMsg('tr-msg', 'Fehler: ' + err.message, 'err'); }
+}
+async function trReset() {
+  if (!confirm('Alle Schüsse der virtuellen Gegner löschen? Sie starten beim nächsten Wertungsbeginn eines echten Starters neu (Stufen-Gegner mit neuen Schüssen).')) return;
+  try { await api(`/competitions/${activeComp.id}/training/reset`, { method: 'POST' }); await trRefresh(); showMsg('tr-msg', 'Gegner zurückgesetzt.', 'ok'); }
+  catch (err) { showMsg('tr-msg', 'Fehler: ' + err.message, 'err'); }
+}
+async function trMannschaft(still) {
+  const st = document.getElementById('tr-v-stufe'), tp = document.getElementById('tr-v-tempo');
+  try {
+    await api(`/competitions/${activeComp.id}/training/mannschaft`, { method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ stufe: st ? st.value : 'erfahren', tempo: tp ? tp.value : 'mittel' }) });
+    await Promise.all([loadParticipants(), loadStarters()]);
+    await trRefresh();
+    if (!still) showMsg('tr-msg', `Virtuelle Mannschaft: ${(tr.gegner || []).length} Gegner.`, 'ok');
+  } catch (err) { showMsg(still ? 'dt-runde-msg' : 'tr-msg', 'Fehler: ' + err.message, 'err'); }
+}
+function trQuellenAuf(fuer) {
+  trQuelleFuer = fuer;
+  document.getElementById('tr-quellen').style.display = 'block';
+  document.getElementById('tr-q').value = '';
+  trQuellenLaden();
+}
+function trQuellenZu() { document.getElementById('tr-quellen').style.display = 'none'; trQuelleFuer = null; }
+let trQTimer = null;
+function trQuellenLaden() {
+  clearTimeout(trQTimer);
+  trQTimer = setTimeout(async () => {
+    const box = document.getElementById('tr-qlist');
+    try {
+      const list = await api(`/competitions/${activeComp.id}/training/quellen?q=` + encodeURIComponent(document.getElementById('tr-q').value));
+      box.innerHTML = list.length ? list.map(q => `<div class="q" onclick="trWaehle('${q.session_id}')">
+        <span style="color:var(--dim);min-width:120px">${esc(q.datum)}</span><span style="flex:1">${esc(q.name)}</span>
+        <b>${String(q.ergebnis).replace('.', ',')}</b><span style="color:var(--dim);min-width:60px;text-align:right">${q.dauer_min != null ? Math.round(q.dauer_min) + ' min' : ''}</span></div>`).join('')
+        : '<div class="hint">Keine passenden Ergebnisse (gleiche Disziplin, gleiche Schusszahl, abgeschlossen, Einzelschüsse).</div>';
+    } catch (err) { box.innerHTML = `<div class="msg err" style="display:block">${esc(err.message)}</div>`; }
+  }, 200);
+}
+async function trWaehle(sessionID) {
+  const fuer = trQuelleFuer;
+  trQuellenZu();
+  if (fuer === 'neu') await trAdd('ergebnis', sessionID);
+  else if (fuer) await trSave(fuer, { art: 'ergebnis', quelle_session_id: sessionID, name: '' });
 }
 
 // ── Init ───────────────────────────────────────────────────────────────────

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trainingswettkampf – Live</title>
+<style>
+  html,body{margin:0;height:100%;background:#0f151c}
+  #app{height:100%;font-size:clamp(13px,1.15vw,20px)}
+  #zurueck{position:fixed;right:10px;top:8px;color:#9aa4b1;font:13px system-ui,sans-serif;text-decoration:none;
+    border:1px solid #2c3846;border-radius:6px;padding:3px 10px;background:#17202b}
+</style>
+</head>
+<body>
+<a id="zurueck" href="/wettkampf">← Wettkämpfe</a>
+<div id="app"></div>
+<script src="/training.js"></script>
+<script>
+// Live-Ansicht eines Trainingswettkampfs (server/training.go): Rangliste und
+// Scheiben aller Teilnehmer, alle 2 s aktualisiert. Aufruf: /training-live?id=<Wettkampf>
+const id = new URLSearchParams(location.search).get('id') || '';
+if (!id) document.getElementById('app').innerHTML = '<div class="tr-leer" style="color:#9aa4b1;padding:20px">Kein Wettkampf angegeben.</div>';
+else TrainingAnzeige.starte(document.getElementById('app'), { url: '/api/trainings/' + encodeURIComponent(id) + '/live' });
+</script>
+</body>
+</html>

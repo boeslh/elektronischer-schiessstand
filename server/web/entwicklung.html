@@ -59,6 +59,19 @@
   .warn-list{margin-top:8px;font-size:12px;color:var(--warn);max-height:160px;overflow-y:auto}
   .warn-list div{padding:3px 0;border-bottom:1px solid #2a2000}
 
+  .ts-lanes{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+  .ts-lane{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:6px;
+           padding:5px 10px;font-size:13px;cursor:pointer;user-select:none}
+  .ts-lane.on{border-color:var(--acc);background:#0d2418}
+  .ts-lane.busy{opacity:.75}
+  .ts-lane small{color:var(--dim)}
+  .ts-links{font-size:12px;margin-bottom:14px}
+  .ts-links a{color:var(--acc);cursor:pointer;margin-right:12px}
+  .ts-shots{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .ts-shots .rej{color:var(--warn)}
+  .ts-shots .err{color:var(--err)}
+  .btn-sec{background:none;border:1px solid var(--line);border-radius:6px;color:var(--text);padding:8px 16px;cursor:pointer;font-size:13px}
+  .btn-sec:disabled{opacity:.4;cursor:default}
   .spinner-inline{display:inline-block;width:14px;height:14px;border:2px solid var(--line);
                   border-top-color:var(--acc);border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle}
   @keyframes spin{to{transform:rotate(360deg)}}
@@ -72,6 +85,40 @@
 </header>
 
 <main>
+
+  <!-- ── Testschüsse über den Messrahmen ─────────────────────────────────── -->
+  <h2>Testschüsse über den Messrahmen</h2>
+  <div class="section">
+    <div class="hint">
+      Löst am Messrahmen der gewählten Stände synthetische Schüsse aus (Firmware-Befehl
+      TESTSHOOT, ab Firmware 4.9.1). Die Firmware erzeugt dabei Rohdaten für eine zufällige
+      Lage. Der Schuss läuft den normalen Weg über Stand-PC, Server und Anzeige. Alle
+      gewählten Stände schießen gleichzeitig. Ein Stand bricht nach 3 Fehlern in Folge ab.
+    </div>
+    <div id="ts-dev" class="msg warn" style="display:none;margin:0 0 14px">
+      Der Entwicklermodus ist aus. Testschüsse werden deshalb als <b>verworfen</b> gespeichert
+      und zählen in keiner Wertung. Einschalten unter Einstellungen → Entwicklermodus.
+    </div>
+    <div id="ts-lanes" class="ts-lanes"><span class="spinner-inline"></span></div>
+    <div class="ts-links"><a onclick="tsAlle(true)">alle</a><a onclick="tsAlle(false)">keine</a></div>
+    <div class="field-grid" style="grid-template-columns:1fr 1fr 1fr">
+      <label class="field">Schüsse je Stand
+        <input type="number" id="ts-anzahl" value="10" min="1" max="500">
+      </label>
+      <label class="field">Abstand zwischen den Schüssen (s)
+        <input type="number" id="ts-abstand" value="3" min="1" max="600" step="0.5">
+      </label>
+      <label class="field">Streuung um die Mitte (± mm)
+        <input type="number" id="ts-zmm" value="25" min="1" max="500">
+      </label>
+    </div>
+    <div class="toolbar">
+      <button type="button" class="btn" id="btn-ts-start" onclick="tsStart()">Testschüsse auslösen</button>
+      <button type="button" class="btn-sec" id="btn-ts-stop" onclick="tsStop()" disabled>Stoppen</button>
+    </div>
+    <div id="ts-msg"></div>
+    <div id="ts-status"></div>
+  </div>
 
   <!-- ── Testdaten generieren ────────────────────────────────────────────── -->
   <h2>Testdaten generieren</h2>
@@ -182,7 +229,97 @@
 </main>
 
 <script>
-const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+// ── Testschüsse über den Messrahmen ──────────────────────────────────────
+const tsGewaehlt = new Set(JSON.parse(localStorage.getItem('ts-staende') || '[]'));
+let tsLanes = [], tsTimer = null;
+
+async function tsLoadLanes() {
+  const box = document.getElementById('ts-lanes');
+  try {
+    const list = await fetch('/api/lanes').then(r => r.json());
+    tsLanes = (list || []).filter(l => !l.virtual && l.standpc_url);
+    tsLanes.sort((a, b) => a.lane_no - b.lane_no);
+  } catch (e) {
+    box.innerHTML = '<span class="msg err">Stände konnten nicht geladen werden</span>';
+    return;
+  }
+  tsRenderLanes();
+}
+
+function tsRenderLanes() {
+  const box = document.getElementById('ts-lanes');
+  if (!tsLanes.length) { box.innerHTML = '<span class="hint">Kein Stand mit Stand-PC-Adresse angelegt.</span>'; return; }
+  box.innerHTML = tsLanes.map(l => {
+    const on = tsGewaehlt.has(l.lane_no);
+    const belegt = l.session_id ? `<small>· ${esc(l.shooter_name || 'belegt')}</small>` : '';
+    return `<span class="ts-lane${on ? ' on' : ''}${l.session_id ? ' busy' : ''}" onclick="tsToggle(${l.lane_no})"
+      title="${esc(l.standpc_url)}"><input type="checkbox" ${on ? 'checked' : ''} tabindex="-1" style="pointer-events:none">
+      Stand ${l.lane_no}${l.name ? ' <small>' + esc(l.name) + '</small>' : ''} ${belegt}</span>`;
+  }).join('');
+}
+
+function tsSpeichern() { localStorage.setItem('ts-staende', JSON.stringify([...tsGewaehlt])); }
+function tsToggle(no) { tsGewaehlt.has(no) ? tsGewaehlt.delete(no) : tsGewaehlt.add(no); tsSpeichern(); tsRenderLanes(); }
+function tsAlle(an) { tsGewaehlt.clear(); if (an) tsLanes.forEach(l => tsGewaehlt.add(l.lane_no)); tsSpeichern(); tsRenderLanes(); }
+
+async function tsStart() {
+  const msg = document.getElementById('ts-msg');
+  const staende = tsLanes.map(l => l.lane_no).filter(no => tsGewaehlt.has(no));
+  if (!staende.length) { msg.innerHTML = '<div class="msg err">Bitte mindestens einen Stand wählen.</div>'; return; }
+  const body = {
+    staende,
+    anzahl: parseInt(document.getElementById('ts-anzahl').value, 10) || 0,
+    abstand_s: parseFloat(document.getElementById('ts-abstand').value) || 0,
+    z_mm: parseFloat(document.getElementById('ts-zmm').value) || 0,
+  };
+  msg.innerHTML = '';
+  const r = await fetch('/api/entwicklung/testschuesse', {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { msg.innerHTML = `<div class="msg err">${esc(d.error || ('Fehler ' + r.status))}</div>`; return; }
+  tsPoll();
+}
+
+async function tsStop() {
+  await fetch('/api/entwicklung/testschuesse/stop', {method: 'POST'});
+  tsPoll();
+}
+
+const tsStatusText = {laeuft: 'läuft', fertig: 'fertig', abgebrochen: 'gestoppt', fehler: 'abgebrochen (Fehler)'};
+
+async function tsPoll() {
+  clearTimeout(tsTimer);
+  let d;
+  try {
+    const r = await fetch('/api/entwicklung/testschuesse');
+    d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+  } catch (e) {
+    document.getElementById('ts-status').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
+    return;
+  }
+  document.getElementById('ts-dev').style.display = d.dev_mode ? 'none' : '';
+  document.getElementById('btn-ts-start').disabled = d.laeuft;
+  document.getElementById('btn-ts-stop').disabled = !d.laeuft;
+  const st = d.staende || [];
+  document.getElementById('ts-status').innerHTML = !st.length ? '' : `
+    <table>
+      ${st.map(s => {
+        const letzte = (s.schuesse || []).slice(-12).map(x => x.fehler
+          ? `<span class="err" title="${esc(x.fehler)}">✗</span>`
+          : `<span class="${x.rejected ? 'rej' : ''}" title="${esc(x.reject_msg || x.mode || '')}">${x.decimal.toFixed(1).replace('.', ',')}</span>`).join(' ');
+        return `<tr>
+          <td>Stand ${s.stand}</td>
+          <td class="num">${s.gesendet} / ${s.anzahl}</td>
+          <td>${s.status === 'laeuft' && d.laeuft ? '<span class="spinner-inline"></span> ' : ''}${tsStatusText[s.status] || esc(s.status)}${s.fehler ? ` · <span style="color:var(--err)">${s.fehler} Fehler</span>` : ''}</td>
+          <td class="ts-shots">${letzte}${s.meldung && s.fehler ? `<div class="err">${esc(s.meldung)}</div>` : ''}</td>
+        </tr>`;
+      }).join('')}
+    </table>`;
+  if (d.laeuft) tsTimer = setTimeout(tsPoll, 1000);
+}
 
 async function loadPreisschiessen() {
   const sels = ['gen-preisschiessen', 'best-preisschiessen'].map(id => document.getElementById(id));
@@ -329,6 +466,8 @@ async function runCleanup() {
 }
 
 loadPreisschiessen();
+tsLoadLanes();
+tsPoll();
 (() => { // heutiges Datum in lokaler Zeit (toISOString waere UTC)
   const d = new Date();
   document.getElementById('best-datum').value =

@@ -631,7 +631,7 @@ func (s *Store) loadVariableScheiben(ctx context.Context, f VAFilter) ([]vaSchei
 		       COALESCE(sc.id::text,''), COALESCE(sc.code,''), COALESCE(sc.type::text,'')
 		FROM sessions se
 		JOIN v_session_results vsr ON vsr.session_id = se.id
-		JOIN shooters sh           ON sh.id = se.shooter_id
+		JOIN shooters sh           ON sh.id = se.shooter_id AND NOT sh.virtual -- keine virtuellen Gegner (training.go)
 		JOIN disciplines d         ON d.id = se.discipline_id
 		LEFT JOIN clubs cl         ON cl.id = sh.club_id
 		LEFT JOIN gaue g           ON g.id = cl.gau_id

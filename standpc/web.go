@@ -52,10 +52,12 @@ type WebServer struct {
 	sessions      *SessionManager           // gesetzt nach Konstruktion
 	disciplines   []DisciplineDef           // unveraenderlich nach Start
 	targets       map[string]TargetGeometry // unveraenderlich nach Start
-	announceURL   string                    // eigene HTTP-URL fuer Server-Discovery
-	devShotCh     chan<- RawShot            // gesetzt in main(), fuer POST /dev/shot (Entwicklermodus)
-	devSeq        int32                     // fortlaufende Seq-Nummer fuer Klick-Schuesse (atomic)
-	synthMu       sync.Mutex                // testshoot.go: Warten auf den naechsten Testschuss
+	targetsOnce   sync.Once                 // targets_resp.go: GET /targets einmal vorbereitet
+	targetsResp   staticJSON
+	announceURL   string         // eigene HTTP-URL fuer Server-Discovery
+	devShotCh     chan<- RawShot // gesetzt in main(), fuer POST /dev/shot (Entwicklermodus)
+	devSeq        int32          // fortlaufende Seq-Nummer fuer Klick-Schuesse (atomic)
+	synthMu       sync.Mutex     // testshoot.go: Warten auf den naechsten Testschuss
 	synthWait     chan Shot
 	paperMu       sync.Mutex   // maintenance_paper.go: ein Abgleich zur Zeit
 	fontSizesFile string       // Zieldatei fuer Persistenz eines Pushs (offline-robust)
@@ -84,6 +86,7 @@ type WebServer struct {
 	adminPasswordHash string               // bcrypt-Hash, leer = Admin-GUI noch nie vom Server initialisiert
 	adminSessions     map[string]time.Time // Cookie-Wert -> Ablaufzeit (siehe admin.go)
 	spielInfo         []byte               // letzter Spielstand vom Server (spiel.go), JSON oder "null"
+	trainingInfo      []byte               // Trainingswettkampf an diesem Stand (training.go), JSON oder "null"
 }
 
 func NewWebServer(cfg *Config, disciplines []DisciplineDef, targets map[string]TargetGeometry,
@@ -150,6 +153,9 @@ func (ws *WebServer) Run(ctx context.Context) {
 	mux.HandleFunc("GET /spiel-brett", ws.handleSpielBrett)
 	mux.HandleFunc("GET /spiel-brett.json", ws.handleSpielBrettJSON)
 	mux.HandleFunc("GET /spiel.js", ws.handleSpielJS)
+	mux.HandleFunc("GET /training-brett", ws.handleTrainingBrett)
+	mux.HandleFunc("GET /training.js", ws.handleTrainingJS)
+	mux.HandleFunc("GET /training.json", ws.handleTrainingJSON)
 	mux.HandleFunc("GET /shots", ws.handleShots)
 	mux.HandleFunc("GET /status", ws.handleStatus)
 	mux.HandleFunc("GET /device", ws.handleDevice) // Firmware-Abgleich der Update-Kachel (server/update.go)
@@ -187,6 +193,7 @@ func (ws *WebServer) Run(ctx context.Context) {
 	mux.HandleFunc("POST /api/geraetetest", ws.fromServer(ws.handleGeraetetestStart))
 	mux.HandleFunc("GET /api/geraetetest", ws.fromServer(ws.handleGeraetetestGet))
 	mux.HandleFunc("POST /api/geraetetest/stop", ws.fromServer(ws.handleGeraetetestStop))
+	mux.HandleFunc("POST /api/testshoot", ws.fromServer(ws.serveTestShoot))
 	ws.registerAdminRoutes(mux)
 
 	srv := &http.Server{Addr: ws.cfg.HTTPListen, Handler: withPanicGuard(mux)}
@@ -429,6 +436,13 @@ func (ws *WebServer) handleSSE(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "event: spiel\ndata: %s\n\n", spiel)
 		flusher.Flush()
 	}
+	ws.mu.Lock()
+	training := ws.trainingInfo
+	ws.mu.Unlock()
+	if len(training) > 0 {
+		fmt.Fprintf(w, "event: training\ndata: %s\n\n", training)
+		flusher.Flush()
+	}
 
 	// Keepalive als sichtbares "ping"-Event (nicht nur als SSE-Kommentar):
 	// Kommentare sieht das JavaScript im Browser nicht, das ping-Event
@@ -629,8 +643,8 @@ func (ws *WebServer) handleDisciplines(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ws *WebServer) handleTargets(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(ws.targets)
+	ws.targetsOnce.Do(func() { ws.targetsResp = buildTargetsResponse(ws.targets) })
+	serveStaticJSON(w, r, ws.targetsResp)
 }
 
 func (ws *WebServer) handleDisplay(w http.ResponseWriter, r *http.Request) {

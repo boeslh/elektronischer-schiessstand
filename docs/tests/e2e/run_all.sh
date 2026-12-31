@@ -15,7 +15,7 @@ else
   echo "Zugang: http direkt (Ports 8090, 90NN, 8091)" >> "$OUT"
 fi
 echo "" >> "$OUT"
-for t in t_wettkampf t_zeit t_preis t_meister t_ui t_parallel t_robust t_kombi t_testshoot t_https t_negativ; do
+for t in t_wettkampf t_zeit t_preis t_meister t_ui t_parallel t_robust t_kombi t_testshoot t_https t_negativ t_training; do
   echo "== $t"
   "$PY" "$t.py" "$OUT" || echo "$t: Abbruch (Exit $?)" | tee -a "$OUT"
 done

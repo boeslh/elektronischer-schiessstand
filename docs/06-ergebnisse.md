@@ -195,6 +195,78 @@ Die Zeit läuft ab **⏱ Zeit starten** in der Standsteuerung (einzeln oder für
 alle markierten Stände), sonst ab dem Beginn der Probe. Die Vorbelegung für
 neue Wettkämpfe steht in den [Einstellungen](08-verwaltung.md#einstellungen).
 
+### Trainingswettkampf mit virtuellen Gegnern
+
+Ein Einzel- oder Rundenwettkampf kann in den Grunddaten als
+**Trainingswettkampf mit virtuellen Gegnern** angelegt werden (nicht beim
+Gruppenwettkampf). Darunter steht die Karte **🤖 Virtuelle Gegner**.
+
+Jeder Gegner ist entweder eine **Stufe** mit **Tempo** oder ein vorhandenes
+**Ergebnis**:
+
+| Stufe | Schnitt je 10 Schuss (Zehntel) | Streuung je Serie |
+|---|---|---|
+| Neuling | 60,0 | ± 15 |
+| Anfänger | 70,0 | ± 10 |
+| Ungeübt | 80,0 | ± 9 |
+| Erfahren | 90,0 | ± 7 |
+| Gut | 95,0 | ± 6 |
+| Sehr gut | 99,0 | ± 4 |
+| Profi | 102,0 | ± 3 |
+| Olympia | 104,0 | ± 2 |
+
+Jede Serie des Gegners liegt im Bereich Schnitt ± Streuung, die Treffer
+liegen um die Mitte gestreut und werden wie echte Schüsse gewertet. Bei
+Ganzring-Disziplinen liegt das Ergebnis dadurch rund 5 Ringe je 10 Schuss
+unter dem Zehntelwert.
+
+| Tempo | fertig nach |
+|---|---|
+| sehr schnell | 50 % der Wertungszeit |
+| schnell | 70 % |
+| mittel | 80 % |
+| langsam | 90 % |
+| sehr langsam | 99 % |
+| zu langsam | 99 %, braucht aber für die erste Hälfte der Schüsse 70 % der Zeit und muss sich dann beeilen |
+
+**+ Gegner aus vorhandenem Ergebnis** wählt ein abgeschlossenes Ergebnis
+derselben Disziplin mit gleicher Schusszahl (Suche nach Namen). Es wird
+genau so abgespielt, wie es geschossen wurde: dieselben Treffer im
+ursprünglichen zeitlichen Abstand. In der Anzeige erscheint der Gegner unter
+seinem Namen in der Liste („Gegner C (12.11.)“), der Name ist änderbar.
+
+Die Gegner schießen nur die Wertung. Sie starten, sobald der erste echte
+Starter des Wettkampfs auf Wertung umschaltet (bzw. die Wertung zentral
+freigegeben wird). Die **Wertungszeit der virtuellen Gegner** ist in den
+Grunddaten einstellbar, leer gilt die Wertungszeit der Disziplin (ohne
+Zeit: 75 s je Schuss). Nach dem Start lassen sich die Gegner nicht mehr
+ändern; **↺ Gegner zurücksetzen** löscht ihre Schüsse, sie starten dann mit
+dem nächsten Wertungsbeginn neu (Stufen-Gegner mit neuen Schüssen).
+
+Beim **Rundenwettkampf** wird nur die Heim-Mannschaft gewählt, Gast ist die
+**Virtuelle Mannschaft**. **⇄ Virtuelle Mannschaft abgleichen** bringt sie auf
+so viele Gegner, wie die Heim-Mannschaft Starter hat (ohne außer
+Konkurrenz). Neue Gegner bekommen die daneben gewählte Stufe und das Tempo,
+beim Paarungswettkampf dieselben Paarungsnummern wie die Heim-Schützen.
+
+Die Gegner zählen in Ergebnisliste, Rundenwettkampf-Auswertung, PDF und
+grafischer Ansicht wie echte Starter. In Stammdaten, Schützensuche,
+Standbelegung und Selbstbedienung erscheinen sie nicht. Trainingswettkämpfe
+werden nicht in die Online-Anzeige übertragen. Beim Löschen des
+Wettkampfs werden die virtuellen Gegner mit entfernt.
+
+**📺 Live-Ansicht** (in der Wettkampf-Bearbeitung und in der Liste **Live**)
+zeigt Rangliste und Scheiben aller Teilnehmer, beim Rundenwettkampf dazu
+die Mannschaftswerte bzw. Punkte:
+
+![Live-Ansicht eines Trainingswettkampfs (Testdaten)](bilder/training-live.png)
+
+Am Stand blendet die Anzeige rechts unten die Rangliste und die Scheiben
+der Gegner ein, der eigene Platz ist grün markiert, beim Paarungswettkampf
+steht der eigene Gegner vorne:
+
+![Anzeige am Stand mit virtuellen Gegnern (Testdaten)](bilder/training-stand.png)
+
 ## Auswertung
 
 Auswertungen von Wettkämpfen. Ergebnisse lassen sich als PDF ausgeben und

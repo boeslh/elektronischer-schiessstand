@@ -47,6 +47,26 @@ gewählten **Rolle** ab (siehe unten).
 *Startseite in der Rolle „Admin“. Im unteren Bereich „System“ liegen die
 Verwaltungsfunktionen.*
 
+Rechts in der Kopfzeile stehen Schnellzugriffe auf die installierten Dienste;
+sie öffnen sich in einem neuen Tab:
+
+- **🎯 Stände** – Auswahlliste aller Standanzeigen (Stand-PC). Der Punkt ist
+  grün, wenn sich der Stand-PC beim Server meldet; „belegt“ heißt, dass auf dem
+  Stand ein Durchgang läuft. Die Zahl im Knopf zeigt, wie viele Stand-PCs
+  verbunden sind. Unten in der Liste geht es zur Standsteuerung.
+- **📺 Anzeigen** – Auswahlliste aller Anzeige-Slots aus der Kachel
+  „Anzeigen“ (Nummer, Name, Typ); öffnet `/anzeige/<id>` des
+  Preisanzeige-Dienstes. Unten geht es zur Verwaltung der Anzeigen. Bei
+  Slots vom Typ „Preisschießen (Kiosk)“ steht dabei, welcher Kiosk (1 oder 2)
+  welches Preisschießens darauf liegt – auch, wenn „aktuell“ gewählt, aber
+  keins markiert ist oder das Preisschießen gelöscht wurde.
+- **🏆 Preisanzeige** und **🖨 Wertmaschine** (bei mehreren Wertmaschinen je
+  ein Knopf) – nur, wenn der Dienst auf dem Server installiert ist; blass,
+  wenn er gerade nicht antwortet.
+
+Über den https-Zugang führen die Links auf die Pfade `/standNN/`,
+`/preisanzeige/` und `/wertmaschine/`, sonst direkt auf die Ports.
+
 ## Namenssuche
 
 Alle Felder, in denen nach Schützen oder Teilnehmern gesucht wird, verhalten

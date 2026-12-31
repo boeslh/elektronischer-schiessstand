@@ -327,6 +327,11 @@ body.pad-active [data-padnr]::before {
   border: 2px solid #5d4037; border-radius: 10px; background: #1d2b1a;
   box-shadow: 0 4px 18px rgba(0,0,0,.6); z-index: 90; pointer-events: none;
 }
+#trainingBrett {
+  position: fixed; right: 8px; bottom: 8px; height: 46vh; width: 36vw;
+  border: 2px solid #5e4b8b; border-radius: 10px; background: #0f151c;
+  box-shadow: 0 4px 18px rgba(0,0,0,.6); z-index: 90; pointer-events: none;
+}
 #padDialog .menu-panel { margin: 0; width: 480px; max-width: calc(100vw - 24px); }
 .pad-msg { padding: 16px 18px 8px; font-size: var(--fs-menu); white-space: pre-line; line-height: 1.35; }
 .pad-btns { display: flex; gap: 10px; justify-content: flex-end; padding: 10px 18px 16px; }
@@ -2001,6 +2006,24 @@ function spielTon() {
   } catch (e) {}
 }
 es.addEventListener('spiel', ev => renderSpiel(JSON.parse(ev.data)));
+// Trainingswettkampf mit virtuellen Gegnern (standpc/training.go): Rangliste
+// und Scheiben der Gegner rechts unten als iframe (/training-brett, gezeichnet
+// von server/web/training.js). Klicks gehen durch (pointer-events: none).
+es.addEventListener('training', ev => {
+  let t = null;
+  try { t = JSON.parse(ev.data); } catch (e) {}
+  let f = document.getElementById('trainingBrett');
+  if (!t || !t.event_id) { if (f) f.remove(); return; }
+  if (f && f.dataset.ev === t.event_id) return;
+  if (f) f.remove();
+  f = document.createElement('iframe');
+  f.id = 'trainingBrett';
+  f.dataset.ev = t.event_id;
+  f.src = 'training-brett';
+  f.title = 'Virtuelle Gegner';
+  f.setAttribute('tabindex', '-1');
+  document.body.appendChild(f);
+});
 // ── Bedienung per Nummernpad ────────────────────────────────────────────────
 // Am Stand ist oft nur ein Nummernpad angeschlossen (keine Maus, kein
 // Fokus auf Feldern): Tasten werden fensterweit ausgewertet. Mit NumLock

@@ -39,6 +39,7 @@ tr:hover td{background:#1e2530}
 .badge{border-radius:10px;padding:2px 9px;font-size:.7rem;font-weight:600;letter-spacing:.4px;white-space:nowrap}
 .badge-einzel{background:#1a2a3a;color:#64b5f6}
 .badge-runde{background:#1a3a2a;color:#4ab8a0}
+.badge-training{background:#2a2140;color:#b39ddb}
 .badge-gruppe{background:#3a2a1a;color:#ffb347}
 .badge-planned{background:#2a2a3a;color:#a0a0d0}
 .badge-running{background:#1a3a2a;color:#4ab8a0}
@@ -131,12 +132,13 @@ function renderCompetitions() {
         <strong>${esc(c.name)}</strong>
         <div style="font-size:.73rem;color:var(--dim)">${esc(c.location)||''} &nbsp;${cnt}</div>
       </td>
-      <td><span class="badge badge-${c.type}">${TYPE_LABEL[c.type]||c.type}</span></td>
+      <td><span class="badge badge-${c.type}">${TYPE_LABEL[c.type]||c.type}</span>${c.training ? ' <span class="badge badge-training" title="Trainingswettkampf mit virtuellen Gegnern">🤖 Training</span>' : ''}</td>
       <td style="font-size:.8rem;white-space:nowrap">${date}</td>
       <td style="font-size:.8rem">${esc(c.discipline_name)||'–'}</td>
       <td><span class="badge badge-${c.status}">${STATUS_LABEL[c.status]||c.status}</span></td>
       <td class="row-actions">
         ${(c.type === 'runde' || c.type === 'gruppe') ? `<button class="btn-eval" onclick="openAuswertung('${c.id}','${c.type}');event.stopPropagation()" title="Auswertung">Auswertung</button>` : ''}
+        ${c.training ? `<button class="btn-eval" onclick="window.open('/training-live?id=${c.id}','_blank');event.stopPropagation()" title="Rangliste und Scheiben live">Live</button>` : ''}
         <button class="btn-edit" onclick="editComp('${c.id}');event.stopPropagation()">Bearb.</button>
         <button class="btn-del"  onclick="deleteComp('${c.id}','${esc(c.name)}');event.stopPropagation()">Löschen</button>
       </td>`;

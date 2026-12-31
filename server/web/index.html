@@ -52,6 +52,32 @@
   .card:not(.soon) .badge{color:var(--acc)}
   .card.soon .badge{color:var(--dim)}
 
+
+  /* Schnellzugriffe (GET /api/dienste) */
+  #dienste{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  #dienste a.dl,#dienste .dd>button{display:inline-flex;align-items:center;gap:6px;background:var(--panel);
+    border:1px solid var(--line);border-radius:8px;color:var(--text);text-decoration:none;
+    padding:7px 12px;font-size:13px;cursor:pointer;font-family:inherit;white-space:nowrap}
+  #dienste a.dl:hover,#dienste .dd>button:hover,#dienste .dd.open>button{border-color:var(--acc)}
+  #dienste a.dl.off{opacity:.5}
+  #dienste .ic{font-size:16px;line-height:1}
+  #dienste .dd{position:relative}
+  #dienste .menu{display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:50;min-width:240px;
+    max-height:70vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    box-shadow:0 8px 28px rgba(0,0,0,.45);padding:6px}
+  #dienste .dd.open .menu{display:block}
+  #dienste .menu a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:6px;
+    color:var(--text);text-decoration:none;font-size:14px}
+  #dienste .menu a:hover{background:#1f2a35}
+  #dienste .menu .dot{width:9px;height:9px;border-radius:50%;background:#3a4a5a;flex:none}
+  #dienste .menu .dot.on{background:var(--acc)}
+  #dienste .menu small{color:var(--dim);font-size:12px}
+  #dienste .menu .tag{margin-left:auto;font-size:10px;letter-spacing:.8px;text-transform:uppercase;color:var(--warn)}
+  #dienste .menu .alle{border-top:1px solid var(--line);margin-top:4px;padding-top:6px}
+  #dienste .dd.open .menu.cols{display:grid;grid-template-columns:1fr 1fr;column-gap:4px;min-width:330px}
+  #dienste .menu.cols .alle{grid-column:1/-1}
+  #dienste .menu.wide{min-width:400px}
+  #dienste .menu.wide a{white-space:nowrap}
   footer{padding:12px 24px;font-size:11px;color:var(--dim);border-top:1px solid var(--line)}
 </style>
 </head>
@@ -63,6 +89,7 @@
     <h1>Schießstand</h1>
     <div class="sub">Verwaltung &amp; Auswertung</div>
   </div>
+  <nav id="dienste" aria-label="Schnellzugriff"></nav>
 </header>
 
 <main>
@@ -241,6 +268,55 @@ fetch('/api/tls/warnung', {cache: 'no-store'}).then(r => r.ok ? r.json() : null)
     : `⚠ Das CA-Zertifikat des https-Zugangs läuft am ${w.ca_bis} ab (noch ${w.ca_tage} Tage). Bitte rechtzeitig in der <a href="/zertifikate" style="color:#ffd54f">Zertifikatsverwaltung</a> erneuern und das neue CA-Zertifikat auf den Geräten installieren.`;
   e.style.display = '';
 }).catch(() => {});
+</script>
+<script>
+// Schnellzugriffe in der Kopfzeile: Standanzeigen (Auswahlliste),
+// Preisanzeige, Wertmaschinen - nur was installiert ist (server/dienste.go).
+(() => {
+  const nav = document.getElementById('dienste');
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  let offen = false; // 'st' | 'anz' | false
+  const anzTyp = {stand: 'Standraster', runde: 'Rundenwettkampf', preisschiessen: 'Preisschießen',
+    rwk_dynamisch: 'RWK dynamisch', meisterschaft: 'Meisterschaft', spiel: 'Spiel'};
+  function render(d) {
+    const st = d.staende || [], di = d.dienste || [];
+    let h = '';
+    if (st.length) {
+      const on = st.filter(s => s.online).length;
+      h += `<div class="dd${offen === 'st' ? ' open' : ''}" data-dd="st"><button type="button" aria-haspopup="true" title="Standanzeigen öffnen">
+        <span class="ic">🎯</span>Stände <small style="color:var(--dim)">${on}/${st.length}</small> ▾</button><div class="menu${st.length > 10 ? ' cols' : ''}">` +
+        st.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener" title="${s.online ? 'Stand-PC verbunden' : 'Stand-PC meldet sich nicht'}">
+          <span class="dot${s.online ? ' on' : ''}"></span>Stand ${s.no}${s.name ? ` <small>${esc(s.name)}</small>` : ''}
+          ${s.belegt ? '<span class="tag">belegt</span>' : ''}</a>`).join('') +
+        `<a class="alle" href="/lanes"><span class="ic">🏟</span>Standsteuerung</a></div></div>`;
+    }
+    const an = d.anzeigen || [];
+    if (an.length) {
+      h += `<div class="dd${offen === 'anz' ? ' open' : ''}" data-dd="anz"><button type="button" aria-haspopup="true" title="Anzeige-Bildschirme öffnen">
+        <span class="ic">📺</span>Anzeigen ▾</button><div class="menu wide">` +
+        an.map(a => `<a href="${esc(a.url)}" target="_blank" rel="noopener" title="/anzeige/${a.id}">
+          <small style="min-width:22px">${a.id}</small>${esc(a.name || ('Anzeige ' + a.id))}
+          <small style="margin-left:auto;text-align:right" title="${esc(a.info || '')}">${esc(anzTyp[a.typ] || a.typ)}${a.info ? `<br>${esc(a.info)}` : ''}</small></a>`).join('') +
+        `<a class="alle" href="/anzeigen"><span class="ic">⚙</span>Anzeigen verwalten</a></div></div>`;
+    }
+    h += di.map(x => `<a class="dl${x.online ? '' : ' off'}" href="${esc(x.url)}" target="_blank" rel="noopener"
+      title="${esc(x.name)}${x.online ? '' : ' – antwortet nicht'}"><span class="ic">${esc(x.icon)}</span>${esc(x.name)}</a>`).join('');
+    nav.innerHTML = h;
+    nav.querySelectorAll('.dd').forEach(dd => dd.querySelector('button').onclick = e => {
+      e.stopPropagation();
+      offen = offen === dd.dataset.dd ? false : dd.dataset.dd;
+      nav.querySelectorAll('.dd').forEach(x => x.classList.toggle('open', x.dataset.dd === offen));
+    });
+  }
+  const zu = () => { offen = false; nav.querySelectorAll('.dd.open').forEach(x => x.classList.remove('open')); };
+  document.addEventListener('click', e => { if (offen && !e.target.closest('#dienste .menu')) zu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && offen) zu(); });
+  function laden() {
+    fetch('/api/dienste', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).then(d => { if (d) render(d); }).catch(() => {});
+  }
+  laden();
+  setInterval(() => { if (!offen && !document.hidden) laden(); }, 15000);
+})();
 </script>
 </body>
 </html>

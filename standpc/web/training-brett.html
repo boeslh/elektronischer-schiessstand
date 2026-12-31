@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Virtuelle Gegner</title>
+<style>html,body{margin:0;height:100%;background:#0f151c;overflow:hidden}#app{height:100%;font-size:clamp(11px,1.6vh,18px)}</style>
+</head>
+<body>
+<!-- Trainingswettkampf: Rangliste und Scheiben der virtuellen Gegner für die
+     Anzeige am Stand (web/index.html blendet diese Seite rechts als iframe
+     ein). training.js und die Daten holt der Stand-PC beim Server
+     (standpc/training.go). -->
+<div id="app"></div>
+<script src="training.js"></script>
+<script>TrainingAnzeige.starte(document.getElementById('app'), {url: 'training.json', kompakt: true, maxScheiben: 4});</script>
+</body>
+</html>

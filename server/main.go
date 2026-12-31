@@ -98,6 +98,7 @@ func main() {
 	go live.RunListener(ctx, *dsn) // pg LISTEN shot_fired -> SSE
 	go NewOnlineSync(store).Run(ctx) // Online-Anzeige im Internet (online_sync.go)
 	go RunAuswertungScheduler(ctx, store.pool)
+	go RunTrainingEngine(ctx, store) // virtuelle Gegner im Trainingswettkampf (training.go)
 
 	wertmaschinePSK, err := hex.DecodeString(*wertmaschinePSKHex)
 	if err != nil {

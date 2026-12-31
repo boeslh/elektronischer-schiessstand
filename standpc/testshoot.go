@@ -55,8 +55,20 @@ func (ws *WebServer) handleDevTestShoot(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Entwicklermodus nicht aktiv", http.StatusForbidden)
 		return
 	}
+	ws.serveTestShoot(w, r)
+}
+
+// serveTestShoot: gemeinsamer Teil von POST /dev/testshoot und POST
+// /api/testshoot (vom Server, Entwicklung → Testschüsse, ohne
+// Entwicklermodus-Pflicht: ohne ihn wird der Schuss wie jeder Testschuss
+// als verworfen gespeichert, siehe syntheticRejectMsg).
+func (ws *WebServer) serveTestShoot(w http.ResponseWriter, r *http.Request) {
 	if ws.cmds == nil {
 		http.Error(w, "keine Verbindung zum Messrahmen", http.StatusServiceUnavailable)
+		return
+	}
+	if geraetetestAktiv.Load() {
+		http.Error(w, "Gerätetest läuft", http.StatusConflict)
 		return
 	}
 	var body struct {

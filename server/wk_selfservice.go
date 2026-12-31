@@ -56,7 +56,7 @@ const wkOffeneStarterSQL = `
 	JOIN shooters sh ON sh.id = st.shooter_id
 	LEFT JOIN clubs c ON c.id = sh.club_id
 	LEFT JOIN teams t ON t.id = st.team_id
-	WHERE st.event_id::text = $1
+	WHERE st.event_id::text = $1 AND NOT sh.virtual
 	  AND NOT EXISTS (
 	      SELECT 1 FROM sessions se
 	      LEFT JOIN v_session_results r ON r.session_id = se.id

@@ -205,6 +205,9 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/admin/testdaten/generate", a.h(a.generateTestdatenHandler))
 	mux.HandleFunc("POST /api/admin/testdaten/cleanup", a.h(a.cleanupTestdatenHandler))
 	mux.HandleFunc("POST /api/admin/testdaten/bestand", a.h(a.generateBestandTestdatenHandler))
+	mux.HandleFunc("GET /api/entwicklung/testschuesse", a.h(a.withTile("simulator", a.getTestschuesse)))
+	mux.HandleFunc("POST /api/entwicklung/testschuesse", a.h(a.withTile("simulator", a.postTestschuesse)))
+	mux.HandleFunc("POST /api/entwicklung/testschuesse/stop", a.h(a.withTile("simulator", a.postTestschuesseStop)))
 
 	mux.HandleFunc("GET /api/wertmaschine/config", a.h(a.requireWertmaschinePSK(a.wertmaschineConfig)))
 	mux.HandleFunc("GET /api/wertmaschine/preisschiessen-liste", a.h(a.requireWertmaschinePSK(a.wertmaschinePreisschiessenListe)))
@@ -213,6 +216,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/wertmaschine/rundenwettkampf", a.h(a.requireWertmaschinePSK(a.wertmaschineRundenwettkampf)))
 
 	mux.HandleFunc("GET /api/lanes", a.h(a.listLanes))
+	mux.HandleFunc("GET /api/dienste", a.h(a.getDienste))
 	mux.HandleFunc("POST /api/lanes/init", a.h(a.initLanes))
 	mux.HandleFunc("GET /api/lanes/{no}/session", a.h(a.laneSession))
 	mux.HandleFunc("GET /api/lanes/{no}/events", a.laneEvents) // Weckruf-Verbindung (lane_push.go)
@@ -318,6 +322,18 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("DELETE /api/competitions/{id}", a.h(a.deleteCompetition))
 	mux.HandleFunc("PUT /api/competitions/{id}/status", a.h(a.setCompetitionStatus))
 	mux.HandleFunc("GET /api/competitions/{id}/participants", a.h(a.listParticipants))
+	// Trainingswettkampf mit virtuellen Gegnern (training.go)
+	mux.HandleFunc("GET /api/competitions/{id}/training", a.h(a.getTraining))
+	mux.HandleFunc("POST /api/competitions/{id}/training/gegner", a.h(a.postTrainingGegner))
+	mux.HandleFunc("PUT /api/competitions/{id}/training/gegner/{gid}", a.h(a.putTrainingGegner))
+	mux.HandleFunc("DELETE /api/competitions/{id}/training/gegner/{gid}", a.h(a.deleteTrainingGegner))
+	mux.HandleFunc("POST /api/competitions/{id}/training/reset", a.h(a.postTrainingReset))
+	mux.HandleFunc("POST /api/competitions/{id}/training/mannschaft", a.h(a.postTrainingMannschaft))
+	mux.HandleFunc("GET /api/competitions/{id}/training/quellen", a.h(a.getTrainingQuellen))
+	mux.HandleFunc("GET /api/trainings/{id}/live", a.h(a.getTrainingLive))
+	mux.HandleFunc("GET /api/lanes/{no}/training", a.h(a.getLaneTraining))
+	mux.HandleFunc("GET /training-live", serveHTML(webSub, "training-live.html"))
+	mux.Handle("GET /training.js", http.FileServer(http.FS(webSub)))
 	mux.HandleFunc("POST /api/competitions/{id}/participants", a.h(a.addParticipant))
 	mux.HandleFunc("DELETE /api/competitions/{id}/participants/{pid}", a.h(a.removeParticipant))
 	mux.HandleFunc("GET /api/competitions/{id}/starters", a.h(a.listStarters))
@@ -659,6 +675,13 @@ func (a *APIServer) setLiveState(w http.ResponseWriter, r *http.Request) (any, e
 	}
 	a.liveStates.Store(no, body.LaneLiveState)
 	linkReq := a.linkOnLiveState(no, body.Link)
+	// Trainingswettkampf: der Stand-PC schaltet Probe -> Wertung selbst um und
+	// meldet das nur hier - Wertungsbeginn festhalten, damit die virtuellen
+	// Gegner (training.go) mit dem Umschalten starten, nicht erst mit dem
+	// ersten Wertungsschuss
+	if body.Mode == "wertung" {
+		go a.store.trainingWertungMerken(context.Background(), no)
+	}
 
 	// Zusaetzlich in der DB persistieren (siehe store.go SetLaneLastSeen) -
 	// asynchron, damit ein langsamer/haengender DB-Zugriff den Heartbeat
@@ -1716,6 +1739,9 @@ func (a *APIServer) createCompetition(w http.ResponseWriter, r *http.Request) (a
 	if body.Status == "" {
 		body.Status = "planned"
 	}
+	if err := checkTrainingFlag(&body); err != nil {
+		return nil, err
+	}
 	id, err := a.store.CreateCompetition(r.Context(), body)
 	if err != nil {
 		return nil, err
@@ -1732,6 +1758,16 @@ func (a *APIServer) updateCompetition(w http.ResponseWriter, r *http.Request) (a
 	body.ID = r.PathValue("id")
 	if body.Status == "" {
 		body.Status = "planned"
+	}
+	if err := checkTrainingFlag(&body); err != nil {
+		return nil, err
+	}
+	if !body.Training {
+		var n int
+		_ = a.store.pool.QueryRow(r.Context(), `SELECT count(*) FROM training_gegner WHERE event_id::text = $1`, body.ID).Scan(&n)
+		if n > 0 {
+			return nil, &httpError{code: http.StatusConflict, msg: "Der Wettkampf hat virtuelle Gegner – zuerst entfernen, dann „Trainingswettkampf“ abschalten."}
+		}
 	}
 	if err := a.store.UpdateCompetition(r.Context(), body); err != nil {
 		return nil, err

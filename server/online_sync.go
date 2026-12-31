@@ -377,7 +377,7 @@ func (a *APIServer) listOnlineCandidates(w http.ResponseWriter, r *http.Request)
 		FROM preisschiessen p WHERE NOT EXISTS (SELECT 1 FROM online_publications o WHERE o.kind='preisschiessen' AND o.source_id=p.id)
 		UNION ALL
 		SELECT 'rwk', id::text, name || COALESCE(' (' || to_char(starts_on,'DD.MM.YYYY') || ')','')
-		FROM events e WHERE type='runde' AND status <> 'archived'
+		FROM events e WHERE type='runde' AND status <> 'archived' AND NOT training
 		  AND NOT EXISTS (SELECT 1 FROM online_publications o WHERE o.kind='rwk' AND o.source_id=e.id)
 		ORDER BY 1, 3`)
 	if err != nil {

@@ -196,6 +196,17 @@ Testdaten aus `t_preis.py`/`t_ui.py` voraus (E2E-Preisschießen, E2E-Anzeigen).
 | H6 | Server über `https://<LAN-Adresse>/` | Admin-Anmeldung, Protokoll zeigt die Adresse des Geräts; gefälschter `X-Real-IP` direkt an Port 8090 wird ignoriert; Zertifikatsverwaltung (Status, keine Ablaufwarnung, Kachel); neun Server-Seiten ohne Fehler |
 | H7 | Wertmaschine unter `/wertmaschine/` | Status-JSON; Seite ohne Fehler |
 
+### Trainingswettkampf – `t_training.py`
+
+Virtuelle Gegner (server/training.go) auf den Ständen 16–18, Wertungszeit der
+Gegner 40–60 s. Die Wettkämpfe „E2E Training …“ bleiben stehen (außer T3).
+
+| Nr | Ablauf | Erwartung |
+|---|---|---|
+| T1 | Einzel: Gegner Olympia/sehr schnell, Neuling/zu langsam, vorhandenes E2E-Ergebnis; echter Schütze auf Stand 17, Probe, Umschalten, 40 Wertungsschüsse | Gegner warten während der Probe und starten mit dem Umschalten; Zehntel im Bereich der Stufe, Ganzring rund 5 Ringe je 10 Schuss darunter; sehr schnell fertig bei 50 %, zu langsam Schuss 20 bei 70 % und letzter bei 99 %; Wiedergabe mit identischen Werten und gleichem Zeitablauf; Rangliste, Live-Daten, Anzeige am Stand (`/training.json`), PDF, Ergebnisliste; Gegner nicht in Schützensuche, Stammdaten, Selbstbedienung; Ändern nach Start 409, Zurücksetzen |
+| T2 | Runde (Paarung): Heim mit 3 Startern, „Mannschaft abgleichen“, ein Heim-Starter weniger, erneut abgleichen; 2 Heim-Schützen schießen | virtuelle Mannschaft mit 3 bzw. 2 Gegnern, Paarungen wie Heim; Gast virtuell; Live mit Mannschaftswerten und Punkten; Rundenwettkampf-Auswertung enthält die virtuelle Mannschaft |
+| T3 | Training als Gruppenwettkampf; Anwender legt Gegner an; Training abschalten mit Gegnern; Löschen mit echtem Starter; Löschen | 400; nur mit Kachel „Wettkämpfe“; 409; 409 und Gegner bleiben erhalten; Gegner und virtuelle Schützen entfernt |
+
 ### Negativtests – `t_negativ.py`
 
 Aktionen, die abgelehnt werden **müssen**, auf den Ständen 16–19. Jede

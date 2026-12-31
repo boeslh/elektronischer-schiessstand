@@ -317,7 +317,17 @@ Archiv; beim Löschen bleiben die Vorlagen in der Datenbank.
 
 ## Entwicklung
 
-Nur für Admin; dient dem Testen. Erzeugt Testdaten für Preisschießen:
+Nur für Admin; dient dem Testen.
+
+- **Testschüsse über den Messrahmen:** einen oder mehrere Stände anhaken,
+  Schüsse je Stand, Abstand (s) und Streuung um die Mitte (± mm) eingeben.
+  Die Firmware jedes gewählten Messrahmens erzeugt gleichzeitig synthetische
+  Schüsse (TESTSHOOT, ab Firmware 4.9.1), die den normalen Weg über Stand-PC,
+  Server und Anzeige nehmen. Ohne Entwicklermodus werden sie als verworfen
+  gespeichert. Die Tabelle zeigt je Stand Fortschritt, die letzten Werte und
+  Fehler; ein Stand bricht nach 3 Fehlern in Folge ab, „Stoppen“ beendet alle.
+
+Für Preisschießen gibt es außerdem:
 
 - **Testdaten generieren:** neue Test-Mitglieder anlegen, anmelden, Sets und
   Scheiben kaufen und mit Zufallswerten beschießen.

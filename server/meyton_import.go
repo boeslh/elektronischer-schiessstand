@@ -379,7 +379,7 @@ func (s *Store) meytonVorschau(ctx context.Context, db *sql.DB, psID string, p m
 	type shooterInfo struct{ id, name string }
 	perPass := map[string]shooterInfo{}
 	perName := map[string][]shooterInfo{}
-	rows, err := s.pool.Query(ctx, `SELECT id, COALESCE(pass_no,''), last_name, COALESCE(first_name,'') FROM shooters`)
+	rows, err := s.pool.Query(ctx, `SELECT id, COALESCE(pass_no,''), last_name, COALESCE(first_name,'') FROM shooters WHERE NOT virtual`)
 	if err != nil {
 		return MeytonVorschau{}, err
 	}

@@ -170,8 +170,16 @@ var tileRules = map[string][]string{
 	"POST /api/competitions/{id}/selbstbedienung":              {"wettkampf", "lanes"},
 	"POST /api/competitions/{id}/selbstbedienung-alle":         {"wettkampf", "lanes"},
 	"DELETE /api/competitions/{id}/selbstbedienung/{no}":       {"wettkampf", "lanes"},
-	"POST /api/auswertungen":                                   {"auswertung"},
-	"DELETE /api/auswertungen/{id}":                            {"auswertung"},
+	// Trainingswettkampf (training.go)
+	"GET /api/competitions/{id}/training":                 {"wettkampf"},
+	"POST /api/competitions/{id}/training/gegner":         {"wettkampf"},
+	"PUT /api/competitions/{id}/training/gegner/{gid}":    {"wettkampf"},
+	"DELETE /api/competitions/{id}/training/gegner/{gid}": {"wettkampf"},
+	"POST /api/competitions/{id}/training/reset":          {"wettkampf", "lanes"},
+	"POST /api/competitions/{id}/training/mannschaft":     {"wettkampf"},
+	"GET /api/competitions/{id}/training/quellen":         {"wettkampf"},
+	"POST /api/auswertungen":                              {"auswertung"},
+	"DELETE /api/auswertungen/{id}":                       {"auswertung"},
 
 	// Preisschiessen: Anmeldung/Kasse (Anlegen/Bearbeiten: requireManagePreisschiessen)
 	"POST /api/preisschiessen/{id}/teilnehmer":                              {"preisschiessen", "standaktion"},

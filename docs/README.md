@@ -11,7 +11,7 @@ und die Apps.
 | [3. Stammdaten und Disziplinen](03-stammdaten.md) | Gaue, Vereine, Mitglieder, Mannschaften, Sportklassen, Disziplinen, Glücksscheiben |
 | [4. Preis- & Vereinsschießen](04-preisschiessen.md) | Anmeldung, Kasse, Teilnehmer, Stände, Auswertung mit Wertungen und Punkte-Saison, Gewinne, Verwaltung |
 | [5. Vereinsabend](05-vereinsabend.md) | Reiter Vereinsabend: Tagesergebnisse, Tages- und Saisonwertung mit Einzelergebnissen, Anwesenheit, Meyton-Import |
-| [6. Ergebnisse, Wettkämpfe und Anzeigen](06-ergebnisse.md) | Ergebnisliste, Trefferbild, PDF, Wettkämpfe (Rundenwettkampf, Paarungen, Stechschüsse, Schießzeit), Auswertung, Anzeigebildschirme |
+| [6. Ergebnisse, Wettkämpfe und Anzeigen](06-ergebnisse.md) | Ergebnisliste, Trefferbild, PDF, Wettkämpfe (Rundenwettkampf, Paarungen, Stechschüsse, Schießzeit, Trainingswettkampf mit virtuellen Gegnern), Auswertung, Anzeigebildschirme |
 | [7. Technik und Kalibrierung](07-technik.md) | Simulator, Zonen- und Foto-Kalibrierung, Bandkontrolle, Gerätekonfiguration, Adapter-Anbindung, Wertmaschine |
 | [8. Systemverwaltung](08-verwaltung.md) | Einstellungen, Benutzerverwaltung, Import/Export, Update und Firmware, Zertifikatsverwaltung, Archiv, Entwicklung |
 | [9. Apps](09-apps.md) | Standanzeige-App (Android) mit eingebautem Stand-PC, App „My Shootings“ |

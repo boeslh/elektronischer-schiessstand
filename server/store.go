@@ -457,7 +457,7 @@ func (s *Store) ListShooters(ctx context.Context, search string, prioOnly bool) 
 		SELECT sh.id, sh.last_name, sh.first_name,
 		       COALESCE(sh.pass_no,''), COALESCE(c.name,''), COALESCE(sh.birth_date::text,'')
 		FROM shooters sh LEFT JOIN clubs c ON c.id = sh.club_id
-		WHERE (name_beginnt(sh.last_name, sh.first_name, $1)
+		WHERE NOT sh.virtual AND (name_beginnt(sh.last_name, sh.first_name, $1)
 		       OR ($1 <> '' AND starts_with(lower(COALESCE(sh.pass_no,'')), lower(btrim($1)))))
 		  AND (NOT $2 OR COALESCE(c.search_priority, false)
 		       OR NOT EXISTS (SELECT 1 FROM clubs WHERE search_priority))
@@ -1479,6 +1479,8 @@ func (s *Store) ListResults(ctx context.Context, date, name, eventID string, raw
 		  AND ($2 = '' OR name_beginnt(sh.last_name, sh.first_name, $2)
 		       OR (se.maintenance AND name_beginnt($6, '', $2)))
 		  AND ($3 = '' OR se.event_id = $3::uuid)
+		  -- virtuelle Gegner (training.go) nur in der Ergebnisliste ihres Wettkampfs
+		  AND ($3 <> '' OR NOT COALESCE(sh.virtual, false))
 		  AND (NOT $4 OR EXISTS (SELECT 1 FROM shots sr WHERE sr.session_id = se.id AND sr.air_ns IS NOT NULL))
 		  AND CASE $5 WHEN 'include' THEN true
 		              WHEN 'only'    THEN se.maintenance
@@ -2077,7 +2079,7 @@ func (s *Store) ListShootersFull(ctx context.Context, q, clubID string, limit, o
 	const base = `
 		FROM shooters sh
 		LEFT JOIN clubs c ON c.id = sh.club_id
-		WHERE ($1 = '' OR name_beginnt(sh.last_name, sh.first_name, $1)
+		WHERE NOT sh.virtual AND ($1 = '' OR name_beginnt(sh.last_name, sh.first_name, $1)
 		                OR starts_with(lower(COALESCE(sh.pass_no,'')), lower(btrim($1))))
 		  AND ($2 = '' OR sh.club_id::text = $2)`
 
@@ -2400,7 +2402,7 @@ func (s *Store) ListTeams(ctx context.Context, clubID, gauID string, activeOnly 
 		FROM teams t
 		LEFT JOIN clubs c ON c.id = t.club_id
 		LEFT JOIN gaue  g ON g.id = t.gau_id
-		WHERE t.ms_disziplin_id IS NULL
+		WHERE t.ms_disziplin_id IS NULL AND NOT t.virtual
 		  AND ($1 = '' OR t.club_id::text = $1)
 		  AND ($2 = '' OR t.gau_id::text  = $2)
 		  AND (NOT $3   OR t.active)
@@ -2537,6 +2539,10 @@ type Competition struct {
 	// BestOf: Rundenwettkampf (Mannschaftswertung) - die besten N Schuetzen
 	// je Mannschaft zaehlen, 0 = alle. nil beim Update = unveraendert.
 	BestOf           *int `json:"best_of"`
+	// Training: Trainingswettkampf mit virtuellen Gegnern (training.go),
+	// TrainingZeitS: Wertungszeit der Gegner, wenn die Disziplin keine hat
+	Training         bool `json:"training"`
+	TrainingZeitS    *int `json:"training_zeit_s"`
 	StarterCount     int  `json:"starter_count"`
 	ParticipantCount int  `json:"participant_count"`
 }
@@ -2551,6 +2557,7 @@ type CompetitionParticipant struct {
 	Label      string `json:"label"`       // aufgelöster Name
 	EntityType string `json:"entity_type"` // team | club | gau
 	SortOrder  int    `json:"sort_order"`
+	Virtual    bool   `json:"virtual,omitempty"` // virtuelle Mannschaft (Trainingswettkampf)
 }
 
 // CompetitionStarter ist ein Schütze, der an einem Wettkampf teilnimmt.
@@ -2568,6 +2575,7 @@ type CompetitionStarter struct {
 	StartNo      string `json:"start_no"`
 	Role         string `json:"role"`    // S=Stammschütze, E=Ersatz, AK=Außer Konkurrenz
 	PairNo       *int   `json:"pair_no"` // Paarungswettkampf: Paarung 1..5, nil = keine
+	Virtual      bool   `json:"virtual,omitempty"` // virtueller Gegner (Trainingswettkampf)
 }
 
 // rundeModus: gueltiger Wert fuer events.runde_modus (Default mannschaft).
@@ -2611,6 +2619,7 @@ func (s *Store) ListCompetitions(ctx context.Context, compType, status string, a
 		       COALESCE(e.discipline_id::text,''), COALESCE(d.name,''),
 		       COALESCE(e.location,''), COALESCE(e.liga,''), COALESCE(e.notes,''),
 		       COALESCE(e.active,TRUE), e.runde_modus, e.time_mode, e.switch_mode, e.best_of,
+		       e.training, e.training_zeit_s,
 		       (SELECT COUNT(*) FROM starters st WHERE st.event_id = e.id),
 		       (SELECT COUNT(*) FROM competition_participants cp WHERE cp.event_id = e.id)
 		FROM events e
@@ -2632,6 +2641,7 @@ func (s *Store) ListCompetitions(ctx context.Context, compType, status string, a
 			&c.ID, &c.Name, &c.Type, &c.StartsOn, &c.EndsOn, &c.Status,
 			&c.DisciplineID, &c.DisciplineName,
 			&c.Location, &c.Liga, &c.Notes, &c.Active, &c.RundeModus, &c.TimeMode, &c.SwitchMode, &c.BestOf,
+			&c.Training, &c.TrainingZeitS,
 			&c.StarterCount, &c.ParticipantCount,
 		); err != nil {
 			return nil, err
@@ -2649,6 +2659,7 @@ func (s *Store) GetCompetition(ctx context.Context, id string) (Competition, err
 		       COALESCE(e.discipline_id::text,''), COALESCE(d.name,''),
 		       COALESCE(e.location,''), COALESCE(e.liga,''), COALESCE(e.notes,''),
 		       COALESCE(e.active,TRUE), e.runde_modus, e.time_mode, e.switch_mode, e.best_of,
+		       e.training, e.training_zeit_s,
 		       (SELECT COUNT(*) FROM starters st WHERE st.event_id = e.id),
 		       (SELECT COUNT(*) FROM competition_participants cp WHERE cp.event_id = e.id)
 		FROM events e
@@ -2658,6 +2669,7 @@ func (s *Store) GetCompetition(ctx context.Context, id string) (Competition, err
 		&c.ID, &c.Name, &c.Type, &c.StartsOn, &c.EndsOn, &c.Status,
 		&c.DisciplineID, &c.DisciplineName,
 		&c.Location, &c.Liga, &c.Notes, &c.Active, &c.RundeModus, &c.TimeMode, &c.SwitchMode, &c.BestOf,
+		&c.Training, &c.TrainingZeitS,
 		&c.StarterCount, &c.ParticipantCount,
 	)
 	return c, err
@@ -2669,16 +2681,16 @@ func (s *Store) CreateCompetition(ctx context.Context, c Competition) (string, e
 	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO events (name, type, starts_on, ends_on, discipline_id, location, liga, notes, active, runde_modus,
-		                    time_mode, switch_mode, best_of, status)
+		                    time_mode, switch_mode, best_of, status, training, training_zeit_s)
 		VALUES ($1, $2, $3, $4, NULLIF($5,'')::uuid, NULLIF($6,''), NULLIF($7,''), NULLIF($8,''), $9, $10,
 		        COALESCE(NULLIF($11,''), (SELECT default_time_mode FROM app_settings WHERE id=1), 'soft'),
 		        COALESCE(NULLIF($12,''), (SELECT default_switch_mode FROM app_settings WHERE id=1), 'individuell'),
 		        COALESCE($13::smallint, 5),
-		        COALESCE(NULLIF($14,''), 'planned')::event_status)
+		        COALESCE(NULLIF($14,''), 'planned')::event_status, $15, $16)
 		RETURNING id`,
 		c.Name, c.Type, nullTime(sd), nullTime(ed),
 		c.DisciplineID, c.Location, c.Liga, c.Notes, c.Active, rundeModus(c.RundeModus), timeMode(c.TimeMode), switchMode(c.SwitchMode), c.BestOf,
-		createStatus(c.Status),
+		createStatus(c.Status), c.Training, c.TrainingZeitS,
 	).Scan(&id)
 	return id, err
 }
@@ -2705,18 +2717,34 @@ func (s *Store) UpdateCompetition(ctx context.Context, c Competition) error {
 		  active        = $10, runde_modus = COALESCE(NULLIF($12,''), runde_modus),
 		  time_mode = COALESCE(NULLIF($13,''), time_mode),
 		  switch_mode = COALESCE(NULLIF($14,''), switch_mode),
-		  best_of = COALESCE($15::smallint, best_of), updated_at    = now()
+		  best_of = COALESCE($15::smallint, best_of),
+		  training = $16, training_zeit_s = $17, updated_at    = now()
 		WHERE id = $11`,
 		c.Name, c.Type, nullTime(sd), nullTime(ed),
 		c.DisciplineID, c.Location, c.Liga, c.Notes, c.Status,
 		c.Active, c.ID, rundeModusOrKeep(c.RundeModus), timeMode(c.TimeMode), switchMode(c.SwitchMode), c.BestOf,
+		c.Training, c.TrainingZeitS,
 	)
 	return err
 }
 
 func (s *Store) DeleteCompetition(ctx context.Context, id string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM events WHERE id = $1`, id)
-	return err
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	// Trainingswettkampf: virtuelle Gegner (Schützen, Starter, Sessions) und
+	// die virtuelle Mannschaft gehören nur zu diesem Wettkampf - in derselben
+	// Transaktion, damit sie bleiben, wenn das Löschen scheitert (z. B. noch
+	// echte Starter eingetragen)
+	if err := s.deleteTrainingVirtuellTx(ctx, tx, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM events WHERE id = $1`, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Store) SetCompetitionStatus(ctx context.Context, id, status string) error {
@@ -2736,7 +2764,7 @@ func (s *Store) ListParticipants(ctx context.Context, eventID string) ([]Competi
 		       CASE WHEN cp.team_id IS NOT NULL THEN 'team'
 		            WHEN cp.club_id IS NOT NULL THEN 'club'
 		            ELSE 'gau' END,
-		       COALESCE(cp.sort_order,0)
+		       COALESCE(cp.sort_order,0), COALESCE(t.virtual,false)
 		FROM competition_participants cp
 		LEFT JOIN teams  t ON t.id = cp.team_id
 		LEFT JOIN clubs  c ON c.id = cp.club_id
@@ -2753,7 +2781,7 @@ func (s *Store) ListParticipants(ctx context.Context, eventID string) ([]Competi
 		if err := rows.Scan(
 			&p.ID, &p.EventID,
 			&p.TeamID, &p.ClubID, &p.GauID,
-			&p.Label, &p.EntityType, &p.SortOrder,
+			&p.Label, &p.EntityType, &p.SortOrder, &p.Virtual,
 		); err != nil {
 			return nil, err
 		}
@@ -2788,7 +2816,7 @@ func (s *Store) ListStarters(ctx context.Context, eventID string) ([]Competition
 		       COALESCE(st.team_id::text,''), COALESCE(t.name,''),
 		       COALESCE(st.discipline_id::text,''),
 		       COALESCE(st.start_no,''),
-		       COALESCE(st.role,'S'), st.pair_no
+		       COALESCE(st.role,'S'), st.pair_no, sh.virtual
 		FROM starters st
 		JOIN shooters sh ON sh.id = st.shooter_id
 		LEFT JOIN clubs c ON c.id  = sh.club_id
@@ -2807,7 +2835,7 @@ func (s *Store) ListStarters(ctx context.Context, eventID string) ([]Competition
 			&st.LastName, &st.FirstName,
 			&st.PassNo, &st.ClubName,
 			&st.TeamID, &st.TeamName,
-			&st.DisciplineID, &st.StartNo, &st.Role, &st.PairNo,
+			&st.DisciplineID, &st.StartNo, &st.Role, &st.PairNo, &st.Virtual,
 		); err != nil {
 			return nil, err
 		}
