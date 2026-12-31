@@ -215,7 +215,7 @@ func (a *APIServer) postAusgabeTestPrint(w http.ResponseWriter, r *http.Request)
 func sendMail(st AusgabeSettings, to, subject, text, attachName string, attachment []byte) error {
 	toAddr, err := mail.ParseAddress(strings.TrimSpace(to))
 	if err != nil {
-		return fmt.Errorf("ungültige Empfängeradresse")
+		return errBadRequest("ungültige Empfängeradresse")
 	}
 	from := mail.Address{Name: st.SMTPFromName, Address: st.SMTPFrom}
 	addr := net.JoinHostPort(st.SMTPHost, strconv.Itoa(st.SMTPPort))

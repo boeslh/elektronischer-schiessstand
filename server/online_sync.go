@@ -59,7 +59,7 @@ func (s *Store) GetOnlineSettings(ctx context.Context) (OnlineSettings, error) {
 func onlineClient(o OnlineSettings) (*http.Client, error) {
 	u, err := url.Parse(o.URL)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return nil, errors.New("Adresse muss mit https:// beginnen")
+		return nil, errBadRequest("Adresse muss mit https:// beginnen")
 	}
 	pool, err := x509.SystemCertPool()
 	if err != nil || pool == nil {

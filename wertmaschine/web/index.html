@@ -111,7 +111,7 @@ function updateModeFields() {
 async function loadPreisschiessenListe() {
   const sel = document.getElementById('ps-id');
   try {
-    const res = await fetch('/preisschiessen-liste');
+    const res = await fetch('preisschiessen-liste');
     const list = await res.json();
     if (!res.ok) throw new Error((list && list.error) || res.status);
     sel.innerHTML = list.length
@@ -148,7 +148,7 @@ function onSerialInput() {
   if (!psID || !serial) { info.textContent = ''; info.className = ''; return; }
   serialCheckTimer = setTimeout(async () => {
     try {
-      const res = await fetch(`/scheibe-lookup?preisschiessen_id=${encodeURIComponent(psID)}&physical_serial_no=${encodeURIComponent(serial)}`);
+      const res = await fetch(`scheibe-lookup?preisschiessen_id=${encodeURIComponent(psID)}&physical_serial_no=${encodeURIComponent(serial)}`);
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || res.status);
       info.textContent = `${j.scheibe_name} – ${j.shooter_name}`;
@@ -178,12 +178,12 @@ async function startSession() {
   const mode = document.getElementById('mode').value;
   try {
     if (mode === 'preisschiessen') {
-      await postJSON('/start/preisschiessen', {
+      await postJSON('start/preisschiessen', {
         PreisschiessenID: document.getElementById('ps-id').value.trim(),
         PhysicalSerial: document.getElementById('ps-serial').value.trim(),
       });
     } else {
-      await postJSON('/start/rundenwettkampf', {
+      await postJSON('start/rundenwettkampf', {
         StarterID: document.getElementById('starter-id').value.trim(),
       });
     }
@@ -197,7 +197,7 @@ async function startSession() {
 
 async function submitResult(confirmOverwrite) {
   try {
-    await postJSON('/submit', { ConfirmOverwrite: !!confirmOverwrite });
+    await postJSON('submit', { ConfirmOverwrite: !!confirmOverwrite });
     document.getElementById('live-card').style.display = 'none';
     showMsg('start-msg', 'Übertragen.', 'ok');
     // Seriennummer (und Anzeige) leeren, damit die naechste Karte ohne
@@ -216,14 +216,14 @@ async function submitResult(confirmOverwrite) {
 }
 
 async function abortSession() {
-  await postJSON('/abort', {});
+  await postJSON('abort', {});
   document.getElementById('live-card').style.display = 'none';
 }
 
 async function recoverMachine() {
   if (!confirm('Wertmaschine wirklich zurücksetzen? Dabei liest sie ihr Programm neu von Diskette ein (mechanischer Verschleiß) - nur bei tatsächlicher Blockade verwenden.')) return;
   try {
-    await postJSON('/recover', {});
+    await postJSON('recover', {});
     showMsg('live-msg', 'Wertmaschine zurückgesetzt und neu konfiguriert.', 'ok');
   } catch (err) {
     showMsg('live-msg', 'Zurücksetzen fehlgeschlagen: ' + err.message, 'err');
@@ -240,7 +240,7 @@ async function recoverMachine() {
 // zu sehen.
 async function enterFernMode() {
   try {
-    await postJSON('/enter-fern-mode', {});
+    await postJSON('enter-fern-mode', {});
     showMsg('start-msg', 'Fernsteuermodus-Befehl gesendet.', 'ok');
   } catch (err) {
     showMsg('start-msg', 'Fehlgeschlagen: ' + err.message, 'err');
@@ -257,7 +257,7 @@ async function sendRawCmd() {
   const cmd = input.value.trim();
   if (!cmd) return;
   try {
-    await postJSON('/send-raw', {cmd});
+    await postJSON('send-raw', {cmd});
     input.value = '';
   } catch (err) {
     alert('Senden fehlgeschlagen: ' + err.message);
@@ -273,7 +273,7 @@ async function correctShot(index) {
   if (isNaN(ring)) { alert('Bitte einen Ringwert eingeben.'); return; }
   focusNextFix = true;
   // Ring = ganzzahliger Anteil des Zehntelwerts (9,7 -> 9; 10,0-10,9 -> 10)
-  await postJSON('/correct', { Index: index, Ring: Math.floor(ring + 1e-9), Decimal: ring });
+  await postJSON('correct', { Index: index, Ring: Math.floor(ring + 1e-9), Decimal: ring });
 }
 
 // Enter im Korrekturfeld = OK
@@ -365,19 +365,19 @@ function appendDebugLine(msg) {
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 
-const es = new EventSource('/events');
+const es = new EventSource('events');
 es.addEventListener('state', e => { state = JSON.parse(e.data); render(); });
 es.addEventListener('raw', e => appendDebugLine(JSON.parse(e.data)));
 
 updateModeFields();
 loadPreisschiessenListe();
 // Name dieser Wertmaschine (mehrere parallel, install-service.sh --name)
-fetch('/info').then(r => r.json()).then(i => {
+fetch('info').then(r => r.json()).then(i => {
   if (!i.name) return;
   document.getElementById('title').textContent = 'Disag-Wertmaschine – ' + i.name;
   document.title = 'Wertmaschine – ' + i.name;
 }).catch(() => {});
-fetch('/status').then(r => r.json()).then(s => { state = s; render(); if (s.mode) document.getElementById('live-card').style.display = 'block'; });
+fetch('status').then(r => r.json()).then(s => { state = s; render(); if (s.mode) document.getElementById('live-card').style.display = 'block'; });
 </script>
 </body>
 </html>

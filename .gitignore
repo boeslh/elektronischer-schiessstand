@@ -14,6 +14,7 @@
 !/install-services.sh
 !/install.sh
 !/netzwerk-umstellen.sh
+!/nginx-einrichten.sh
 !/package.sh
 !/release.json
 !/update/

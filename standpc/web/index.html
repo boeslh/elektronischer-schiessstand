@@ -1176,7 +1176,7 @@ setInterval(tickSeries, 100);
 function startSeries() {
   const btn = document.getElementById('seriesBtn');
   btn.disabled = true;
-  fetch('/series/start', {method: 'POST'})
+  fetch('series/start', {method: 'POST'})
     .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
     .then(st => applyOrReloadOnHistoryChange(st))
     .catch(err => showNotification(err.message))
@@ -1289,7 +1289,7 @@ function showNotification(msg) {
 function switchMode(next) {
   if (next === currentMode) return;
   modeProbe.disabled = modeWertung.disabled = true;
-  fetch('/mode', {
+  fetch('mode', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({mode: next}),
@@ -1322,7 +1322,7 @@ svg.addEventListener('click', e => {
   if (!ctm) return;
   const p = pt.matrixTransform(ctm.inverse());
   const x_mm = p.x, y_mm = -p.y;
-  fetch('/dev/shot', {
+  fetch('dev/shot', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({x_mm, y_mm}),
@@ -1421,7 +1421,7 @@ function buildDiscList(currentName) {
       `<div class="disc-detail">${modeLabel} · ${d.shots_per_series} je Serie` +
       (d.decimal_scoring ? ' · Zehntel' : '') + '</div>';
     btn.addEventListener('click', () => {
-      fetch('/discipline', {
+      fetch('discipline', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({name: d.name}),
@@ -1434,7 +1434,7 @@ function buildDiscList(currentName) {
   });
 }
 
-fetch('/disciplines').then(r => r.json()).then(list => { allDisciplines = list || []; });
+fetch('disciplines').then(r => r.json()).then(list => { allDisciplines = list || []; });
 
 // ── Ergebnis-Ausgabe (📤) ────────────────────────────────────────────────────
 // Der Server liefert das juengste Ergebnis dieses Stands (letzte 12 h, mit
@@ -1459,7 +1459,7 @@ document.getElementById('ergBtn').addEventListener('click', () => {
   document.getElementById('ergActions').style.display = 'none';
   document.getElementById('ergQR').style.display = 'none';
   openMenu('ergOverlay');
-  fetch('/ergebnis')
+  fetch('ergebnis')
     .then(r => r.json().catch(() => ({error: r.statusText})).then(d => { if (!r.ok) throw new Error(d.error || r.statusText); return d; }))
     .then(d => {
       ergSession = d.session_id;
@@ -1499,15 +1499,15 @@ function ergPost(path, btn, busyText, okText) {
 }
 
 document.getElementById('ergMailBtn').addEventListener('click', e =>
-  ergPost('/ergebnis/mail', e.currentTarget, 'E-Mail wird gesendet …', d => 'E-Mail an ' + d.email_masked + ' gesendet.'));
+  ergPost('ergebnis/mail', e.currentTarget, 'E-Mail wird gesendet …', d => 'E-Mail an ' + d.email_masked + ' gesendet.'));
 document.getElementById('ergPrintBtn').addEventListener('click', e =>
-  ergPost('/ergebnis/print', e.currentTarget, 'Druckauftrag wird gesendet …', d => 'Druckauftrag an ' + d.printer + ' gesendet.'));
+  ergPost('ergebnis/print', e.currentTarget, 'Druckauftrag wird gesendet …', d => 'Druckauftrag an ' + d.printer + ' gesendet.'));
 document.getElementById('ergQRBtn').addEventListener('click', () => {
   if (!ergSession) return;
   ergMsg('');
   const img = document.getElementById('ergQRImg');
   img.onerror = () => { document.getElementById('ergQR').style.display = 'none'; ergMsg('QR-Code konnte nicht erzeugt werden.', 'err'); };
-  img.src = '/ergebnis/qr.svg?session_id=' + encodeURIComponent(ergSession) + '&t=' + Date.now();
+  img.src = 'ergebnis/qr.svg?session_id=' + encodeURIComponent(ergSession) + '&t=' + Date.now();
   document.getElementById('ergQR').style.display = 'block';
 });
 
@@ -1516,7 +1516,7 @@ function formatEuro(v) { return (v || 0).toFixed(2).replace('.', ',') + ' €'; 
 
 document.getElementById('psFreeBtn').addEventListener('click', async () => {
   if (!await padConfirm(releaseConfirmText())) return;
-  fetch('/preisschiessen/freigeben', {method: 'POST'})
+  fetch('preisschiessen/freigeben', {method: 'POST'})
     .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
     .then(() => { clearDisplay(); closeMenu('psOverlay'); })
     .catch(err => padAlert('Fehler: ' + err.message));
@@ -1527,7 +1527,7 @@ document.getElementById('psFreeBtn').addEventListener('click', async () => {
 // kein Preisschiessen aktiv ist (updateMenuButtonVisibility).
 document.getElementById('releaseBtn').addEventListener('click', async () => {
   if (!await padConfirm(releaseConfirmText())) return;
-  fetch('/freigeben', {method: 'POST'})
+  fetch('freigeben', {method: 'POST'})
     .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
     .then(() => { clearDisplay(); })
     .catch(err => padAlert('Fehler: ' + err.message));
@@ -1535,7 +1535,7 @@ document.getElementById('releaseBtn').addEventListener('click', async () => {
 
 document.getElementById('psAbschliessenBtn').addEventListener('click', async () => {
   if (!await padConfirm('Scheibe abschließen? Sie gilt danach als beendet, so als wären alle Schüsse abgegeben worden.')) return;
-  fetch('/preisschiessen/scheibe-abschliessen', {method: 'POST'})
+  fetch('preisschiessen/scheibe-abschliessen', {method: 'POST'})
     .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
     .then(() => { clearDisplay(); closeMenu('psOverlay'); })
     .catch(err => padAlert('Fehler: ' + err.message));
@@ -1548,7 +1548,7 @@ document.getElementById('psAbschliessenBtn').addEventListener('click', async () 
 // beides nicht verwechselt wird.
 document.getElementById('psLeaveBtn').addEventListener('click', async () => {
   if (!await padConfirm('Preisschießmodus für diesen Stand komplett verlassen?\nDas beendet nicht nur den aktuellen Teilnehmer, sondern die gesamte Selbstbedienungs-Reservierung dieses Stands.')) return;
-  fetch('/preisschiessen/verlassen', {method: 'POST'})
+  fetch('preisschiessen/verlassen', {method: 'POST'})
     .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
     .then(() => { clearDisplay(); closeMenu('psOverlay'); })
     .catch(err => padAlert('Fehler: ' + err.message));
@@ -1565,7 +1565,7 @@ document.getElementById('psSelfServiceQuery').addEventListener('input', () => {
   // sinnvoll durchsuchbar), anders als eine ILIKE-Namenssuche.
   if (q.length < 1) { results.innerHTML = ''; empty.style.display = 'none'; return; }
   psSearchTimer = setTimeout(() => {
-    fetch('/preisschiessen/teilnehmer-suche?q=' + encodeURIComponent(q))
+    fetch('preisschiessen/teilnehmer-suche?q=' + encodeURIComponent(q))
       .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
       .then(list => {
         results.innerHTML = '';
@@ -1575,7 +1575,7 @@ document.getElementById('psSelfServiceQuery').addEventListener('input', () => {
           btn.className = 'ps-item';
           btn.innerHTML = `<span>#${t.teilnehmer_nr} ${t.shooter_name}</span>`;
           btn.addEventListener('click', () => {
-            fetch('/preisschiessen/teilnehmer', {
+            fetch('preisschiessen/teilnehmer', {
               method: 'POST',
               headers: {'Content-Type': 'application/json'},
               body: JSON.stringify({teilnehmer_id: t.teilnehmer_id}),
@@ -1607,7 +1607,7 @@ function wkLoadStarters() {
   const q = document.getElementById('wkQuery').value.trim();
   const results = document.getElementById('wkResults');
   const empty = document.getElementById('wkEmpty');
-  fetch('/wettkampf-sb/starter?q=' + encodeURIComponent(q))
+  fetch('wettkampf-sb/starter?q=' + encodeURIComponent(q))
     .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
     .then(list => {
       results.innerHTML = '';
@@ -1629,7 +1629,7 @@ function wkLoadStarters() {
         }
         btn.addEventListener('click', async () => {
           if (!await padConfirm(`Als „${s.name}“ starten?`)) return;
-          fetch('/wettkampf-sb/starter', {
+          fetch('wettkampf-sb/starter', {
             method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({starter_id: s.starter_id}),
           })
@@ -1722,7 +1722,7 @@ function renderPSMenu() {
       btn.className = 'ps-item';
       btn.innerHTML = `<span>${typ.name} (${typ.gekauft}/${typ.beendet})</span>`;
       btn.addEventListener('click', () => {
-        fetch('/preisschiessen/scheibe', {
+        fetch('preisschiessen/scheibe', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({scheibe_id: typ.scheibe_id}),
@@ -1771,7 +1771,7 @@ function renderPSMenu() {
       const body = typ === 'scheibe'
         ? {items: [{typ: 'scheibe', scheibe_id: item.id}]}
         : {items: [{typ: 'set', set_id: item.id}]};
-      fetch('/preisschiessen/buchen', {
+      fetch('preisschiessen/buchen', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body),
@@ -1791,15 +1791,15 @@ function renderPSMenu() {
 
 // ── Start: Anzeigeconfig + Scheiben laden, dann Status + Schüsse ──────────────
 Promise.all([
-  fetch('/targets').then(r => r.json()),
-  fetch('/display').then(r => r.json()),
+  fetch('targets').then(r => r.json()),
+  fetch('display').then(r => r.json()),
 ]).then(([tmap, disp]) => {
   targetsMap  = tmap  || {};
   shotDisplay = disp  || shotDisplay;
   // Status anwenden NACH dem Laden der Scheibengeometrie
-  return fetch('/status').then(r => r.json()).then(st => {
+  return fetch('status').then(r => r.json()).then(st => {
     applyStatus(st);
-    return fetch('/shots').then(r => r.json());
+    return fetch('shots').then(r => r.json());
   });
 }).then(list => {
   const arr = list || [];
@@ -1807,8 +1807,8 @@ Promise.all([
   arr.forEach((s, i) => addShot(s, i === arr.length - 1));
 });
 
-fetch('/preisschiessen').then(r => r.json()).then(info => { psInfo = info; renderPSMenu(); });
-fetch('/wettkampf-sb').then(r => r.ok ? r.json() : null).then(info => { wkInfo = info; renderWK(); }).catch(() => {});
+fetch('preisschiessen').then(r => r.json()).then(info => { psInfo = info; renderPSMenu(); });
+fetch('wettkampf-sb').then(r => r.ok ? r.json() : null).then(info => { wkInfo = info; renderWK(); }).catch(() => {});
 
 // ── Schriftgroessen (Einstellungen -> Push) ─────────────────────────────────
 function applyFontSizes(fs) {
@@ -1821,9 +1821,9 @@ function applyFontSizes(fs) {
   root.setProperty('--fs-menu-ps', fs.menu_ps + 'px');
   root.setProperty('--fs-ergebnis', fs.ergebnisse + 'px');
 }
-fetch('/font-sizes').then(r => r.json()).then(applyFontSizes);
+fetch('font-sizes').then(r => r.json()).then(applyFontSizes);
 
-const es     = new EventSource('/events');
+const es     = new EventSource('events');
 const connEl = document.getElementById('connStatus');
 
 // history_gen aendert sich bei JEDEM Sessionwechsel und bei jedem Probe/
@@ -1863,7 +1863,7 @@ function sseRecover() {
   const probe = () => {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 5000);
-    fetch('/status', { cache: 'no-store', signal: ctl.signal })
+    fetch('status', { cache: 'no-store', signal: ctl.signal })
       .then(r => { clearTimeout(t); if (!r.ok) throw new Error(r.status); location.reload(); })
       .catch(() => { clearTimeout(t); setTimeout(probe, 5000); });
   };
@@ -1890,7 +1890,7 @@ es.onopen  = () => {
   // gesendetes 'status'-Event (z.B. ein Moduswechsel) wuerde sonst nie
   // ankommen und die Anzeige bliebe unbemerkt auf altem Stand (Bugfix:
   // "Schuesse werden am Stand nach Probe->Wertung einfach weitergezaehlt").
-  fetch('/status').then(r => r.json()).then(applyOrReloadOnHistoryChange);
+  fetch('status').then(r => r.json()).then(applyOrReloadOnHistoryChange);
   // Dieselbe Luecke gibt es beim Preisschiessen-Zustand: ein waehrend der
   // Verbindungsunterbrechung gesendetes 'preisschiessen'-Event (z.B. "Scheibe
   // gewaehlt" -> pending=false) kommt sonst nie an, und ohne neuen Broadcast
@@ -1898,8 +1898,8 @@ es.onopen  = () => {
   // Selbstbedienungs-Menue am Stand-PC mit veraltetem Zustand haengen, bis
   // die Seite manuell neu geladen wird (Bugfix: "Menü verschwindet nach
   // Scheibenauswahl nicht").
-  fetch('/preisschiessen').then(r => r.json()).then(info => { psInfo = info; renderPSMenu(); });
-  fetch('/wettkampf-sb').then(r => r.ok ? r.json() : null).then(info => { wkInfo = info; renderWK(); }).catch(() => {});
+  fetch('preisschiessen').then(r => r.json()).then(info => { psInfo = info; renderPSMenu(); });
+  fetch('wettkampf-sb').then(r => r.ok ? r.json() : null).then(info => { wkInfo = info; renderWK(); }).catch(() => {});
 };
 es.onerror = () => { connEl.textContent = 'Verbindung unterbrochen – reconnect…'; connEl.className = ''; };
 
@@ -1935,7 +1935,7 @@ function spielBrett(an) {
   if (!f) {
     f = document.createElement('iframe');
     f.id = 'spielBrett';
-    f.src = '/spiel-brett';
+    f.src = 'spiel-brett';
     f.title = 'Spielbrett';
     f.setAttribute('tabindex', '-1');
     document.body.appendChild(f);

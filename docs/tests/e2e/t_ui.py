@@ -58,7 +58,7 @@ if __name__ == "__main__":
     with sync_playwright() as p:
         b = p.chromium.launch()
         for sid_, typ, name in sl:
-            pg = b.new_page(viewport={"width": 1920, "height": 1080})
+            pg = browser_context(b, viewport={"width": 1920, "height": 1080}).new_page()
             errs, bad = [], []
             watch(pg, errs, bad)
             pg.goto(f"{ANZEIGE}/anzeige/{sid_}")
@@ -68,7 +68,7 @@ if __name__ == "__main__":
                       "; ".join(errs + bad)[:200] or f"{len(txt)} Zeichen Text")
             pg.screenshot(path=os.path.join(os.environ.get("E2E_OUT", "/tmp"), f"e2e-anzeige-{sid_}.png"))
             pg.close()
-        ctx = b.new_context(viewport={"width": 1400, "height": 1000})
+        ctx = browser_context(b, viewport={"width": 1400, "height": 1000})
         pg = ctx.new_page()
         pg.goto(SERVER + "/")
         pg.evaluate("fetch('/api/role/switch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role_key:'admin',password:'%s'})})" % ADMIN_PW)

@@ -11,9 +11,9 @@
      diese Seite als iframe rechts unten ein). spiel.js und die Brettdaten
      holt der Stand-PC beim Server (standpc/spiel.go), das Anzeigegerät
      braucht also keinen eigenen Zugang zum Server. -->
-<script src="/spiel.js"></script>
+<script src="spiel.js"></script>
 <script>
-SpielAnzeige.starte(document.body, {url: '/spiel-brett.json', nurBrett: true});
+SpielAnzeige.starte(document.body, {url: 'spiel-brett.json', nurBrett: true});
 // Seitenverhältnis des Bretts an die Anzeige melden (Größe des Fensters)
 (function melden() {
   const svg = document.querySelector('.sp-brett svg');

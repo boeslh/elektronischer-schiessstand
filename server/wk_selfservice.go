@@ -79,7 +79,7 @@ func (s *Store) AssignWettkampfSelfServiceToLane(ctx context.Context, eventID st
 		`SELECT id, virtual FROM lanes WHERE lane_no=$1 AND active FOR UPDATE`,
 		laneNo).Scan(&laneID, &virtual); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("Stand %d: nicht gefunden", laneNo)
+			return errNotFound(fmt.Sprintf("Stand %d nicht gefunden", laneNo))
 		}
 		return err
 	}

@@ -7,7 +7,7 @@ Zentrale Einstellungen für die gesamte Anlage:
 | Bereich | Inhalt |
 |---|---|
 | **Anzeige** | Einträge pro Seite in langen Listen |
-| **Schießstände** | welche Standnummern in der Standsteuerung erscheinen (je Browser, Standard: alle); **Stände ohne Messrahmen ausblenden** (je Browser, wirkt sofort): blendet in Standsteuerung, Stand-Leisten und der Standauswahl der Spiele Stände aus, an deren Stand-PC kein Messrahmen verbunden ist oder deren Stand-PC sich nicht meldet – belegte Stände bleiben sichtbar; darunter eine Tabelle mit zwei Zeilen je Stand: **1.** Verbindungsstatus, Adresse des Stand-PC (meldet sich normalerweise automatisch an, Kennzeichen *auto*), lokaler Dienst, Anzahl Durchgänge, Löschen; **2. Messrahmen** (Platine mit Mikrofonen und Ziel): Anbindung WLAN oder Serial-to-Ethernet-Adapter mit Adresse, der Stand-PC übernimmt die Änderung und startet neu, siehe [Anbindung über Serial-to-Ethernet-Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter), dazu 🔒, wenn die Kommunikation mit dem Stand-PC signiert ist ([Stand-PC-Schlüssel](10-kommunikation.md#stand-pc-schlüssel)). Rechts daneben **Konfig sichern** (liest die komplette Konfiguration des Messrahmens jetzt aus und speichert sie mit optionaler Notiz beim Server, nur wenn ein Messrahmen verbunden ist) und **Gesichert (N)**: Liste der Sicherungen des Stands mit Firmware, MAC und Zahl der Änderungen gegenüber der vorherigen Sicherung; **Ansehen** zeigt nur die Einstellungen, die vom Firmware-Standard abweichen (mit Standardwert), sowie Änderungen gegenüber der vorherigen Sicherung (markiert, mit dem vorherigen Wert daneben); vollständig stehen alle Einstellungen in den Rohdaten, dazu die Rohdaten (WLAN-Passwort ausgeblendet) und **Als Datei herunterladen**. Unabhängig davon hält der Server jede Änderung automatisch im Verlauf der [Gerätekonfiguration](07-technik.md#gerätekonfiguration) fest. Dienst, Löschen, Messrahmen und Stände hinzufügen nur für Admin, siehe [Stände hinzufügen und löschen](#stände-hinzufügen-und-löschen) |
+| **Schießstände** | welche Standnummern in der Standsteuerung erscheinen (je Browser, Standard: alle); **Stände ohne Messrahmen ausblenden** (je Browser, wirkt sofort): blendet in Standsteuerung, Stand-Leisten und der Standauswahl der Spiele Stände aus, an deren Stand-PC kein Messrahmen verbunden ist oder deren Stand-PC sich nicht meldet – belegte Stände bleiben sichtbar; darunter eine Tabelle mit zwei Zeilen je Stand: **1.** Verbindungsstatus, Adresse des Stand-PC (meldet sich normalerweise automatisch an, Kennzeichen *auto*), lokaler Dienst, Anzahl Durchgänge, Löschen; **2. Messrahmen** (Platine mit Mikrofonen und Ziel): Anbindung WLAN oder Serial-to-Ethernet-Adapter mit Adresse, der Stand-PC übernimmt die Änderung und startet neu, siehe [Anbindung über Serial-to-Ethernet-Adapter](07-technik.md#anbindung-über-serial-to-ethernet-adapter), dazu 🔒, wenn die Kommunikation mit dem Stand-PC signiert ist ([Stand-PC-Schlüssel](10-kommunikation.md#stand-pc-schlüssel)). Rechts daneben **Test** (Verkabelungstest, z. B. für einen neuen Stand; nicht während eines Durchgangs): öffnet ein Fenster mit laufendem Protokoll. Mit **Alle Tests** arbeitet der Stand-PC über die eingestellte Anbindung des Messrahmens nacheinander ab: 2× Licht aus/an (je 1 s), 2× Papiervorschub um den eingestellten Wert (Abstand 4 s), 2× Scheibenwechsler LG/LP (Abstand 4 s), Temperatur/Luftfeuchte des Temperatursensors, danach eine Sensorphase (Dauer einstellbar, Standard 30 s), in der man Mikrofone, Piezo und Frontplatte nacheinander antippt. Die Knöpfe **Licht**, **Vorschub**, **Umschalten LG/LP**, **Mikrofone & Piezo** und **Temperatur** testen nur diesen einen Teil. Während des ganzen Tests steht die Firmware im Sensor-Testmodus (`SET TESTMODE=1`): jede Auslösung erscheint mit Sensorname und Zeitabstand im Protokoll und als Zähler oben, es entsteht kein Schuss. Am Ende (auch bei **Abbrechen**) schaltet der Stand-PC den Testmodus aus, das Licht wieder auf automatisch und stellt den Scheibenwechsler auf die Disziplin des Stands zurück. Über den Adapter kommen die Sensorzeilen erst ab Firmware 4.31.0 (bei älterer Firmware und Anbindung „nur Adapter“ weist das Protokoll darauf hin). **Konfig sichern** (liest die komplette Konfiguration des Messrahmens jetzt aus und speichert sie mit optionaler Notiz beim Server, nur wenn ein Messrahmen verbunden ist) und **Gesichert (N)**: Liste der Sicherungen des Stands mit Firmware, MAC und Zahl der Änderungen gegenüber der vorherigen Sicherung; **Ansehen** zeigt nur die Einstellungen, die vom Firmware-Standard abweichen (mit Standardwert), sowie Änderungen gegenüber der vorherigen Sicherung (markiert, mit dem vorherigen Wert daneben); vollständig stehen alle Einstellungen in den Rohdaten, dazu die Rohdaten (WLAN-Passwort ausgeblendet) und **Als Datei herunterladen**. Unabhängig davon hält der Server jede Änderung automatisch im Verlauf der [Gerätekonfiguration](07-technik.md#gerätekonfiguration) fest. Dienst, Löschen, Messrahmen und Stände hinzufügen nur für Admin, siehe [Stände hinzufügen und löschen](#stände-hinzufügen-und-löschen) |
 | **Online-Veröffentlichung (Internet)** | Adresse und API-Schlüssel des Online-Servers, Liste der übertragenen Preisschießen und Rundenwettkämpfe, siehe [Online-Anzeige](11-online.md) |
 | **Wettkampf-Vorgaben (Schießzeit)** | Vorbelegung neuer Wettkämpfe: Zeithandling (Uhrzeit/Soft/Hard) und Umschalten Probe → Wertung (Individuell/Zentral/Automatisch), siehe [Schießzeit](06-ergebnisse.md#schießzeit-und-umschalten-probe--wertung) |
 | **Entwicklermodus** | Schüsse per Mausklick auf die Scheibe auslösen (nur für Tests). Der Schuss landet zufällig bis zu 3 Ringe neben dem Klickpunkt, damit sich so keine guten Ergebnisse erzeugen lassen. Testschüsse der Messplatine (`TESTSHOOT`) zählen ebenfalls nur bei eingeschaltetem Entwicklermodus, sonst werden sie als verworfen gespeichert |
@@ -278,6 +278,29 @@ aus ZIP) und der Update-Dienst,
 der einmalig mit dem Installationspaket (`sudo ./install.sh`) eingerichtet
 wird. Ausgeführt wird das Update von
 diesem Dienst (`schiessstand-update`), nicht vom Server selbst.
+
+## Zertifikatsverwaltung
+
+Nur für Admin und nur sinnvoll mit [https-Zugang](13-installation.md#https-zugang-nginx).
+Die Kachel zeigt das CA-Zertifikat der Anlage und das https-Zertifikat des
+Servers mit Laufzeit, den Adressen, für die es gilt, und dem
+SHA-256-Fingerabdruck (zum Vergleich beim Installieren auf einem Gerät).
+
+- **⬇ CA-Zertifikat herunterladen** – Datei `schiessstand-ca.crt` zum
+  Installieren auf Bürorechnern, Tablets und Handys; darunter Anleitungen für
+  Windows, Firefox, Android, iPhone/iPad und Linux/Kiosk. Ohne Anmeldung
+  auch unter `http://<server>/ca.crt`.
+- **↻ CA-Zertifikat erneuern** – stellt die CA mit demselben Schlüssel für
+  weitere 10 Jahre aus. Geräte mit dem bisherigen CA-Zertifikat vertrauen bis
+  zu dessen Ablauf weiter; danach braucht jedes Gerät das neue, also gleich
+  herunterladen und verteilen. Das alte bleibt als `ca-alt-<Datum>.crt` liegen.
+- **↻ Jetzt neu ausstellen** – neues https-Zertifikat des Servers (sonst
+  automatisch 60 Tage vor Ablauf bzw. nach einer Adressänderung).
+
+Läuft das CA-Zertifikat in weniger als 365 Tagen ab, zeigt die Startseite
+einen Hinweis mit Link zur Kachel – nur wenn der https-Zugang eingerichtet
+ist. Erneuern erledigt der Hilfsdienst `schiessstand-tlsctl` (root), weil
+der Server den Schlüssel der CA nicht lesen darf.
 
 ## Archiv
 

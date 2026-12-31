@@ -42,7 +42,17 @@ cd docs/tests/e2e
 ./run_all.sh                 # alle Szenarien nacheinander, Bericht ergebnis-<Datum>.md (OUT=… ändert den Namen)
 ../../.venv/bin/python t_wettkampf.py bericht.md w1 w3   # einzelne Szenarien
 ./archiv_kopie.sh bericht.md # nur Archiv/Import-Export (legt DB-Kopie + Testserver an und räumt auf)
+E2E_ZUGANG=https ./run_all.sh   # alle Szenarien über den https-Zugang (nginx)
 ```
+
+**Zugang:** Standardmäßig sprechen die Tests die Dienste direkt an (Ports
+8090, 90NN, 8091). Mit `E2E_ZUGANG=https` laufen alle Aufrufe über nginx
+([https-Zugang](../../13-installation.md#https-zugang-nginx)): Server
+`https://127.0.0.1/`, Stand N `https://127.0.0.1/standNN`, Preisanzeige
+`https://127.0.0.1/preisanzeige`. Das Zertifikat wird dabei gegen die CA der
+Anlage (`/etc/schiessstand/tls/ca.crt`, sonst `E2E_CA`) geprüft, die
+Berichtsüberschriften tragen den Zusatz „über https/nginx“. Archiv und
+Import/Export laufen immer auf dem Testserver der DB-Kopie (Port 8099).
 
 Nie zwei Skripte gleichzeitig laufen lassen – sie geben dieselben Stände
 frei. Parallelbetrieb testet `t_parallel.py` selbst (höchstens drei
@@ -169,6 +179,41 @@ Wert geschaltet.
 | V2 | drei Schüsse, dann in der Standsteuerung ein- und wieder ausschalten | Schüsse ändern nichts; Umschalten kommt jeweils am Rahmen an |
 | V3 | Stand freigeben | `PAPERAUTO=1` und `RAWLOG=0` wieder gesetzt |
 | V4 | Umschalten ohne Admin-Anmeldung bzw. ohne Wartungsbelegung | 403 bzw. 409 |
+
+### https-Zugang über nginx – `t_https.py`
+
+Läuft immer über nginx (unabhängig von `E2E_ZUGANG`) auf den Ständen
+17–19; ohne eingerichteten https-Zugang wird es übersprungen. Setzt die
+Testdaten aus `t_preis.py`/`t_ui.py` voraus (E2E-Preisschießen, E2E-Anzeigen).
+
+| Nr | Ablauf | Prüfungen |
+|---|---|---|
+| H1 | Alle Pfade über https und http, Zertifikat, Umleitungen | Server, `/standNN/`, `/preisanzeige/`, `/wertmaschine/` antworten (CA geprüft); ohne Anlagen-CA abgelehnt; Zertifikat gilt für Rechnername, `localhost`, alle IPv4-Adressen, ist von der CA signiert und noch > 60 Tage gültig; `/stand18` → `/stand18/`, `/stand9/` → `/stand09/`; `/ca.crt` als Download; Ports 10001 ff./8443/8444 geschlossen |
+| H2 | Schütze per Server-API über https zuweisen, Probe/Wertung und 10 Testschüsse über `https://…/stand18/` | Zuweisung am Stand sichtbar; 10 Wertungsschüsse in der Datenbank, keine doppelt; Stand-PC-Status stimmt |
+| H3 | Ereignisstrom `/stand18/events` über nginx lesen, einen Schuss abgeben | Schuss kommt sofort an (< 2 s, keine Pufferung); Keepalive-Ping nach 15 s |
+| H4 | Stand-PC-Anzeige im Browser unter `/stand18/`, Admin-Anmeldung, Dienst neu starten | „live“, Schüsse erscheinen; keine Anfrage außerhalb `/stand18/`; Anmeldung gilt nur für Stand 18 (Stand 19: 401, Cookie-Pfad `/stand18/admin`); Abmelden; nach Neustart des Stand-PC-Dienstes wieder live; keine JavaScript-/HTTP-Fehler |
+| H5 | Preisanzeige unter `/preisanzeige/` | alle Links mit Präfix; Unterseite und „Alle Preisschießen“ bleiben unter dem Präfix; alle E2E-Anzeigen ohne Fehler; gefälschter `X-Forwarded-Prefix` von außen wird ignoriert |
+| H6 | Server über `https://<LAN-Adresse>/` | Admin-Anmeldung, Protokoll zeigt die Adresse des Geräts; gefälschter `X-Real-IP` direkt an Port 8090 wird ignoriert; Zertifikatsverwaltung (Status, keine Ablaufwarnung, Kachel); neun Server-Seiten ohne Fehler |
+| H7 | Wertmaschine unter `/wertmaschine/` | Status-JSON; Seite ohne Fehler |
+
+### Negativtests – `t_negativ.py`
+
+Aktionen, die abgelehnt werden **müssen**, auf den Ständen 16–19. Jede
+Prüfung beschreibt die erwartete Ablehnung; ✘ heißt, die Aktion ging durch
+oder lieferte einen Serverfehler. Die Rechte-Aufrufe tragen absichtlich
+ungültige Daten bzw. nicht vorhandene IDs: Fehlt eine Prüfung, scheitert
+der Aufruf erst im Handler (anderer Code als 403), ohne etwas zu verändern.
+Einzige Ausnahme ist die Gegenprobe in N2, die einen eigens angelegten
+E2E-Wettkampf zu löschen versucht. Die Testrolle „E2E Ohne Rechte“ wird am
+Ende wieder gelöscht.
+
+| Nr | Ablauf | Erwartung |
+|---|---|---|
+| N1 | Zweiter Schütze auf belegtem Stand; zwei gleichzeitige Zuweisungen auf denselben Stand; derselbe Schütze auf einem zweiten Stand; Übertragung auf belegten, nicht vorhandenen und denselben Stand; Starter doppelt im Wettkampf; Wettkampf mit Startern löschen; Schüsse nach dem Freigeben | 409/400; genau eine Zuweisung gewinnt; Schütze nur auf einem Stand; Starter nur einmal; verständliche Ablehnung statt Serverfehler; Schüsse landen nicht in der beendeten Session |
+| N2 | Testrolle ohne Kacheln ruft je Bereich (Stammdaten, Wettkampf, Standsteuerung, Standaktion, Preisschießen, Spiele, Archiv, Simulator, Disziplinen, Anzeigen, Einstellungen, Admin) Funktionen auf; Gegenprobe: echten E2E-Wettkampf löschen; Grundrolle „Anwender“ ruft Admin-, Einstellungs-, Disziplin-, Anzeigen- und Simulator-Funktionen auf | 403; Wettkampf bleibt; Anwender darf Stände lesen |
+| N3 | Admin mit falschem/ohne Passwort, unbekannte Rolle, gefälschtes Rollen-Cookie, 20 falsche Passwörter in Folge | 401/400; Cookie gibt keine Rechte; Detail zeigt, ob gebremst wird (429) |
+| N4 | Stand-PC: Admin ohne Anmeldung, falsches Passwort, gefälschtes Cookie, Befehl an die Platine; Server-Funktionen des Stand-PC ohne Signatur; Server-Funktionen für Stand-PCs ohne Signatur; Modus/Freigeben bei Sperre aus der Standsteuerung | 401; 423 bei Sperre |
+| N5 | Kaputtes JSON an 12 Funktionen; falsche IDs (kein UUID, nicht vorhanden), unbekannte/negative/riesige Standnummern; kaputte Eingaben am Stand-PC | 4xx statt Serverfehler; Stand bleibt frei |
 
 ### Archiv und Import/Export auf einer DB-Kopie – `archiv_kopie.sh` / `t_archiv.py`
 

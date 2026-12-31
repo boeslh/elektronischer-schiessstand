@@ -130,6 +130,18 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("PUT /api/roles/{key}/password", a.h(a.setRolePassword))
 	mux.HandleFunc("PUT /api/roles/{key}/permissions", a.h(a.setRoleCorrection))
 	mux.HandleFunc("PUT /api/roles/{key}/manage-preisschiessen", a.h(a.setRoleManagePreisschiessen))
+	// Zertifikatsverwaltung (tls_admin.go), nur Admin
+	mux.HandleFunc("GET /zertifikate", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := a.requireAdmin(w, r); err != nil {
+			writeAccessDeniedPage(w, err)
+			return
+		}
+		serveHTML(webSub, "zertifikate.html")(w, r)
+	})
+	mux.HandleFunc("GET /api/tls/warnung", a.h(a.getTLSWarnung))
+	mux.HandleFunc("GET /api/tls/ca.crt", a.getTLSCA)
+	mux.HandleFunc("GET /api/tls/status", a.h(a.getTLSStatus))
+	mux.HandleFunc("POST /api/tls/auftrag", a.h(a.postTLSAuftrag))
 	mux.HandleFunc("GET /benutzerverwaltung", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := a.requireAdmin(w, r); err != nil {
 			writeAccessDeniedPage(w, err)
@@ -479,6 +491,9 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("GET /api/config-snapshots", a.h(a.withTile("settings", a.getConfigSnapshots)))
 	mux.HandleFunc("GET /api/config-snapshots/{id}", a.h(a.withTile("settings", a.getConfigSnapshot)))
 	mux.HandleFunc("DELETE /api/config-snapshots/{id}", a.h(a.withTile("settings", a.deleteConfigSnapshot)))
+	mux.HandleFunc("POST /api/lanes/{no}/geraetetest", a.h(a.withTile("settings", a.geraetetestProxy(http.MethodPost, ""))))
+	mux.HandleFunc("GET /api/lanes/{no}/geraetetest", a.h(a.withTile("settings", a.geraetetestProxy(http.MethodGet, ""))))
+	mux.HandleFunc("POST /api/lanes/{no}/geraetetest/stop", a.h(a.withTile("settings", a.geraetetestProxy(http.MethodPost, "/stop"))))
 	mux.HandleFunc("GET /api/settings/standpc-dev-mode", a.h(a.getStandpcDevMode))
 	mux.HandleFunc("PUT /api/settings/standpc-dev-mode", a.h(a.withTile("settings", a.setStandpcDevMode)))
 	mux.HandleFunc("GET /api/settings/wettkampf-defaults", a.h(a.getWettkampfDefaults))
@@ -525,7 +540,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/import-session", a.h(a.withTile("standaktion", a.importSession)))
 	mux.HandleFunc("POST /api/lanes/{no}/push-disciplines", a.h(a.pushDisciplinesToStandPC))
 
-	srv := &http.Server{Addr: a.listen, Handler: withRecover(withAuditInfo(mux))}
+	srv := &http.Server{Addr: a.listen, Handler: withRecover(withAuditInfo(a.withTileGate(mux)))}
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -547,32 +562,10 @@ func (a *APIServer) h(fn handlerFunc) http.HandlerFunc {
 		result, err := fn(w, r)
 		w.Header().Set("Content-Type", "application/json")
 		if err != nil {
-			status := http.StatusInternalServerError
-			if errors.Is(err, ErrLaneBusy) {
-				status = http.StatusConflict
-			}
-			if errors.Is(err, ErrLaneInSelfService) {
-				status = http.StatusConflict
-			}
-			if errors.Is(err, ErrDisciplinePaperOnly) {
-				status = http.StatusConflict
-			}
-			if errors.Is(err, ErrResultExists) || errors.Is(err, ErrNoMaintenance) {
-				status = http.StatusConflict
-			}
-			if errors.Is(err, ErrWrongPassword) {
-				status = http.StatusUnauthorized
-			}
-			if errors.Is(err, ErrUnknownRole) {
-				status = http.StatusBadRequest
-			}
-			var he *httpError
-			if errors.As(err, &he) {
-				status = he.code
-			}
+			status, msg := classifyErr(r, err)
 			log.Printf("%s %s -> %v", r.Method, r.URL.Path, err)
 			w.WriteHeader(status)
-			json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			json.NewEncoder(w).Encode(map[string]string{"error": msg})
 			return
 		}
 		json.NewEncoder(w).Encode(result)
@@ -636,7 +629,7 @@ func (a *APIServer) laneLive(no int) (lastSeen int64, ageMs *int64, frame string
 func (a *APIServer) setLiveState(w http.ResponseWriter, r *http.Request) (any, error) {
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	// Erweiterter Body: enthält ggf. standpc_url für Discovery
 	var body struct {
@@ -683,7 +676,7 @@ func (a *APIServer) initLanes(w http.ResponseWriter, r *http.Request) (any, erro
 		Count int `json:"count"`
 	}](r)
 	if err != nil || body.Count < 1 || body.Count > 100 {
-		return nil, errors.New("count 1-100 erforderlich")
+		return nil, errBadRequest("count 1-100 erforderlich")
 	}
 	if err := a.store.EnsureLanes(r.Context(), body.Count); err != nil {
 		return nil, err
@@ -693,8 +686,8 @@ func (a *APIServer) initLanes(w http.ResponseWriter, r *http.Request) (any, erro
 
 func (a *APIServer) laneSession(w http.ResponseWriter, r *http.Request) (any, error) {
 	no, err := strconv.Atoi(r.PathValue("no"))
-	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+	if err != nil || no < 1 {
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	return a.store.ActiveSessionForLane(r.Context(), no)
 }
@@ -702,7 +695,7 @@ func (a *APIServer) laneSession(w http.ResponseWriter, r *http.Request) (any, er
 func (a *APIServer) assignLane(w http.ResponseWriter, r *http.Request) (any, error) {
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	body, err := decodeBody[struct {
 		ShooterID    string `json:"shooter_id"`
@@ -710,7 +703,7 @@ func (a *APIServer) assignLane(w http.ResponseWriter, r *http.Request) (any, err
 		EventID      string `json:"event_id"`
 	}](r)
 	if err != nil || body.DisciplineID == "" {
-		return nil, errors.New("discipline_id erforderlich")
+		return nil, errBadRequest("discipline_id erforderlich")
 	}
 	// Echte Staende schiessen elektronisch - Papier-/Teilnahme-Disziplinen
 	// (z.B. "Anwesenheit") nur auf der virtuellen Bahn (manuelle Eingabe).
@@ -753,14 +746,14 @@ func (a *APIServer) assignLaneMaintenance(w http.ResponseWriter, r *http.Request
 	}
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	body, err := decodeBody[struct {
 		DisciplineID string `json:"discipline_id"`
 		PaperFeedOff bool   `json:"paper_feed_off"` // Fotokalibrierung: kein Papiervorschub
 	}](r)
 	if err != nil || body.DisciplineID == "" {
-		return nil, errors.New("discipline_id erforderlich")
+		return nil, errBadRequest("discipline_id erforderlich")
 	}
 	id, err := a.store.AssignLaneMaintenance(r.Context(), no, body.DisciplineID, body.PaperFeedOff)
 	if err != nil {
@@ -778,7 +771,7 @@ func (a *APIServer) putMaintenancePaperFeed(w http.ResponseWriter, r *http.Reque
 	}
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	body, err := decodeBody[struct {
 		PaperFeedOff bool `json:"paper_feed_off"`
@@ -804,7 +797,7 @@ func (a *APIServer) createShooter(w http.ResponseWriter, r *http.Request) (any, 
 		PassNo    string `json:"pass_no"`
 	}](r)
 	if err != nil || body.LastName == "" {
-		return nil, errors.New("last_name erforderlich")
+		return nil, errBadRequest("last_name erforderlich")
 	}
 	id, err := a.store.CreateShooter(r.Context(),
 		body.LastName, body.FirstName, body.PassNo)
@@ -845,7 +838,7 @@ func (a *APIServer) listDisciplinesFull(w http.ResponseWriter, r *http.Request) 
 func (a *APIServer) createDiscipline(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[DisciplineFull](r)
 	if err != nil || body.Name == "" || body.TargetID == "" {
-		return nil, errors.New("name und target_id sind erforderlich")
+		return nil, errBadRequest("name und target_id sind erforderlich")
 	}
 	if body.DistanceM == 0 {
 		body.DistanceM = 10
@@ -868,7 +861,7 @@ func (a *APIServer) createDiscipline(w http.ResponseWriter, r *http.Request) (an
 func (a *APIServer) updateDiscipline(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[DisciplineFull](r)
 	if err != nil || body.Name == "" || body.TargetID == "" {
-		return nil, errors.New("name und target_id sind erforderlich")
+		return nil, errBadRequest("name und target_id sind erforderlich")
 	}
 	body.ID = r.PathValue("id")
 	if err := a.store.normalizeGlueckDiscipline(r.Context(), &body); err != nil {
@@ -954,12 +947,12 @@ func (a *APIServer) setSessionStatus(w http.ResponseWriter, r *http.Request) (an
 		Status string `json:"status"`
 	}](r)
 	if err != nil {
-		return nil, errors.New("status erforderlich")
+		return nil, errBadRequest("status erforderlich")
 	}
 	switch body.Status {
 	case "sighting", "match", "paused", "finished", "aborted":
 	default:
-		return nil, errors.New("ungueltiger Status")
+		return nil, errBadRequest("ungueltiger Status")
 	}
 	if err := a.store.SetSessionStatus(r.Context(),
 		r.PathValue("id"), body.Status); err != nil {
@@ -979,7 +972,7 @@ func (a *APIServer) annulShot(w http.ResponseWriter, r *http.Request) (any, erro
 	}
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Schussnummer")
+		return nil, errBadRequest("ungueltige Schussnummer")
 	}
 	body, _ := decodeBody[struct {
 		Reason string `json:"reason"`
@@ -1374,7 +1367,7 @@ func (a *APIServer) createGau(w http.ResponseWriter, r *http.Request) (any, erro
 		Name  string `json:"name"`
 	}](r)
 	if err != nil || body.GauNo == "" || body.Name == "" {
-		return nil, errors.New("gau_no und name erforderlich")
+		return nil, errBadRequest("gau_no und name erforderlich")
 	}
 	id, err := a.store.CreateGau(r.Context(), body.GauNo, body.Name)
 	if err != nil {
@@ -1390,7 +1383,7 @@ func (a *APIServer) updateGau(w http.ResponseWriter, r *http.Request) (any, erro
 		Name  string `json:"name"`
 	}](r)
 	if err != nil || body.GauNo == "" || body.Name == "" {
-		return nil, errors.New("gau_no und name erforderlich")
+		return nil, errBadRequest("gau_no und name erforderlich")
 	}
 	if err := a.store.UpdateGau(r.Context(), r.PathValue("id"), body.GauNo, body.Name); err != nil {
 		return nil, err
@@ -1416,7 +1409,7 @@ func (a *APIServer) listClubs(w http.ResponseWriter, r *http.Request) (any, erro
 func (a *APIServer) createClub(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[ClubFull](r)
 	if err != nil || body.Name == "" {
-		return nil, errors.New("name erforderlich")
+		return nil, errBadRequest("name erforderlich")
 	}
 	id, err := a.store.CreateClub(r.Context(), body)
 	if err != nil {
@@ -1429,7 +1422,7 @@ func (a *APIServer) createClub(w http.ResponseWriter, r *http.Request) (any, err
 func (a *APIServer) updateClub(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[ClubFull](r)
 	if err != nil || body.Name == "" {
-		return nil, errors.New("name erforderlich")
+		return nil, errBadRequest("name erforderlich")
 	}
 	body.ID = r.PathValue("id")
 	if err := a.store.UpdateClub(r.Context(), body); err != nil {
@@ -1451,7 +1444,7 @@ func (a *APIServer) importClubs(w http.ResponseWriter, r *http.Request) (any, er
 		CreateGaue bool              `json:"create_gaue"`
 	}](r)
 	if err != nil || len(body.Clubs) == 0 {
-		return nil, errors.New("clubs erforderlich")
+		return nil, errBadRequest("clubs erforderlich")
 	}
 	created, updated, err := a.store.ImportClubs(r.Context(), body.Clubs, body.CreateGaue)
 	if err != nil {
@@ -1493,7 +1486,7 @@ func (a *APIServer) listShootersFull(w http.ResponseWriter, r *http.Request) (an
 func (a *APIServer) createShooterFull(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[ShooterFull](r)
 	if err != nil || body.LastName == "" {
-		return nil, errors.New("last_name erforderlich")
+		return nil, errBadRequest("last_name erforderlich")
 	}
 	id, err := a.store.CreateShooterFull(r.Context(), body)
 	if err != nil {
@@ -1506,7 +1499,7 @@ func (a *APIServer) createShooterFull(w http.ResponseWriter, r *http.Request) (a
 func (a *APIServer) updateShooterFull(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[ShooterFull](r)
 	if err != nil || body.LastName == "" {
-		return nil, errors.New("last_name erforderlich")
+		return nil, errBadRequest("last_name erforderlich")
 	}
 	body.ID = r.PathValue("id")
 	if err := a.store.UpdateShooterFull(r.Context(), body); err != nil {
@@ -1529,7 +1522,7 @@ func (a *APIServer) recalculateSportsClasses(w http.ResponseWriter, r *http.Requ
 		Year int `json:"year"`
 	}](r)
 	if err != nil || body.Year < 1900 || body.Year > 2200 {
-		return nil, errors.New("gueltiges Sportjahr erforderlich")
+		return nil, errBadRequest("gueltiges Sportjahr erforderlich")
 	}
 	return a.store.RecalculateSportsClasses(r.Context(), body.Year)
 }
@@ -1539,7 +1532,7 @@ func (a *APIServer) importMembers(w http.ResponseWriter, r *http.Request) (any, 
 		Rows []MemberRow `json:"rows"`
 	}](r)
 	if err != nil || len(body.Rows) == 0 {
-		return nil, errors.New("rows erforderlich")
+		return nil, errBadRequest("rows erforderlich")
 	}
 	created, updated, skipped, err := a.store.ImportMembers(r.Context(), body.Rows)
 	if err != nil {
@@ -1566,7 +1559,7 @@ func (a *APIServer) listTeams(w http.ResponseWriter, r *http.Request) (any, erro
 func (a *APIServer) createTeam(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[Team](r)
 	if err != nil || body.Name == "" {
-		return nil, errors.New("name erforderlich")
+		return nil, errBadRequest("name erforderlich")
 	}
 	id, err := a.store.CreateTeam(r.Context(), body)
 	if err != nil {
@@ -1579,7 +1572,7 @@ func (a *APIServer) createTeam(w http.ResponseWriter, r *http.Request) (any, err
 func (a *APIServer) updateTeam(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[Team](r)
 	if err != nil || body.Name == "" {
-		return nil, errors.New("name erforderlich")
+		return nil, errBadRequest("name erforderlich")
 	}
 	body.ID = r.PathValue("id")
 	if err := a.store.UpdateTeam(r.Context(), body); err != nil {
@@ -1611,7 +1604,7 @@ func (a *APIServer) addTeamMember(w http.ResponseWriter, r *http.Request) (any, 
 		Notes     string `json:"notes"`
 	}](r)
 	if err != nil || body.ShooterID == "" {
-		return nil, errors.New("shooter_id erforderlich")
+		return nil, errBadRequest("shooter_id erforderlich")
 	}
 	if err := a.store.AddTeamMember(r.Context(),
 		r.PathValue("id"), body.ShooterID, body.Position, body.JoinedAt, body.Notes,
@@ -1641,7 +1634,7 @@ func (a *APIServer) listShooterClasses(w http.ResponseWriter, r *http.Request) (
 func (a *APIServer) createShooterClass(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[ShooterClass](r)
 	if err != nil || body.Code == "" || body.Name == "" {
-		return nil, errors.New("code und name erforderlich")
+		return nil, errBadRequest("code und name erforderlich")
 	}
 	id, err := a.store.CreateShooterClass(r.Context(), body)
 	if err != nil {
@@ -1654,7 +1647,7 @@ func (a *APIServer) createShooterClass(w http.ResponseWriter, r *http.Request) (
 func (a *APIServer) updateShooterClass(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[ShooterClass](r)
 	if err != nil || body.Code == "" || body.Name == "" {
-		return nil, errors.New("code und name erforderlich")
+		return nil, errBadRequest("code und name erforderlich")
 	}
 	body.ID = r.PathValue("id")
 	if err := a.store.UpdateShooterClass(r.Context(), body); err != nil {
@@ -1675,7 +1668,7 @@ func (a *APIServer) importShooterClasses(w http.ResponseWriter, r *http.Request)
 		Classes []ShooterClass `json:"classes"`
 	}](r)
 	if err != nil || len(body.Classes) == 0 {
-		return nil, errors.New("classes erforderlich")
+		return nil, errBadRequest("classes erforderlich")
 	}
 	created, updated, err := a.store.ImportShooterClasses(r.Context(), body.Classes)
 	if err != nil {
@@ -1716,7 +1709,7 @@ func (a *APIServer) getCompetition(w http.ResponseWriter, r *http.Request) (any,
 func (a *APIServer) createCompetition(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[Competition](r)
 	if err != nil || body.Name == "" || body.Type == "" {
-		return nil, errors.New("name und type erforderlich")
+		return nil, errBadRequest("name und type erforderlich")
 	}
 	if body.Status == "" {
 		body.Status = "planned"
@@ -1732,7 +1725,7 @@ func (a *APIServer) createCompetition(w http.ResponseWriter, r *http.Request) (a
 func (a *APIServer) updateCompetition(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := decodeBody[Competition](r)
 	if err != nil || body.Name == "" {
-		return nil, errors.New("name erforderlich")
+		return nil, errBadRequest("name erforderlich")
 	}
 	body.ID = r.PathValue("id")
 	if body.Status == "" {
@@ -1758,7 +1751,7 @@ func (a *APIServer) setCompetitionStatus(w http.ResponseWriter, r *http.Request)
 		Status string `json:"status"`
 	}](r)
 	if err != nil || body.Status == "" {
-		return nil, errors.New("status erforderlich")
+		return nil, errBadRequest("status erforderlich")
 	}
 	if err := a.store.SetCompetitionStatus(r.Context(), r.PathValue("id"), body.Status); err != nil {
 		return nil, err
@@ -1780,7 +1773,7 @@ func (a *APIServer) addParticipant(w http.ResponseWriter, r *http.Request) (any,
 		return nil, err
 	}
 	if body.TeamID == "" && body.ClubID == "" && body.GauID == "" {
-		return nil, errors.New("team_id, club_id oder gau_id erforderlich")
+		return nil, errBadRequest("team_id, club_id oder gau_id erforderlich")
 	}
 	id, err := a.store.AddParticipant(r.Context(), r.PathValue("id"), body)
 	if err != nil {
@@ -1814,7 +1807,7 @@ func (a *APIServer) addStarter(w http.ResponseWriter, r *http.Request) (any, err
 		Role         string `json:"role"`
 	}](r)
 	if err != nil || body.ShooterID == "" {
-		return nil, errors.New("shooter_id erforderlich")
+		return nil, errBadRequest("shooter_id erforderlich")
 	}
 	// Bei einem Rundenwettkampf muss jeder Starter einer Mannschaft (Heim/Gast)
 	// zugeordnet sein - sonst taucht er in der Auswertung als "(Ohne
@@ -1841,7 +1834,7 @@ func (a *APIServer) importTeamStarters(w http.ResponseWriter, r *http.Request) (
 		TeamID string `json:"team_id"`
 	}](r)
 	if err != nil || body.TeamID == "" {
-		return nil, errors.New("team_id erforderlich")
+		return nil, errBadRequest("team_id erforderlich")
 	}
 	n, err := a.store.ImportTeamStarters(r.Context(), r.PathValue("id"), body.TeamID)
 	if err != nil {
@@ -1933,10 +1926,10 @@ func (a *APIServer) setStarterRole(w http.ResponseWriter, r *http.Request) (any,
 		Role string `json:"role"`
 	}](r)
 	if err != nil || body.Role == "" {
-		return nil, errors.New("role erforderlich (S, E oder AK)")
+		return nil, errBadRequest("role erforderlich (S, E oder AK)")
 	}
 	if body.Role != "S" && body.Role != "E" && body.Role != "AK" {
-		return nil, errors.New("ungültige Rolle – erlaubt: S, E, AK")
+		return nil, errBadRequest("ungültige Rolle – erlaubt: S, E, AK")
 	}
 	if err := a.store.SetStarterRole(r.Context(), r.PathValue("sid"), body.Role); err != nil {
 		return nil, err
@@ -2012,7 +2005,7 @@ func standpcURL(lanes []Lane, laneNo int) (string, error) {
 			return l.StandPCURL, nil
 		}
 	}
-	return "", fmt.Errorf("Stand %d nicht gefunden", laneNo)
+	return "", errNotFound(fmt.Sprintf("Stand %d nicht gefunden", laneNo))
 }
 
 func (a *APIServer) proxyLocalSessionShots(w http.ResponseWriter, r *http.Request) (any, error) {

@@ -1958,7 +1958,7 @@ func (s *Store) AssignTeilnehmerLane(ctx context.Context, teilnehmerID, scheibeI
 				`SELECT id FROM lanes WHERE lane_no=$1 AND active`, laneNo,
 			).Scan(&laneID); err != nil {
 				if errors.Is(err, pgx.ErrNoRows) {
-					return "", fmt.Errorf("Stand %d: nicht gefunden", laneNo)
+					return "", errNotFound(fmt.Sprintf("Stand %d nicht gefunden", laneNo))
 				}
 				return "", err
 			}
@@ -2053,7 +2053,7 @@ func (s *Store) AssignTeilnehmerLanePending(ctx context.Context, teilnehmerID st
 		`SELECT id, virtual FROM lanes WHERE lane_no=$1 AND active FOR UPDATE`,
 		laneNo).Scan(&laneID, &virtual); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("Stand %d: nicht gefunden", laneNo)
+			return errNotFound(fmt.Sprintf("Stand %d nicht gefunden", laneNo))
 		}
 		return err
 	}
@@ -2120,7 +2120,7 @@ func (s *Store) AssignPreisschiessenSelfServiceToLane(ctx context.Context, preis
 		`SELECT id, virtual FROM lanes WHERE lane_no=$1 AND active FOR UPDATE`,
 		laneNo).Scan(&laneID, &virtual); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("Stand %d: nicht gefunden", laneNo)
+			return errNotFound(fmt.Sprintf("Stand %d nicht gefunden", laneNo))
 		}
 		return err
 	}
@@ -3027,7 +3027,7 @@ func (a *APIServer) createPreisschiessen(w http.ResponseWriter, r *http.Request)
 	}
 	body, err := decodeBody[Preisschiessen](r)
 	if err != nil || body.Name == "" {
-		return nil, errors.New("name erforderlich")
+		return nil, errBadRequest("name erforderlich")
 	}
 	id, err := a.store.CreatePreisschiessen(r.Context(), body)
 	if err != nil {
@@ -3043,7 +3043,7 @@ func (a *APIServer) updatePreisschiessen(w http.ResponseWriter, r *http.Request)
 	}
 	body, err := decodeBody[Preisschiessen](r)
 	if err != nil || body.Name == "" {
-		return nil, errors.New("name erforderlich")
+		return nil, errBadRequest("name erforderlich")
 	}
 	body.ID = r.PathValue("id")
 	if err := a.store.UpdatePreisschiessen(r.Context(), body); err != nil {
@@ -3092,7 +3092,7 @@ func (a *APIServer) createScheibe(w http.ResponseWriter, r *http.Request) (any, 
 	}
 	body, err := decodeBody[PSScheibe](r)
 	if err != nil || body.Name == "" || body.DisciplineID == "" {
-		return nil, errors.New("name und discipline_id erforderlich")
+		return nil, errBadRequest("name und discipline_id erforderlich")
 	}
 	if _, err := meytonMusterRegexp(body.MeytonMuster); err != nil {
 		return nil, errBadRequest("Meyton-Name: ungültiger regulärer Ausdruck (" + err.Error() + ")")
@@ -3113,7 +3113,7 @@ func (a *APIServer) updateScheibe(w http.ResponseWriter, r *http.Request) (any, 
 	}
 	body, err := decodeBody[PSScheibe](r)
 	if err != nil || body.Name == "" || body.DisciplineID == "" {
-		return nil, errors.New("name und discipline_id erforderlich")
+		return nil, errBadRequest("name und discipline_id erforderlich")
 	}
 	if _, err := meytonMusterRegexp(body.MeytonMuster); err != nil {
 		return nil, errBadRequest("Meyton-Name: ungültiger regulärer Ausdruck (" + err.Error() + ")")
@@ -3193,7 +3193,7 @@ func (a *APIServer) createSet(w http.ResponseWriter, r *http.Request) (any, erro
 	}
 	body, err := decodeBody[PSSet](r)
 	if err != nil || body.Name == "" {
-		return nil, errors.New("name erforderlich")
+		return nil, errBadRequest("name erforderlich")
 	}
 	body.PreisschiessenID = r.PathValue("id")
 	body.Active = true
@@ -3211,7 +3211,7 @@ func (a *APIServer) updateSet(w http.ResponseWriter, r *http.Request) (any, erro
 	}
 	body, err := decodeBody[PSSet](r)
 	if err != nil || body.Name == "" {
-		return nil, errors.New("name erforderlich")
+		return nil, errBadRequest("name erforderlich")
 	}
 	body.ID = r.PathValue("setid")
 	if err := a.store.UpdateSet(r.Context(), body); err != nil {
@@ -3271,7 +3271,7 @@ func (a *APIServer) createPSTeilnehmer(w http.ResponseWriter, r *http.Request) (
 		ShooterID string `json:"shooter_id"`
 	}](r)
 	if err != nil || body.ShooterID == "" {
-		return nil, errors.New("shooter_id erforderlich")
+		return nil, errBadRequest("shooter_id erforderlich")
 	}
 	t, err := a.store.CreateTeilnehmer(r.Context(), r.PathValue("id"), body.ShooterID)
 	if err != nil {
@@ -3321,7 +3321,7 @@ func (a *APIServer) postAssignTeilnehmerLanePending(w http.ResponseWriter, r *ht
 		LaneNo int `json:"lane_no"`
 	}](r)
 	if err != nil || body.LaneNo < 1 {
-		return nil, errors.New("lane_no erforderlich")
+		return nil, errBadRequest("lane_no erforderlich")
 	}
 	if err := a.store.AssignTeilnehmerLanePending(r.Context(), r.PathValue("tid"), body.LaneNo); err != nil {
 		return nil, err
@@ -3341,7 +3341,7 @@ func (a *APIServer) postAssignLaneSelfService(w http.ResponseWriter, r *http.Req
 		LaneNo int `json:"lane_no"`
 	}](r)
 	if err != nil || body.LaneNo < 1 {
-		return nil, errors.New("lane_no erforderlich")
+		return nil, errBadRequest("lane_no erforderlich")
 	}
 	if err := a.store.AssignPreisschiessenSelfServiceToLane(r.Context(), r.PathValue("id"), body.LaneNo); err != nil {
 		return nil, err
@@ -3356,7 +3356,7 @@ func (a *APIServer) listPendingLanes(w http.ResponseWriter, r *http.Request) (an
 func (a *APIServer) getLanePreisschiessenInfo(w http.ResponseWriter, r *http.Request) (any, error) {
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	return a.store.GetLanePreisschiessenInfo(r.Context(), no)
 }
@@ -3364,13 +3364,13 @@ func (a *APIServer) getLanePreisschiessenInfo(w http.ResponseWriter, r *http.Req
 func (a *APIServer) postChooseScheibeAtLane(w http.ResponseWriter, r *http.Request) (any, error) {
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	body, err := decodeBody[struct {
 		ScheibeID string `json:"scheibe_id"`
 	}](r)
 	if err != nil || body.ScheibeID == "" {
-		return nil, errors.New("scheibe_id erforderlich")
+		return nil, errBadRequest("scheibe_id erforderlich")
 	}
 	sessionID, err := a.store.ChooseScheibeAtLane(r.Context(), no, body.ScheibeID)
 	if err != nil {
@@ -3382,7 +3382,7 @@ func (a *APIServer) postChooseScheibeAtLane(w http.ResponseWriter, r *http.Reque
 func (a *APIServer) postBuchenAtLane(w http.ResponseWriter, r *http.Request) (any, error) {
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	body, err := decodeBody[struct {
 		Items []CartItem `json:"items"`
@@ -3403,7 +3403,7 @@ func (a *APIServer) postBuchenAtLane(w http.ResponseWriter, r *http.Request) (an
 func (a *APIServer) postFreeLane(w http.ResponseWriter, r *http.Request) (any, error) {
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	if err := a.store.FreeLane(r.Context(), no); err != nil {
 		return nil, err
@@ -3414,7 +3414,7 @@ func (a *APIServer) postFreeLane(w http.ResponseWriter, r *http.Request) (any, e
 func (a *APIServer) postScheibeAbschliessenAtLane(w http.ResponseWriter, r *http.Request) (any, error) {
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	if err := a.store.ScheibeAbschliessenAtLane(r.Context(), no); err != nil {
 		return nil, err
@@ -3425,7 +3425,7 @@ func (a *APIServer) postScheibeAbschliessenAtLane(w http.ResponseWriter, r *http
 func (a *APIServer) getSearchTeilnehmerForSelfServiceLane(w http.ResponseWriter, r *http.Request) (any, error) {
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	return a.store.SearchTeilnehmerForSelfServiceLane(r.Context(), no, r.URL.Query().Get("q"))
 }
@@ -3433,13 +3433,13 @@ func (a *APIServer) getSearchTeilnehmerForSelfServiceLane(w http.ResponseWriter,
 func (a *APIServer) postSelectTeilnehmerAtLane(w http.ResponseWriter, r *http.Request) (any, error) {
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	body, err := decodeBody[struct {
 		TeilnehmerID string `json:"teilnehmer_id"`
 	}](r)
 	if err != nil || body.TeilnehmerID == "" {
-		return nil, errors.New("teilnehmer_id erforderlich")
+		return nil, errBadRequest("teilnehmer_id erforderlich")
 	}
 	if err := a.store.SelectTeilnehmerAtLane(r.Context(), no, body.TeilnehmerID); err != nil {
 		return nil, err
@@ -3532,7 +3532,7 @@ func (a *APIServer) postSelfServiceAll(w http.ResponseWriter, r *http.Request) (
 func (a *APIServer) postLeaveSelfServiceMode(w http.ResponseWriter, r *http.Request) (any, error) {
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	if err := a.store.LeaveSelfServiceMode(r.Context(), no); err != nil {
 		return nil, err
@@ -3562,14 +3562,14 @@ func validateCartItems(items []CartItem) error {
 		switch it.Typ {
 		case "scheibe":
 			if it.ScheibeID == "" {
-				return errors.New("scheibe_id erforderlich")
+				return errBadRequest("scheibe_id erforderlich")
 			}
 		case "set":
 			if it.SetID == "" {
-				return errors.New("set_id erforderlich")
+				return errBadRequest("set_id erforderlich")
 			}
 		default:
-			return errors.New("typ muss 'scheibe' oder 'set' sein")
+			return errBadRequest("typ muss 'scheibe' oder 'set' sein")
 		}
 	}
 	return nil

@@ -535,7 +535,7 @@ function show() {
 }
 async function load() {
   try {
-    const r = await fetch('/anzeige/' + SLOT + '/meisterschaft.json', {cache: 'no-store'});
+    const r = await fetch(location.pathname.replace(/\/$/, '') + '/meisterschaft.json', {cache: 'no-store'});
     const d = await r.json();
     if (d.error) { document.getElementById('body').innerHTML = '<div id="msg">' + esc(d.error) + '</div>'; data = null; return; }
     data = d;

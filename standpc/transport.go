@@ -20,7 +20,11 @@ import (
 // Zustandscache, der Schuss-Pfad ist davon unberuehrt.
 func dispatchLine(line []byte, out chan<- RawShot, cmds *CommandManager, state *DeviceState) {
 	if len(line) == 0 || line[0] != '{' {
-		return // Bootmeldungen, Kommentare ("# ..."), Leerzeilen
+		// Bootmeldungen, Kommentare ("# ..."), Leerzeilen, Sensor-Testmodus
+		if len(line) > 0 && cmds != nil {
+			cmds.Plain(line)
+		}
+		return
 	}
 
 	var hdr telegramHeader
@@ -114,6 +118,15 @@ func dispatchLine(line []byte, out chan<- RawShot, cmds *CommandManager, state *
 			}
 		}
 		log.Printf("ESP32: %s", line)
+	case "test":
+		// Testmodus-Zeile ueber den Adapter (Firmware Rev 4.31.0), dort gehen
+		// nur JSON-Telegramme raus: {"type":"test","msg":"AIR0 ... +0.000 ms"}
+		var t struct {
+			Msg string `json:"msg"`
+		}
+		if json.Unmarshal(line, &t) == nil && t.Msg != "" && cmds != nil {
+			cmds.Plain([]byte(t.Msg))
+		}
 	case "zones":
 		var z ZonesTelegram
 		if err := json.Unmarshal(line, &z); err == nil && state != nil {

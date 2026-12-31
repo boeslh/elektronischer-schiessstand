@@ -695,14 +695,14 @@ type wertungRow struct {
 // (Wertungsschüsse erreicht) zählen, wie in copy_Scheiben_pg.py/gen_*.py.
 func loadWertungRows(ctx context.Context, pool *pgxpool.Pool, w PSWertung) ([]wertungRow, error) {
 	if w.Wertungsfeld != "ring" && w.Wertungsfeld != "ring_decimal" && w.Wertungsfeld != "teiler" {
-		return nil, fmt.Errorf("unbekanntes Wertungsfeld %q", w.Wertungsfeld)
+		return nil, errBadRequest(fmt.Sprintf("unbekanntes Wertungsfeld %q", w.Wertungsfeld))
 	}
 	order := "DESC"
 	if w.Wertungsfeld == "teiler" {
 		order = "ASC"
 	}
 	if (w.SerienModus == "erste_n" || w.SerienModus == "beste_n") && (w.SerienAnzahl == nil || *w.SerienAnzahl < 1) {
-		return nil, fmt.Errorf("serien_anzahl fehlt fuer serien_modus %q", w.SerienModus)
+		return nil, errBadRequest(fmt.Sprintf("serien_anzahl fehlt fuer serien_modus %q", w.SerienModus))
 	}
 	serienAnzahl := 0
 	if w.SerienAnzahl != nil {
@@ -1288,10 +1288,10 @@ func (a *APIServer) putAuswertungSettings(w http.ResponseWriter, r *http.Request
 		IntervalSeconds *int `json:"interval_seconds"`
 	}](r)
 	if err != nil {
-		return nil, errors.New("ungültiger Body")
+		return nil, errBadRequest("ungültiger Body")
 	}
 	if body.IntervalSeconds != nil && (*body.IntervalSeconds < 300 || *body.IntervalSeconds > 900) {
-		return nil, errors.New("interval_seconds muss zwischen 300 und 900 liegen (oder leer für 'aus')")
+		return nil, errBadRequest("interval_seconds muss zwischen 300 und 900 liegen (oder leer für 'aus')")
 	}
 	if err := a.store.SetAuswertungInterval(r.Context(), r.PathValue("id"), body.IntervalSeconds); err != nil {
 		return nil, err

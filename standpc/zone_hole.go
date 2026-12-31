@@ -121,6 +121,9 @@ func (ws *WebServer) syncZoneHole() {
 	if ws.sessions == nil || ws.deviceState == nil || ws.cmds == nil {
 		return
 	}
+	if geraetetestAktiv.Load() {
+		return // Geraetetest schaltet den Scheibenwechsler selbst (geraetetest.go)
+	}
 	def := ws.sessions.CurrentDiscipline()
 	if def == nil {
 		return

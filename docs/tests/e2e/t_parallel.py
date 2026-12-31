@@ -320,10 +320,16 @@ def k4(api, rep, sh):
     res = api.get(f"/api/results?event_id={e}")
     rep.check("K4 Ergebnisliste: 16 × 40", len(res) == 16 and all(r["shot_count"] == 40 for r in res), len(res))
     # Anzeigen unter Last: Standanzeige mit allen 16 Staenden
-    slot = api.post("/api/anzeige-config", {"type": "standanzeige", "name": f"{PREFIX} 16 Stände",
-                                            "params": {"lanes": ALL}})["id"]
+    name = f"{PREFIX} 16 Stände"
+    body = {"type": "stand", "name": name, "params": {"lane_nos": ALL, "grid_size": "auto", "reload_seconds": 8}}
+    slot = next((s["id"] for s in api.get("/api/anzeige-config") if s["name"] == name), None)
+    if slot:
+        api.put(f"/api/anzeige-config/{slot}", body)
+    else:
+        slot = api.post("/api/anzeige-config", body)["id"]
     html = urllib.request.urlopen(f"{ANZEIGE}/anzeige/{slot}", timeout=10).read().decode()
-    rep.check("K4 Standanzeige 16 Stände liefert Seite", "<html" in html.lower(), f"Anzeige {slot}")
+    rep.check("K4 Standanzeige 16 Stände liefert Seite", "<html" in html.lower() and "nicht verfügbar" not in html,
+              f"Anzeige {slot}, {sum(html.count(f'E2E-{fn}') for fn in ('Anna', 'Bernd', 'Ida'))} Namen gefunden")
     free_lanes(api, ALL)
 
 

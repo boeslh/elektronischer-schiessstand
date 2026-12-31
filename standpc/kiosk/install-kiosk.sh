@@ -14,12 +14,17 @@
 # Verwendung (als root, Rechner braucht Internet oder lokalen Paketspiegel):
 #   sudo ./install-kiosk.sh --stand 3
 #   sudo ./install-kiosk.sh --stand 3 --server 192.168.9.2
+#   sudo ./install-kiosk.sh --stand 3 --https
 #   sudo ./install-kiosk.sh --url http://192.168.9.2:9003
 #   sudo ./install-kiosk.sh --remove
 #
 # Optionen:
 #   --stand N        Standnummer, Adresse wird http://<server>:<9000+N>
 #   --server IP      Server-Rechner (Standard 192.168.9.2)
+#   --https          über den https-Zugang des Servers (nginx-einrichten.sh):
+#                    https://<server>/standNN/; das CA-Zertifikat wird von
+#                    http://<server>/ca.crt geholt und für Chromium und curl
+#                    installiert (auch bei --url https://...)
 #   --url URL        Adresse direkt angeben (statt --stand/--server)
 #   --user NAME      Kiosk-Benutzer (Standard: anzeige)
 #   --no-packages    keine Pakete installieren
@@ -36,8 +41,9 @@ URL=""
 KUSER="anzeige"
 PACKAGES=true
 REMOVE=false
+HTTPS=false
 
-usage() { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -47,6 +53,7 @@ while [ $# -gt 0 ]; do
     --user)        KUSER="${2:-}"; shift 2 ;;
     --no-packages) PACKAGES=false; shift ;;
     --remove)      REMOVE=true; shift ;;
+    --https)       HTTPS=true; shift ;;
     -h|--help)     usage 0 ;;
     *) echo "Unbekannte Option: $1" >&2; usage 1 ;;
   esac
@@ -77,7 +84,7 @@ fi
 if [ -z "$URL" ]; then
   [[ "$STAND" =~ ^[0-9]+$ ]] && [ "$STAND" -ge 1 ] && [ "$STAND" -le 99 ] \
     || { echo "Bitte --stand N (1–99) oder --url angeben." >&2; usage 1; }
-  URL="http://${SERVER}:$((9000 + STAND))"
+  if $HTTPS; then URL="$(printf 'https://%s/stand%02d/' "$SERVER" "$STAND")"; else URL="http://${SERVER}:$((9000 + STAND))"; fi
 fi
 URL="${URL%/}"
 [[ "$URL" =~ ^https?://[A-Za-z0-9.:-]+(/.*)?$ ]] || { echo "Ungültige Adresse: $URL" >&2; exit 1; }
@@ -91,7 +98,7 @@ if $PACKAGES; then
   apt-get update
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     xserver-xorg xinit x11-xserver-utils numlockx matchbox-window-manager \
-    chromium fonts-dejavu-core curl ca-certificates
+    chromium fonts-dejavu-core curl ca-certificates libnss3-tools
 fi
 command -v chromium >/dev/null || { echo "chromium fehlt (ohne --no-packages erneut aufrufen)." >&2; exit 1; }
 
@@ -102,6 +109,32 @@ if ! id "$KUSER" >/dev/null 2>&1; then
 fi
 usermod -aG video,input,audio "$KUSER"
 KHOME=$(getent passwd "$KUSER" | cut -d: -f6)
+
+# ── 2b. CA-Zertifikat des https-Zugangs ─────────────────────────────────────
+# Eigene Zertifizierungsstelle der Anlage (nginx-einrichten.sh): ins System
+# (curl beim Warten auf den Stand-PC) und in die NSS-Datenbank des Kiosk-
+# Benutzers (Chromium) - sonst zeigt Chromium nur die Zertifikatswarnung.
+if [[ "$URL" == https://* ]]; then
+  CA_HOST="${URL#https://}"; CA_HOST="${CA_HOST%%/*}"; CA_HOST="${CA_HOST%:*}"
+  echo "== CA-Zertifikat von http://${CA_HOST}/ca.crt installieren"
+  tmpca=$(mktemp)
+  if curl -fsS --max-time 10 -o "$tmpca" "http://${CA_HOST}/ca.crt" && grep -q "BEGIN CERTIFICATE" "$tmpca"; then
+    echo "   Fingerabdruck: $(openssl x509 -in "$tmpca" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
+    install -m 0644 "$tmpca" /usr/local/share/ca-certificates/schiessstand-ca.crt
+    update-ca-certificates >/dev/null
+    if command -v certutil >/dev/null; then
+      sudo -u "$KUSER" mkdir -p "$KHOME/.pki/nssdb"
+      [ -f "$KHOME/.pki/nssdb/cert9.db" ] || sudo -u "$KUSER" certutil -d "sql:$KHOME/.pki/nssdb" -N --empty-password
+      sudo -u "$KUSER" certutil -d "sql:$KHOME/.pki/nssdb" -D -n schiessstand-ca 2>/dev/null || true
+      sudo -u "$KUSER" certutil -d "sql:$KHOME/.pki/nssdb" -A -t "C,," -n schiessstand-ca -i "$tmpca"
+    else
+      echo "   WARNUNG: certutil fehlt (libnss3-tools) – Chromium zeigt eine Zertifikatswarnung." >&2
+    fi
+  else
+    echo "   WARNUNG: CA-Zertifikat nicht abrufbar – Chromium zeigt eine Zertifikatswarnung." >&2
+  fi
+  rm -f "$tmpca"
+fi
 
 # ── 3. Konfiguration + Sitzungsskript ───────────────────────────────────────
 cat > "$CONF" <<EOF

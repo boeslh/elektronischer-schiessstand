@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Zertifikatsverwaltung – Schießstand</title>
+<style>
+  :root {
+    --bg:#12161b; --panel:#1b222b; --line:#2b3542; --text:#dce4ec;
+    --dim:#75879a; --acc:#4ab8a0; --warn:#ffb347; --err:#e05c5c; --ok:#3dcc6e;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+  header{border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:12px}
+  header a.back{color:var(--dim);text-decoration:none;font-size:1.2rem}
+  header a.back:hover{color:var(--text)}
+  h1{font-size:18px;margin:0}
+  main{flex:1;padding:24px;max-width:900px;width:100%}
+  h2{font-size:11px;font-weight:600;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim);margin-bottom:14px}
+  h3{font-size:14px;margin:16px 0 6px}
+  .section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px 24px;margin-bottom:24px}
+  .hint{font-size:12px;color:var(--dim);line-height:1.55;margin-bottom:10px}
+  .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 4px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  td{padding:6px 10px;border-bottom:1px solid #1f2a35;vertical-align:top}
+  td:first-child{color:var(--dim);width:170px;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all}
+  .tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;border:1px solid var(--line);margin-left:6px}
+  .tag.ok{color:var(--ok);border-color:#1a3a20} .tag.warn{color:var(--warn);border-color:#5a4020} .tag.err{color:var(--err);border-color:#5a2020}
+  .btn{background:var(--acc);border:none;border-radius:6px;color:#0d1a16;font-size:13px;font-weight:600;padding:8px 18px;cursor:pointer;text-decoration:none;display:inline-block}
+  .btn:hover{opacity:.85} .btn:disabled{opacity:.4;cursor:default}
+  .btn-sec{background:none;border:1px solid var(--line);border-radius:6px;color:var(--text);font-size:13px;padding:7px 14px;cursor:pointer}
+  .btn-sec:hover{border-color:var(--text)} .btn-sec:disabled{opacity:.4;cursor:default}
+  .msg{font-size:13px;padding:10px 14px;border-radius:6px;margin-top:12px;line-height:1.5;display:none}
+  .msg.ok{display:block;background:#12301f;color:var(--ok)} .msg.err{display:block;background:#3a1717;color:var(--err)}
+  .msg.info{display:block;background:#1b2a36;color:var(--text)}
+  ul{margin:4px 0 0 18px;font-size:13px;line-height:1.6}
+  details{margin-top:8px} summary{cursor:pointer;font-size:13px;color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="/" title="Startseite">←</a>
+  <h1>🔐 Zertifikatsverwaltung</h1>
+</header>
+<main>
+  <div class="section" id="aus" style="display:none">
+    <h2>https nicht eingerichtet</h2>
+    <p class="hint">Auf diesem Rechner ist kein https-Zugang (nginx) eingerichtet. Einrichten mit
+      <span class="mono">sudo ./install.sh -nginx</span> bzw. <span class="mono">sudo ./nginx-einrichten.sh</span>
+      (siehe Doku „Installation“).</p>
+  </div>
+
+  <div class="section" id="ca-sec" style="display:none">
+    <h2>Zertifizierungsstelle (CA)</h2>
+    <p class="hint">Die eigene Zertifizierungsstelle der Anlage bestätigt das https-Zertifikat. Wer das
+      CA-Zertifikat einmal auf einem Gerät installiert, sieht dort keine Zertifikatswarnungen mehr.</p>
+    <table id="ca-tab"></table>
+    <div class="row">
+      <a class="btn" href="/api/tls/ca.crt" download="schiessstand-ca.crt">⬇ CA-Zertifikat herunterladen</a>
+      <button class="btn-sec" id="btn-ca" onclick="auftrag('renew-ca')">↻ CA-Zertifikat erneuern</button>
+    </div>
+    <p class="hint" style="margin-top:8px">Erneuern stellt das CA-Zertifikat mit demselben Schlüssel für weitere 10 Jahre aus.
+      Geräte mit dem bisherigen CA-Zertifikat vertrauen bis zu dessen Ablauf weiter; danach braucht jedes Gerät
+      das neue – am besten nach dem Erneuern gleich herunterladen und verteilen.</p>
+    <div class="msg" id="ca-msg"></div>
+  </div>
+
+  <div class="section" id="srv-sec" style="display:none">
+    <h2>https-Zertifikat des Servers</h2>
+    <p class="hint">Wird automatisch erneuert (tägliche Prüfung: 60 Tage vor Ablauf oder wenn sich Name/Adressen des Rechners ändern).</p>
+    <table id="srv-tab"></table>
+    <div class="row">
+      <button class="btn-sec" id="btn-srv" onclick="auftrag('renew-server')">↻ Jetzt neu ausstellen</button>
+    </div>
+    <div class="msg" id="srv-msg"></div>
+  </div>
+
+  <div class="section" id="inst-sec" style="display:none">
+    <h2>CA-Zertifikat auf Geräten installieren</h2>
+    <p class="hint">Nach der Installation den Fingerabdruck (SHA-256) oben mit dem auf dem Gerät angezeigten vergleichen.</p>
+    <details><summary>Windows (Chrome, Edge)</summary><ul>
+      <li>Datei <b>schiessstand-ca.crt</b> doppelklicken → <b>Zertifikat installieren</b></li>
+      <li>„Lokaler Computer“ → <b>Alle Zertifikate in folgendem Speicher speichern</b> → <b>Vertrauenswürdige Stammzertifizierungsstellen</b></li>
+      <li>Browser neu starten</li></ul></details>
+    <details><summary>Firefox</summary><ul>
+      <li>Einstellungen → Datenschutz &amp; Sicherheit → Zertifikate anzeigen → Zertifizierungsstellen → <b>Importieren</b></li>
+      <li>„Dieser CA vertrauen, um Websites zu identifizieren“ ankreuzen</li></ul></details>
+    <details><summary>Android (Chrome)</summary><ul>
+      <li>Datei herunterladen, dann Einstellungen → Sicherheit → Weitere Einstellungen → Verschlüsselung &amp; Anmeldedaten →
+        <b>Zertifikat installieren → CA-Zertifikat</b> (Bezeichnungen je nach Hersteller etwas anders)</li>
+      <li>Apps (Standanzeige-App, Shooting-App) nutzen weiter die http-Adressen</li></ul></details>
+    <details><summary>iPhone / iPad</summary><ul>
+      <li>Datei in Safari öffnen → „Profil geladen“ → Einstellungen → <b>Profil geladen</b> → Installieren</li>
+      <li>Einstellungen → Allgemein → Info → <b>Zertifikatsvertrauenseinstellungen</b> → für „Schiessstand CA“ einschalten</li></ul></details>
+    <details><summary>Linux / Kiosk-Anzeige</summary><ul>
+      <li>Kiosk: <span class="mono">sudo ./install-kiosk.sh --stand N --https</span> installiert die CA automatisch</li>
+      <li>System: Datei nach <span class="mono">/usr/local/share/ca-certificates/</span> kopieren, <span class="mono">sudo update-ca-certificates</span>;
+        Chrome/Chromium: <span class="mono">certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n schiessstand-ca -i schiessstand-ca.crt</span></li></ul></details>
+  </div>
+</main>
+<script src="/role.js"></script>
+<script>
+let warteAuf = null;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(path, opt) {
+  const r = await fetch('/api' + path, opt);
+  const t = await r.text();
+  let d = null; try { d = t ? JSON.parse(t) : null; } catch (e) {}
+  if (!r.ok) throw new Error((d && d.error) || t || r.status);
+  return d;
+}
+function msg(id, text, art) { const e = document.getElementById(id); e.textContent = text; e.className = 'msg ' + (art || ''); }
+function tage(i, warn) {
+  const cls = i.tage < 0 ? 'err' : i.tage < warn ? 'warn' : 'ok';
+  const txt = i.tage < 0 ? 'abgelaufen' : `noch ${i.tage} Tage`;
+  return `${esc(i.bis)} <span class="tag ${cls}">${txt}</span>`;
+}
+function tabelle(id, i, warn, mitSAN) {
+  document.getElementById(id).innerHTML = `
+    <tr><td>Name</td><td>${esc(i.subject)}</td></tr>
+    <tr><td>Gültig ab</td><td>${esc(i.von)}</td></tr>
+    <tr><td>Gültig bis</td><td>${tage(i, warn)}</td></tr>
+    ${mitSAN ? `<tr><td>Gilt für</td><td class="mono">${(i.san || []).map(esc).join(', ')}</td></tr>` : ''}
+    <tr><td>Seriennummer</td><td class="mono">${esc(i.serial)}</td></tr>
+    <tr><td>Fingerabdruck SHA-256</td><td class="mono">${esc(i.sha256)}</td></tr>`;
+}
+async function laden() {
+  let st;
+  try { st = await api('/tls/status'); } catch (e) { msg('ca-msg', 'Fehler: ' + e.message, 'err'); return; }
+  document.getElementById('aus').style.display = st.aktiv ? 'none' : '';
+  for (const id of ['ca-sec', 'srv-sec', 'inst-sec']) document.getElementById(id).style.display = st.aktiv ? '' : 'none';
+  if (!st.aktiv) return;
+  if (st.ca) tabelle('ca-tab', st.ca, st.warn_tage, false);
+  if (st.server) tabelle('srv-tab', st.server, 60, true);
+  const busy = st.wartet || (st.auftrag && st.auftrag.state === 'running');
+  document.getElementById('btn-ca').disabled = busy || !st.hilfsdienst;
+  document.getElementById('btn-srv').disabled = busy || !st.hilfsdienst;
+  if (!st.hilfsdienst) msg('ca-msg', 'Hilfsdienst schiessstand-tlsctl fehlt – zum Erneuern nginx-einrichten.sh erneut ausführen.', 'err');
+  if (warteAuf && st.auftrag && st.auftrag.id === warteAuf.id && st.auftrag.state !== 'running') {
+    msg(warteAuf.feld, st.auftrag.state === 'ok'
+      ? (warteAuf.action === 'renew-ca' ? 'CA-Zertifikat erneuert. Bitte jetzt herunterladen und auf den Geräten installieren. ' : 'Zertifikat neu ausgestellt. ') + (st.auftrag.message || '')
+      : 'Fehler: ' + (st.auftrag.message || 'unbekannt'), st.auftrag.state === 'ok' ? 'ok' : 'err');
+    warteAuf = null;
+  }
+  if (warteAuf || busy) setTimeout(laden, 1500);
+}
+async function auftrag(action) {
+  const frage = action === 'renew-ca'
+    ? 'CA-Zertifikat für weitere 10 Jahre erneuern?\n\nDer Schlüssel bleibt gleich: Geräte mit dem bisherigen CA-Zertifikat vertrauen bis zu dessen Ablauf weiter. Das neue CA-Zertifikat danach auf den Geräten installieren.'
+    : 'https-Zertifikat des Servers jetzt neu ausstellen?\n\nBestehende Verbindungen laufen weiter; Geräte mit installiertem CA-Zertifikat merken nichts davon.';
+  if (!confirm(frage)) return;
+  const feld = action === 'renew-ca' ? 'ca-msg' : 'srv-msg';
+  try {
+    const r = await api('/tls/auftrag', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action})});
+    warteAuf = {id: r.id, action, feld};
+    msg(feld, 'Auftrag übergeben – läuft …', 'info');
+    setTimeout(laden, 1000);
+  } catch (e) { msg(feld, 'Fehler: ' + e.message, 'err'); }
+}
+laden();
+</script>
+</body>
+</html>

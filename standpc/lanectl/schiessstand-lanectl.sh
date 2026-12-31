@@ -115,5 +115,9 @@ delete)
   status ok "$msg"
   ;;
 esac
+# https-Zugang (nginx-einrichten.sh): Pfad /standNN/ des Stands anlegen/entfernen
+if [[ -x /usr/local/sbin/schiessstand-nginx ]]; then
+  /usr/local/sbin/schiessstand-nginx --refresh >> "$LOG" 2>&1 || echo "nginx-Konfiguration nicht aktualisiert" >> "$LOG"
+fi
 rm -rf "$WORK"
 exit 0

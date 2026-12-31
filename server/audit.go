@@ -41,12 +41,22 @@ func withAuditInfo(next http.Handler) http.Handler {
 	})
 }
 
+// remoteIP: Adresse des Aufrufers. Kommt die Anfrage lokal (nginx als
+// https-Zugang, nginx-einrichten.sh), steht der eigentliche Aufrufer in
+// X-Real-IP - nur dann wird der Kopf ausgewertet, von außen ließe er sich
+// sonst fälschen. Dient nur dem Audit-Log, keiner Zugriffsentscheidung.
 func remoteIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	return strings.TrimPrefix(host, "::ffff:")
+	host = strings.TrimPrefix(host, "::ffff:")
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if real := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(real) != nil {
+			return strings.TrimPrefix(real, "::ffff:")
+		}
+	}
+	return host
 }
 
 func auditInfoOf(ctx context.Context) (auditReqInfo, bool) {

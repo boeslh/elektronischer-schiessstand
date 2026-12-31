@@ -543,7 +543,7 @@ func (e *SpielEngine) laden(ctx context.Context, id string) (*spielStand, error)
 	}
 	m := spielModule[sp.Typ]
 	if m == nil {
-		return nil, fmt.Errorf("unbekannter Spieltyp %q", sp.Typ)
+		return nil, errBadRequest(fmt.Sprintf("unbekannter Spieltyp %q", sp.Typ))
 	}
 	zuege, err := e.store.spielZuegeLaden(ctx, id)
 	if err != nil {

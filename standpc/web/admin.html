@@ -365,7 +365,7 @@ async function api(path, body) {
 async function login() {
   const password = document.getElementById('login-pw').value;
   try {
-    await fetch('/admin/login', {
+    await fetch('admin/login', {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify({password}),
@@ -377,7 +377,7 @@ async function login() {
 }
 
 async function logout() {
-  await fetch('/admin/logout', {method:'POST'});
+  await fetch('admin/logout', {method:'POST'});
   document.getElementById('app').style.display = 'none';
   document.getElementById('login-screen').style.display = 'flex';
 }
@@ -401,7 +401,7 @@ async function showApp() {
 let linkCur = null, linkLane = 0;
 async function loadLink() {
   try {
-    const r = await fetch('/admin/api/link');
+    const r = await fetch('admin/api/link');
     if (!r.ok) return;
     const d = await r.json();
     linkCur = d.link; linkLane = d.lane || 0;
@@ -450,7 +450,7 @@ async function linkSave() {
                `${tcp_dial ? ', Messrahmen ' + tcp_dial + ' anwählen' : ''} umstellen?` +
                (linkCur.restart ? '\n\nDer Stand-PC startet dafür neu.' : ''))) return;
   try {
-    const d = await api('/admin/api/link', {transport, adapter_addr, tcp_dial});
+    const d = await api('admin/api/link', {transport, adapter_addr, tcp_dial});
     if (d.restart) {
       showMsg('msg-link', 'Gespeichert – der Stand-PC startet neu …', 'ok');
       setTimeout(waitForRestart, 4000);
@@ -462,7 +462,7 @@ async function linkSave() {
 }
 async function waitForRestart(n = 0) {
   try {
-    const r = await fetch('/admin/api/link');
+    const r = await fetch('admin/api/link');
     if (r.status === 401) { location.reload(); return; } // neue Anmeldung noetig
     if (r.ok) { loadLink(); refreshStatus(); showMsg('msg-link', 'Stand-PC läuft wieder mit der neuen Anbindung.', 'ok'); return; }
   } catch (e) { /* noch nicht wieder da */ }
@@ -476,7 +476,7 @@ let swData = null, swTimer = null, swFormTouched = false;
 async function loadSwitch() {
   let d;
   try {
-    const r = await fetch('/admin/api/transport-switch');
+    const r = await fetch('admin/api/transport-switch');
     if (r.status === 401) { if (swData && swData.job && !swData.job.finished) swPollLater(); return; }
     if (!r.ok) { swPollLater(); return; }
     d = await r.json();
@@ -594,7 +594,7 @@ async function swStart(target) {
   if (!confirm(`Übertragungsweg auf ${target}${tcpTxt} umstellen?${warnTxt}\n\nGerät und Stand-PC starten dabei neu (etwa 1–2 Minuten). ` +
                'Der Stand muss frei sein; währenddessen keine Schüsse.')) return;
   try {
-    const d = await api('/admin/api/transport-switch', {target, adapter_addr, tcp_mode, tcp_dial});
+    const d = await api('admin/api/transport-switch', {target, adapter_addr, tcp_mode, tcp_dial});
     swFormTouched = false;
     swData = d; swData._wasRunning = true;
     showMsg('msg-sw', 'Umschaltung läuft – der Fortschritt erscheint unten.', 'ok');
@@ -738,7 +738,7 @@ function renderZones(cfg, z) {
 }
 
 async function loadKeys() {
-  const r = await fetch('/admin/api/keys').then(r => r.json());
+  const r = await fetch('admin/api/keys').then(r => r.json());
   configKeys = r.config || [];
   networkKeys = r.network || [];
   keysFrom420 = r.from_420 || [];
@@ -859,7 +859,7 @@ async function setKey(key, msgId) {
   const value = document.getElementById(`cfg-${key}`).value;
   if (!value) { showMsg(msgId, 'Bitte einen Wert eingeben.', 'err'); return; }
   try {
-    const r = await api('/admin/api/set', {key, value});
+    const r = await api('admin/api/set', {key, value});
     const lines = (r && r.responses) || [];
     const reboot = lines.some(l => l && l.reboot_required);
     const warn = lines.map(l => l && l.warn).filter(Boolean).join(' ');
@@ -878,7 +878,7 @@ async function setKey(key, msgId) {
 async function refreshStatus(fillTables, passive) {
   if (fillTables === undefined) fillTables = true;
   try {
-    const s = await fetch(passive ? '/admin/api/status/passive' : '/admin/api/status').then(r => r.json());
+    const s = await fetch(passive ? 'admin/api/status/passive' : 'admin/api/status').then(r => r.json());
     renderStatus(s, fillTables);
   } catch(e) {
     showMsg('msg-status', 'Fehler: ' + e.message, 'err');
@@ -968,7 +968,7 @@ function renderStatus(s, fillTables) {
 
 async function calAction(action) {
   try {
-    await api('/admin/api/cal', {action});
+    await api('admin/api/cal', {action});
     showMsg('msg-cal', `CAL ${action} gesendet.`, 'ok');
     await refreshStatus();
     stopCalPoll();
@@ -987,7 +987,7 @@ async function calAction(action) {
 async function calRestore(fromLane) {
   let r;
   try {
-    r = await fetch('/admin/api/cal/restore', {
+    r = await fetch('admin/api/cal/restore', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({from_lane: !!fromLane}),
     });
@@ -1044,7 +1044,7 @@ function renderTransferItems(items, showAll) {
 async function loadTransferConfigs() {
   const sel = document.getElementById('transfer-config');
   try {
-    const r = await fetch('/admin/api/transfer/configs');
+    const r = await fetch('admin/api/transfer/configs');
     if (!r.ok) throw new Error(await r.text());
     const list = await r.json();
     const keep = sel.value;
@@ -1068,7 +1068,7 @@ async function transferSelectAndCheck() {
     const name = document.getElementById('transfer-config').selectedOptions[0].textContent;
     if (!confirm(`„${name}“ als Freigabe für diesen Stand setzen?\n\nDie bisherige Freigabe wird ersetzt; am Gerät ändert sich erst etwas mit „Abweichende Werte übernehmen“.`)) return;
     try {
-      const r = await fetch('/admin/api/transfer/select', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})});
+      const r = await fetch('admin/api/transfer/select', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})});
       if (!r.ok) throw new Error(await r.text());
       document.getElementById('transfer-config').value = '';
     } catch (e) {
@@ -1088,7 +1088,7 @@ async function transferCheck() {
   transferMsg('', 'ok');
   document.getElementById('transfer-table').innerHTML = '';
   try {
-    const r = await fetch('/admin/api/transfer');
+    const r = await fetch('admin/api/transfer');
     if (!r.ok) throw new Error(await r.text());
     transferData = await r.json();
   } catch(e) {
@@ -1121,7 +1121,7 @@ async function transferApply() {
   if (!confirm(`${transferData.changed} Wert(e) jetzt auf das Gerät schreiben?\n\nBitte nicht während eines laufenden Schießens übernehmen.`)) return;
   document.getElementById('btn-transfer-apply').style.display = 'none';
   try {
-    const r = await api('/admin/api/transfer/apply', {created_at: transferData.transfer.created_at});
+    const r = await api('admin/api/transfer/apply', {created_at: transferData.transfer.created_at});
     const failed = r.steps.filter(st => !st.ok);
     let msg = r.ok
       ? `Übernommen (${r.steps.length} Befehl(e)), Kontrolle per SHOW ohne Abweichung.`
@@ -1167,7 +1167,7 @@ async function historyLoad() {
   const table = document.getElementById('history-table');
   let data;
   try {
-    const r = await fetch('/admin/api/config-history');
+    const r = await fetch('admin/api/config-history');
     if (!r.ok) throw new Error(await r.text());
     data = await r.json();
   } catch(e) { historyMsg('Fehler: ' + e.message, 'err'); return; }
@@ -1196,7 +1196,7 @@ async function restoreCheck(id) {
   box.innerHTML = '<div class="kv">Vergleiche mit dem Gerät…</div>';
   let d;
   try {
-    const r = await fetch('/admin/api/config-restore?id=' + id);
+    const r = await fetch('admin/api/config-restore?id=' + id);
     if (!r.ok) throw new Error(await r.text());
     d = await r.json();
   } catch(e) { box.innerHTML = ''; historyMsg('Fehler: ' + e.message, 'err'); return; }
@@ -1222,7 +1222,7 @@ async function restoreApply(id, n) {
   if (!confirm(`${n} Wert(e) auf das Gerät zurückschreiben?\n\nBitte nicht während eines laufenden Schießens.`)) return;
   const box = document.getElementById('restore-box');
   try {
-    const r = await api('/admin/api/config-restore/apply', {id});
+    const r = await api('admin/api/config-restore/apply', {id});
     const failed = r.steps.filter(st => !st.ok);
     box.innerHTML = '';
     historyMsg(r.ok
@@ -1293,7 +1293,7 @@ function firmwareDiagnostics(st, cfg) {
 async function rebootDevice() {
   if (!confirm('ESP32 jetzt neu starten?\n\nDie Verbindung bricht kurz ab. Nicht während eines laufenden Schießens.')) return;
   try {
-    await api('/admin/api/action', {cmd: 'REBOOT'});
+    await api('admin/api/action', {cmd: 'REBOOT'});
     showMsg('msg-action', 'Neustart ausgelöst – Status in einigen Sekunden aktualisieren.', 'ok');
     setTimeout(() => refreshStatus(true), 8000);
   } catch(e) {
@@ -1316,7 +1316,7 @@ function renderServo(st, cfg) {
 }
 async function servoAction(cmd) {
   try {
-    await api('/admin/api/action', {cmd});
+    await api('admin/api/action', {cmd});
     showMsg('msg-servo', `ACTION ${cmd} gesendet.`, 'ok');
     // die ok-Antwort landet kurz nach der Zustellung im Cache des Stand-PC
     setTimeout(() => refreshStatus(false, true), 600);
@@ -1339,7 +1339,7 @@ async function servoTake(key) {
   const n = servoWinkel();
   if (n == null) return;
   try {
-    await api('/admin/api/set', {key, value: String(n)});
+    await api('admin/api/set', {key, value: String(n)});
     showMsg('msg-servo', `${key}=${n} gespeichert.`, 'ok');
     refreshStatus();
   } catch(e) { showMsg('msg-servo', 'Fehler: ' + e.message, 'err'); }
@@ -1347,7 +1347,7 @@ async function servoTake(key) {
 
 async function action(cmd) {
   try {
-    await api('/admin/api/action', {cmd});
+    await api('admin/api/action', {cmd});
     showMsg('msg-action', `${cmd} gesendet.`, 'ok');
   } catch(e) {
     showMsg('msg-action', 'Fehler: ' + e.message, 'err');
@@ -1356,7 +1356,7 @@ async function action(cmd) {
 
 async function netCmd(cmd) {
   try {
-    const r = await api('/admin/api/net', {cmd});
+    const r = await api('admin/api/net', {cmd});
     showMsg('msg-network', `NET ${cmd} gesendet.`, 'ok');
     refreshStatus();
   } catch(e) {
@@ -1369,7 +1369,7 @@ document.getElementById('login-pw').addEventListener('keydown', e => {
 });
 
 // Falls die Session noch gueltig ist (Seite neu geladen) direkt einsteigen.
-fetch('/admin/api/status').then(r => { if (r.ok) showApp(); });
+fetch('admin/api/status').then(r => { if (r.ok) showApp(); });
 </script>
 </body>
 </html>

@@ -766,6 +766,12 @@ type wrapErr struct {
 
 func (e *wrapErr) Error() string { return e.msg }
 func (e *wrapErr) Unwrap() error { return e.inner }
+
+// ErrShooterBusy: der Schuetze steht bereits auf einem anderen (echten)
+// Stand - ein Schuetze kann nicht gleichzeitig an zwei Staenden schiessen.
+// Die konkrete Meldung (Name, Stand) kommt als wrapErr, errors.Is trifft diese Variable.
+var ErrShooterBusy = errors.New("Schütze ist bereits auf einem anderen Stand eingeteilt")
+
 var ErrDisciplinePaperOnly = errors.New("Papierscheiben-Disziplin darf nicht auf eine echte Stand-PC-Bahn zugewiesen werden")
 
 // AssignLane belegt einen Stand: legt eine Session an (Status 'assigned').
@@ -898,6 +904,32 @@ func (s *Store) assignLane(ctx context.Context, laneNo int,
 		}
 	}
 
+	// Derselbe Schuetze schon auf einem anderen echten Stand? Advisory-Lock
+	// pro Schuetze: zwei gleichzeitige Belegungen auf verschiedenen Staenden
+	// sperren sich sonst nicht gegenseitig (FOR UPDATE nur je Stand).
+	// Virtuelle Bahnen (manuelle Eingabe, Wertmaschine) zaehlen nicht.
+	if !laneVirtual && shooterID != "" {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('assign-shooter:' || $1))`, shooterID); err != nil {
+			return "", err
+		}
+		var andererStand int
+		var name string
+		err := tx.QueryRow(ctx, `
+			SELECT l.lane_no, COALESCE(NULLIF(trim(sh.first_name || ' ' || sh.last_name), ''), 'Schütze')
+			FROM sessions se
+			JOIN lanes l ON l.id = se.lane_id AND NOT l.virtual
+			JOIN shooters sh ON sh.id = se.shooter_id
+			WHERE se.shooter_id = $1::uuid AND se.status IN ('assigned','sighting','match','paused')
+			ORDER BY l.lane_no LIMIT 1`, shooterID).Scan(&andererStand, &name)
+		if err == nil {
+			return "", &wrapErr{msg: fmt.Sprintf("%s ist bereits auf Stand %d eingeteilt – dort zuerst freigeben", name, andererStand),
+				inner: ErrShooterBusy}
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return "", err
+		}
+	}
+
 	// Im Preisschiessen-Selbstbedienungsmodus reserviert (ps_lane_selfservice,
 	// siehe migrations/047) - hat KEINE aktive Session (busy-Check oben greift
 	// nicht), darf aber trotzdem nicht regulaer belegt werden, solange der
@@ -986,7 +1018,7 @@ func (s *Store) SetSessionStatus(ctx context.Context, sessionID, status string) 
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("Session %s nicht gefunden", sessionID)
+		return errNotFound(fmt.Sprintf("Session %s nicht gefunden", sessionID))
 	}
 	if status == "match" {
 		s.setMatchPart(ctx, sessionID)
@@ -2784,23 +2816,55 @@ func (s *Store) ListStarters(ctx context.Context, eventID string) ([]Competition
 	return out, rows.Err()
 }
 
+// AddStarter traegt einen Starter ein. Derselbe Schuetze in derselben
+// Disziplin ist pro Wettkampf nur einmal erlaubt (ErrStarterExists, 409) -
+// der Unique-Index (event_id, shooter_id, discipline_id, start_time) greift
+// dafuer nicht, weil start_time hier NULL ist. Advisory-Lock: zwei
+// gleichzeitige Aufrufe sehen sonst beide "noch nicht eingetragen".
 func (s *Store) AddStarter(ctx context.Context, eventID, shooterID, disciplineID, teamID, startNo, role string) (string, error) {
 	if role == "" {
 		role = "S"
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('starter:' || $1 || ':' || $2))`, eventID, shooterID); err != nil {
+		return "", err
+	}
+	var name string
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(NULLIF(trim(sh.first_name || ' ' || sh.last_name), ''), 'Schütze')
+		FROM starters st JOIN shooters sh ON sh.id = st.shooter_id
+		WHERE st.event_id = $1::uuid AND st.shooter_id = $2::uuid
+		  AND st.discipline_id IS NOT DISTINCT FROM NULLIF($3,'')::uuid
+		LIMIT 1`, eventID, shooterID, disciplineID).Scan(&name)
+	if err == nil {
+		return "", &wrapErr{msg: name + " ist in dieser Disziplin bereits als Starter eingetragen", inner: ErrStarterExists}
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
 	var id string
-	err := s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO starters (event_id, shooter_id, discipline_id, team_id, start_no, role)
 		VALUES ($1, $2, NULLIF($3,'')::uuid, NULLIF($4,'')::uuid, NULLIF($5,''), $6)
 		ON CONFLICT (event_id, shooter_id, discipline_id, start_time) DO NOTHING
 		RETURNING id`,
 		eventID, shooterID, disciplineID, teamID, startNo, role,
 	).Scan(&id)
-	if err != nil && err.Error() == "no rows in result set" {
-		return "", errors.New("Schütze ist bereits eingetragen")
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", &wrapErr{msg: "Schütze ist bereits eingetragen", inner: ErrStarterExists}
 	}
-	return id, err
+	if err != nil {
+		return "", err
+	}
+	return id, tx.Commit(ctx)
 }
+
+// ErrStarterExists: Starter (Schuetze + Disziplin) im Wettkampf schon vorhanden.
+var ErrStarterExists = errors.New("Schütze ist bereits als Starter eingetragen")
 
 // SetStarterPair: Paarung eines Starters (nil = keine). Ist die Paarung in
 // seiner Mannschaft schon vergeben, wird sie dort vorher geloest - so laesst

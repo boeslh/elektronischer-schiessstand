@@ -38,6 +38,11 @@ GO_VERSION="1.26.4"
 #   (vorhandene Konfigurationsdateien bleiben), die Datenbank mit den
 #   Vorgaben eingerichtet.
 #   Beispiel Komplettinstallation ohne Rueckfragen: sudo ./install.sh -all -y
+# -nginx / --nginx: https-Zugang einrichten (nginx mit eigener
+#   Zertifizierungsstelle, siehe nginx-einrichten.sh): alles über 80/443,
+#   Stand-PCs unter /standNN/, /preisanzeige/, /wertmaschine/. Mit
+#   -all immer dabei; ein bestehender Zugang wird bei jedem Lauf (auch
+#   --auto-update) an die installierten Dienste angepasst.
 # -dbpass PASSWORT / --dbpass PASSWORT: Passwort der Datenbankrolle
 #   'schiessstand' ohne Rueckfrage setzen - bei einer bestehenden Anlage
 #   auch zum Aendern (PostgreSQL, server.env, Preisanzeige- und Stand-PC-
@@ -47,12 +52,14 @@ INSTALL_ALL=false
 ASSUME_YES=false
 CLI_USER=""
 CLI_DBPASS=""
+CLI_NGINX=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --auto-update) AUTO_UPDATE=true; shift ;;
     --user)        CLI_USER="$2"; shift 2 ;;
     -all|--all)    INSTALL_ALL=true; shift ;;
     -y|--yes)      ASSUME_YES=true; shift ;;
+    -nginx|--nginx) CLI_NGINX=true; shift ;;
     -dbpass|--dbpass)
                    CLI_DBPASS="${2:-}"; shift 2 || { echo "-dbpass braucht ein Passwort" >&2; exit 1; } ;;
     -h|--help)     sed -n '3,20p;/^# --auto-update/,/^AUTO_UPDATE=/{/^AUTO_UPDATE=/!p}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -761,6 +768,26 @@ if ! $AUTO_UPDATE && [[ -x "${SCRIPT_DIR}/netzwerk-umstellen.sh" ]] \
       || echo "    WARNUNG: Netzwerk-Umstellung nicht durchgeführt – später mit sudo ${SCRIPT_DIR}/netzwerk-umstellen.sh"
   else
     echo "    Unverändert. Später möglich mit: sudo ${SCRIPT_DIR}/netzwerk-umstellen.sh"
+  fi
+fi
+
+# ── https-Zugang (nginx) ─────────────────────────────────────────────────────
+# Nach der Netzwerk-Umstellung, damit das Zertifikat die neue Adresse
+# enthält (sonst holt das der tägliche Timer nach). Bestehender Zugang:
+# immer an die installierten Dienste anpassen, auch beim automatischen Update.
+if [[ -x "${SCRIPT_DIR}/nginx-einrichten.sh" ]]; then
+  NGINX_DA=false
+  [[ -f /etc/nginx/sites-available/schiessstand ]] && NGINX_DA=true
+  NGINX_JA=false
+  if $NGINX_DA || $CLI_NGINX || { $INSTALL_ALL && ! $AUTO_UPDATE; }; then
+    NGINX_JA=true
+  elif ! $AUTO_UPDATE && ! $ASSUME_YES; then
+    ask_yn "https-Zugang (nginx, selbst signierte Zertifikate) einrichten?" "n" && NGINX_JA=true || true
+  fi
+  if $NGINX_JA; then
+    section "https-Zugang (nginx)"
+    "${SCRIPT_DIR}/nginx-einrichten.sh" \
+      || echo "    WARNUNG: https-Zugang nicht eingerichtet – später mit sudo ${SCRIPT_DIR}/nginx-einrichten.sh"
   fi
 fi
 

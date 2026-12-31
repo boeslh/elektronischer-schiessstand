@@ -13,12 +13,12 @@ und die Apps.
 | [5. Vereinsabend](05-vereinsabend.md) | Reiter Vereinsabend: Tagesergebnisse, Tages- und Saisonwertung mit Einzelergebnissen, Anwesenheit, Meyton-Import |
 | [6. Ergebnisse, Wettkämpfe und Anzeigen](06-ergebnisse.md) | Ergebnisliste, Trefferbild, PDF, Wettkämpfe (Rundenwettkampf, Paarungen, Stechschüsse, Schießzeit), Auswertung, Anzeigebildschirme |
 | [7. Technik und Kalibrierung](07-technik.md) | Simulator, Zonen- und Foto-Kalibrierung, Bandkontrolle, Gerätekonfiguration, Adapter-Anbindung, Wertmaschine |
-| [8. Systemverwaltung](08-verwaltung.md) | Einstellungen, Benutzerverwaltung, Import/Export, Update und Firmware, Archiv, Entwicklung |
+| [8. Systemverwaltung](08-verwaltung.md) | Einstellungen, Benutzerverwaltung, Import/Export, Update und Firmware, Zertifikatsverwaltung, Archiv, Entwicklung |
 | [9. Apps](09-apps.md) | Standanzeige-App (Android) mit eingebautem Stand-PC, App „My Shootings“ |
 | [10. Kommunikation der Komponenten](10-kommunikation.md) | Ports, Datenbankzugriffe, Kommunikation eines Stands (ESP32, Stand-PC, Server), Auslösen von Aktionen, Datenflüsse, Absicherung; Diagramm auch als draw.io-Datei |
 | [11. Online-Anzeige im Internet](11-online.md) | Preisschießen und Rundenwettkämpfe mehrerer Vereine im Internet: Einrichtung, übertragene Daten, Verwaltung, Sicherheit |
 | [12. Spiele](12-spiele.md) | Spiele für bis zu 8 Schützen, der Schuss ersetzt den Würfel: Schlammrennen, Pferderennen, Fuchsjagd, Ringkampf, Tauziehen, Turmbau, Spielscheibe; Anzeige am Stand und auf dem Bildschirm |
-| [13. Installation](13-installation.md) | Voraussetzungen und Pakete, install.sh, Dienste und Ports nach der Installation, Firmware aufspielen, Messplatine per USB einrichten, Stände über WLAN, Serial-to-Ethernet-Adapter oder USB |
+| [13. Installation](13-installation.md) | Voraussetzungen und Pakete, install.sh, Dienste und Ports nach der Installation, https-Zugang (nginx), Firmware aufspielen, Messplatine per USB einrichten, Stände über WLAN, Serial-to-Ethernet-Adapter oder USB |
 | [14. Meisterschaften](14-meisterschaften.md) | Vereins- bis Bundesmeisterschaften: Import aus dem Planungsprogramm, Durchgänge und Stände planen und ändern, Stände belegen, Mannschaften, Ergebnislisten mit Gleichstandsregel als PDF und XML, Einzel- und Mannschaftsurkunden mit Vorlagen
 
 ## Hinweise

@@ -38,6 +38,7 @@ func init() {
 }
 
 type siteHandler struct {
+	prefix             string // Pfad-Präfix hinter nginx (z.B. "/preisanzeige"), sonst ""
 	pool               *pgxpool.Pool
 	preisschiessenID   string
 	preisschiessenName string
@@ -52,7 +53,7 @@ type sidebarItem struct {
 // Preisschießens (siehe registerSiteRoutes) - ein laufender Prozess bedient
 // beliebig viele Preisschießen gleichzeitig, ausgewählt über {psid} im Pfad,
 // nicht mehr über eine feste Konfiguration wie früher.
-func (h *siteHandler) base() string { return "/ps/" + h.preisschiessenID }
+func (h *siteHandler) base() string { return h.prefix + "/ps/" + h.preisschiessenID }
 
 // withPS löst {psid} aus dem Pfad zu einem siteHandler für genau dieses
 // Preisschießen auf (Name wird für Titel/Kopfzeile einmal geladen) und
@@ -68,7 +69,7 @@ func withPS(pool *pgxpool.Pool, fn func(*siteHandler, http.ResponseWriter, *http
 			http.NotFound(w, r)
 			return
 		}
-		fn(&siteHandler{pool: pool, preisschiessenID: psID, preisschiessenName: name}, w, r)
+		fn(&siteHandler{prefix: fwdPrefix(r), pool: pool, preisschiessenID: psID, preisschiessenName: name}, w, r)
 	}
 }
 
@@ -140,8 +141,8 @@ func handlePicker(pool *pgxpool.Pool) http.HandlerFunc {
 			if active {
 				status = "Aktiv"
 			}
-			fmt.Fprintf(&b, `<tr><td><a href="/ps/%s/">%s</a></td><td>%s</td><td class="num">%d</td><td>%s</td></tr>`,
-				id, html.EscapeString(name), html.EscapeString(zeitraum), teilnehmer, status)
+			fmt.Fprintf(&b, `<tr><td><a href="%s/ps/%s/">%s</a></td><td>%s</td><td class="num">%d</td><td>%s</td></tr>`,
+				fwdPrefix(r), id, html.EscapeString(name), html.EscapeString(zeitraum), teilnehmer, status)
 		}
 		fmt.Fprint(&b, `</tbody></table>`)
 		if !any {
@@ -174,6 +175,7 @@ func handleAktuellRedirect(pool *pgxpool.Pool) http.HandlerFunc {
 			http.Error(w, "Kein Preisschießen ist aktuell als \"Aktuell\" markiert.", http.StatusNotFound)
 			return
 		}
+		// Präfix hinter nginx ergänzt proxy_redirect
 		target := "/ps/" + id + strings.TrimPrefix(r.URL.Path, "/ps/aktuell")
 		if r.URL.RawQuery != "" {
 			target += "?" + r.URL.RawQuery
@@ -275,13 +277,13 @@ func (h *siteHandler) renderLayout(w http.ResponseWriter, ctx context.Context, t
 	fmt.Fprintf(w, `<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>%s – %s</title><style>%s%s</style></head><body>
-<div class="header"><a href="/" style="font-size:.8em;color:#004080;text-decoration:none;margin-right:14px">&#8592; Alle Preisschießen</a><h1>%s</h1></div>
+<div class="header"><a href="%s/" style="font-size:.8em;color:#004080;text-decoration:none;margin-right:14px">&#8592; Alle Preisschießen</a><h1>%s</h1></div>
 <div class="layout">
 <div class="sidebar">
 <table class="liste"><thead><tr><th>Listen</th></tr></thead><tbody>
 <tr%s><td><a href="%s/">Startseite</a></td></tr>`,
 		html.EscapeString(title), html.EscapeString(h.preisschiessenName), siteCSS, colorOverrideCSS(farben),
-		html.EscapeString(h.preisschiessenName),
+		h.prefix, html.EscapeString(h.preisschiessenName),
 		activeRowAttr(activeKey == "home"), h.base())
 	for _, it := range sidebar {
 		href := h.base() + "/liste/" + url.PathEscape(it.Key)

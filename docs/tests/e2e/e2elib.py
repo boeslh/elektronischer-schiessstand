@@ -8,12 +8,23 @@ Laeuft gegen die ECHTE Installation auf diesem Rechner:
   - Preisanzeige  http://127.0.0.1:8091
   - Datenbank     DSN aus /etc/schiessstand/*.env (nur lesend fuer Pruefungen)
 
+E2E_ZUGANG=https schickt alle Aufrufe ueber den https-Zugang (nginx,
+nginx-einrichten.sh): Server https://127.0.0.1/, Stand N
+https://127.0.0.1/standNN, Preisanzeige https://127.0.0.1/preisanzeige.
+Das Zertifikat wird gegen die CA der Anlage geprueft (TLS_CA).
+
 Testdaten tragen das Praefix "E2E" (Schuetzen, Verein, Wettkaempfe ...).
 """
-import json, os, re, subprocess, sys, time, glob, threading, urllib.request, urllib.error, http.cookiejar, uuid
+import json, os, re, ssl, subprocess, sys, time, glob, threading, urllib.request, urllib.error, http.cookiejar, uuid
 
-SERVER = os.environ.get("E2E_SERVER", "http://127.0.0.1:8090")
-ANZEIGE = os.environ.get("E2E_ANZEIGE", "http://127.0.0.1:8091")
+TLS_CA = os.environ.get("E2E_CA", "/etc/schiessstand/tls/ca.crt")
+HTTPS = os.environ.get("E2E_ZUGANG", "http") == "https"
+HTTPS_HOST = os.environ.get("E2E_HTTPS_HOST", "127.0.0.1")
+if HTTPS:
+    # alle urllib-Aufrufe (auch in den Szenarien) pruefen gegen die Anlagen-CA
+    ssl._create_default_https_context = lambda *a, **k: ssl.create_default_context(cafile=TLS_CA)
+SERVER = os.environ.get("E2E_SERVER", f"https://{HTTPS_HOST}" if HTTPS else "http://127.0.0.1:8090")
+ANZEIGE = os.environ.get("E2E_ANZEIGE", f"https://{HTTPS_HOST}/preisanzeige" if HTTPS else "http://127.0.0.1:8091")
 ADMIN_PW = os.environ.get("E2E_ADMIN_PW", "Admin")
 PREFIX = "E2E"
 
@@ -95,7 +106,22 @@ class ApiError(Exception):
 # ── Stand-PC ────────────────────────────────────────────────────────────
 
 def standpc(lane):
+    if HTTPS:
+        return f"https://{HTTPS_HOST}/stand{lane:02d}"
     return f"http://127.0.0.1:{9000 + lane}"
+
+
+def zugang():
+    """Text fuer Berichte: ueber welchen Zugang getestet wurde."""
+    return "https über nginx (" + SERVER + ")" if HTTPS else "http direkt (Ports 8090/90NN/8091)"
+
+
+def browser_context(browser, **kw):
+    """Playwright-Kontext; bei https wird das (selbst signierte) Zertifikat
+    akzeptiert - die Pruefung gegen die CA uebernimmt urllib."""
+    if HTTPS:
+        kw.setdefault("ignore_https_errors", True)
+    return browser.new_context(**kw)
 
 
 def sp_get(lane, path="/status"):
@@ -168,6 +194,8 @@ def parallel(fns):
 
 class Report:
     def __init__(self, title):
+        if HTTPS:
+            title += " – über https/nginx"
         self.title, self.rows, self.t0 = title, [], time.time()
 
     def check(self, name, ok, detail=""):

@@ -13,7 +13,6 @@ package main
 // Auftraege weg (kurzlebig, die Oberflaeche zeigt das).
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -65,6 +64,9 @@ type laneLinkRequest struct {
 func (q *laneLinkRequest) dialMatches(rep *LaneLinkReport) bool {
 	return q.TCPDial == nil || *q.TCPDial == rep.TCPDial
 }
+
+// linkResultOKShow: so lange zeigt die Stand-Tabelle "✓ übernommen".
+const linkResultOKShow = 8 * time.Second
 
 type laneLinkResult struct {
 	OK  bool      `json:"ok"`
@@ -188,7 +190,8 @@ func (a *APIServer) listLaneLinks(w http.ResponseWriter, r *http.Request) (any, 
 			c := *q
 			rw.Request = &c
 		}
-		if s, ok := a.links.res[ln.LaneNo]; ok {
+		// Erfolg nur kurz anzeigen, Fehler bleiben bis zum naechsten Auftrag stehen
+		if s, ok := a.links.res[ln.LaneNo]; ok && (!s.OK || time.Since(s.At) < linkResultOKShow) {
 			c := s
 			rw.Result = &c
 		}
@@ -206,7 +209,7 @@ func (a *APIServer) putLaneLink(w http.ResponseWriter, r *http.Request) (any, er
 	}
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	body, err := decodeBody[struct {
 		Transport   string  `json:"transport"`
@@ -260,7 +263,7 @@ func (a *APIServer) deleteLaneLink(w http.ResponseWriter, r *http.Request) (any,
 	}
 	no, err := strconv.Atoi(r.PathValue("no"))
 	if err != nil {
-		return nil, errors.New("ungueltige Standnummer")
+		return nil, errBadRequest("ungueltige Standnummer")
 	}
 	a.links.mu.Lock()
 	delete(a.links.req, no)

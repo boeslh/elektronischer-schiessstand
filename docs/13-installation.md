@@ -91,7 +91,8 @@ weiß. **Enter** übernimmt jeweils die Vorgabe in eckigen Klammern.
 
 | Option | Wirkung |
 |---|---|
-| `-all` | alle Komponenten installieren (Server, Stand-PC, Preisanzeige, Wertmaschine) und, falls connman das Netzwerk verwaltet, auf NetworkManager umstellen |
+| `-all` | alle Komponenten installieren (Server, Stand-PC, Preisanzeige, Wertmaschine), den [https-Zugang](#https-zugang-nginx) einrichten und, falls connman das Netzwerk verwaltet, auf NetworkManager umstellen |
+| `-nginx` | [https-Zugang](#https-zugang-nginx) mit nginx einrichten (ohne `-all` sonst Rückfrage, Vorgabe nein; bei `-y` ohne `-all` nicht) |
 | `-y` | keine Rückfragen, überall die Vorgabe. Ein neu angelegter Systembenutzer bekommt dabei kein Passwort (später `sudo passwd <Benutzer>`); Pakete werden ohne Rückfragen installiert (vorhandene Konfigurationsdateien bleiben), die Datenbank mit den Vorgaben eingerichtet (zufälliges Passwort der Datenbankrolle); die Netzwerk-Umstellung (nur mit `-all`) setzt die statische Adresse **192.168.9.3/24**, Gateway und DNS **192.168.9.1** |
 | `--user <Name>` | Systembenutzer der Dienste ohne Rückfrage |
 | `-dbpass <Passwort>` | Passwort der Datenbankrolle `schiessstand` ohne Rückfrage setzen (sonst Rückfrage mit zufälligem Vorschlag). Erlaubt: Buchstaben, Ziffern und `. _ ~ -`, mindestens 8 Zeichen. Bei einer bestehenden Anlage ändert ein erneuter Aufruf mit `-dbpass` das Passwort in PostgreSQL, in `/etc/schiessstand/server.env` und in den Preisanzeige- und Stand-PC-Konfigurationen dieses Rechners |
@@ -123,7 +124,10 @@ die Aufgaben mit root-Rechten für den Server erledigen:
 - `schiessstand-update.path` – Updates aus der
   [Update-Kachel](08-verwaltung.md#update),
 - `schiessstand-lanectl.path` – lokale Stand-PC-Dienste beim
-  [Hinzufügen und Löschen von Ständen](08-verwaltung.md#stände-hinzufügen-und-löschen).
+  [Hinzufügen und Löschen von Ständen](08-verwaltung.md#stände-hinzufügen-und-löschen),
+- mit https-Zugang zusätzlich `schiessstand-tlsctl.path` (Aufträge der
+  [Zertifikatsverwaltung](08-verwaltung.md#zertifikatsverwaltung)) und
+  `schiessstand-tls-renew.timer` (tägliche Zertifikatsprüfung).
 
 **Schlüssel:** Beim ersten Server-Lauf erzeugt das Skript den
 [Stand-PC-Schlüssel](10-kommunikation.md#stand-pc-schlüssel)
@@ -248,6 +252,58 @@ curl -s http://localhost:8090/api/lanes | head -c 200
 
 Eine Übersicht aller Verbindungen zeigt das Diagramm in
 [Kapitel 10](10-kommunikation.md) (auch als `docs/kommunikation.drawio`).
+
+### https-Zugang (nginx)
+
+Optional stellt nginx die Oberflächen zusätzlich verschlüsselt bereit
+(`sudo ./install.sh -nginx`, bei `-all` immer, oder einzeln
+`sudo ./nginx-einrichten.sh`). Die bisherigen http-Ports bleiben
+unverändert – Stand-PCs, Messplatinen, Wertmaschine und Apps sprechen
+weiter direkt miteinander, nginx ist nur ein zusätzlicher Zugang für
+Browser.
+
+nginx belegt nur die Ports **443** (https) und **80** (http, ohne
+Umleitung auf https); die Dienste unterscheiden sich am Pfad:
+
+| Dienst | Adresse | leitet weiter auf |
+|---|---|---|
+| Server | `https://192.168.9.2/` | 8090 |
+| Stand-PC Stand N | `https://192.168.9.2/stand01/` … `/stand19/` (zweistellig; `/stand3` wird auf `/stand03/` umgeleitet) | 9000 + N |
+| Preisanzeige | `https://192.168.9.2/preisanzeige/` | 8091 |
+| Wertmaschine 1, 2, … | `/wertmaschine/`, `/wertmaschine2/`, … | 8092, 8093, … |
+
+Die Oberflächen von Stand-PC und Wertmaschine verwenden relative Adressen
+und laufen so unter dem Pfad wie direkt am Port; die Preisanzeige erhält
+ihr Präfix von nginx (`X-Forwarded-Prefix`). Die Admin-Anmeldung am
+Stand-PC gilt nur für den jeweiligen Stand (Cookie-Pfad `/standNN/admin`).
+
+**Zertifikate** (`/etc/schiessstand/tls`): Das Skript legt eine eigene
+Zertifizierungsstelle der Anlage an (CA, 10 Jahre gültig) und stellt damit
+das Server-Zertifikat aus (825 Tage, der Höchstwert für Apple-Geräte). Es
+gilt für den Rechnernamen, `localhost` und alle IPv4-Adressen des Rechners.
+Ein täglicher Timer stellt es 60 Tage vor Ablauf oder nach einer
+Adressänderung neu aus; die CA bleibt dabei gleich. Laufzeiten, Erneuern
+und Download: Kachel [Zertifikatsverwaltung](08-verwaltung.md#zertifikatsverwaltung).
+
+**Browser und selbst signierte Zertifikate:** Ohne installierte CA zeigt
+jeder Browser zunächst eine ganzseitige Warnung (Chrome/Edge: „Dies ist
+keine sichere Verbindung“ → Erweitert → Weiter; Firefox: „Risiko
+akzeptieren“, wird dauerhaft gemerkt; Safari: „Details → Website
+besuchen“). Da alle Dienste unter derselben Adresse laufen, genügt das
+einmal pro Gerät (Chrome/Edge fragen nach einiger Zeit erneut). Bequemer
+und ohne Warnung: das CA-Zertifikat einmal auf jedem Gerät installieren:
+`http://192.168.9.2/ca.crt` (Anleitungen je Gerät in der
+Zertifikatsverwaltung). Die Android-Apps vertrauen von Haus aus keiner selbst
+installierten CA und nutzen weiter die http-Adressen.
+
+Neue Stände bekommen ihren Pfad beim
+[Hinzufügen](08-verwaltung.md#stände-hinzufügen-und-löschen) automatisch,
+ebenso bei jedem Update. Weitere Aufrufe: `sudo ./nginx-einrichten.sh
+--refresh` (Konfiguration neu erzeugen), `--dry-run` (nur anzeigen),
+`--remove` (Weiterleitungen entfernen, Zertifikate bleiben).
+
+Hinter nginx steht im [Protokoll](08-verwaltung.md#protokoll) weiterhin die
+Adresse des Geräts (`X-Real-IP`, nur bei Anfragen von nginx ausgewertet).
 
 ### Erste Schritte in der Oberfläche
 
@@ -550,6 +606,7 @@ wird nur auf den Mini-PC kopiert:
 ```bash
 sudo ./install-kiosk.sh --stand 3                         # http://192.168.9.2:9003
 sudo ./install-kiosk.sh --stand 3 --server 192.168.9.2
+sudo ./install-kiosk.sh --stand 3 --https                 # https://192.168.9.2/stand03/
 sudo ./install-kiosk.sh --url http://192.168.9.2:9003     # Adresse direkt
 sudo reboot
 ```
@@ -565,6 +622,11 @@ Was das Skript einrichtet:
   später hochfahren), und nach einem Absturz von selbst neu.
 - Ist ein Desktop installiert, startet der Rechner künftig ohne
   grafische Anmeldung.
+- Mit `--https` (bzw. einer `https://`-Adresse) holt das Skript das
+  CA-Zertifikat vom Server (`http://<server>/ca.crt`) und installiert es für
+  Chromium und das System – die Anzeige läuft dann ohne Zertifikatswarnung.
+  Nach einem [Erneuern der CA](08-verwaltung.md#zertifikatsverwaltung) das
+  Skript erneut aufrufen.
 
 Die Adresse steht in `/etc/schiessstand-kiosk.conf` und kann dort geändert
 werden (wirkt nach Neustart). Zur Wartung öffnet **Strg+Alt+F2** eine

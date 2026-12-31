@@ -15,7 +15,7 @@
   header a{color:var(--dim);text-decoration:none;font-size:13px}
   header a:hover{color:var(--text)}
   header h1{font-size:20px;font-weight:700}
-  main{flex:1;padding:32px 24px;max-width:1000px;width:100%}
+  main{flex:1;padding:32px 24px;max-width:1200px;width:100%}
 
   .section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:24px;margin-bottom:20px}
   .setup-help{margin-top:16px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;font-size:13px;color:var(--dim)}
@@ -73,7 +73,7 @@
   .mr select,.mr input{background:#0e1218;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:5px 7px;font-size:12px}
   .mr select:disabled,.mr input:disabled,.mr button:disabled{opacity:.4;cursor:default}
   .mr .btn-sec{background:none;border:1px solid var(--line);color:var(--text)}
-  .l-st{font-size:12px;margin-top:3px}
+  .l-st{font-size:12px;margin-left:4px}
   .l-st:empty{display:none}
   #cs-dlg{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:18px 20px;width:860px;max-width:94vw;max-height:88vh}
   .st-table .cs-btn{padding:4px 10px;font-size:12px;background:none;border:1px solid var(--line);border-radius:6px;color:var(--text);margin-right:4px;cursor:pointer}
@@ -81,6 +81,21 @@
   #cs-dlg{margin:auto}
   #cs-dlg .btn-sec{background:none;border:1px solid var(--line);color:var(--text)}
   #cs-dlg::backdrop{background:rgba(0,0,0,.6)}
+  #gt-dlg{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:18px 20px;width:860px;max-width:94vw;max-height:90vh;margin:auto}
+  #gt-dlg::backdrop{background:rgba(0,0,0,.6)}
+  #gt-dlg .btn-sec{background:none;border:1px solid var(--line);color:var(--text)}
+  #gt-dlg .cs-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  #gt-dlg h3{font-size:15px;flex:1}
+  #gt-teile{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+  #gt-teile .btn-save{padding:5px 10px;font-size:12px}
+  #gt-schritt{font-size:13px;margin-bottom:8px;min-height:18px}
+  #gt-sens{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+  #gt-sens span{font-size:12px;padding:3px 8px;border-radius:12px;border:1px solid var(--line);color:var(--dim)}
+  #gt-sens span.hit{border-color:var(--acc);color:var(--acc)}
+  #gt-log{font-family:monospace;font-size:12px;background:#0d1116;border:1px solid var(--line);border-radius:6px;
+    padding:8px 10px;height:46vh;overflow:auto;white-space:pre-wrap}
+  #gt-log .ok{color:var(--acc)} #gt-log .fehler{color:var(--err)} #gt-log .warn{color:var(--warn,#ffb347)}
+  #gt-log .schritt{color:#7fb3ff;font-weight:600;margin-top:4px} #gt-log .sensor{color:#e6c07b}
   #cs-dlg .cs-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
   #cs-dlg h3{font-size:15px;flex:1}
   #cs-dlg table{width:100%;border-collapse:collapse;font-size:12px}
@@ -493,6 +508,27 @@ printf '\002L\rD11\r1211000002000200TEST\rE\r' | lp -d Etiketten -o raw</pre>
   </div>
 
 </main>
+<dialog id="gt-dlg">
+  <div class="cs-head"><h3 id="gt-title">Gerätetest</h3>
+    <label style="font-size:12px;color:var(--dim)">Sensorphase <input id="gt-sek" type="number" min="5" max="300" value="30" style="width:56px"> s</label>
+    <button class="btn-save btn-sec" id="gt-stop" onclick="gtStop()" style="display:none">Abbrechen</button>
+    <button class="btn-save btn-sec" onclick="gtClose()">Schließen</button></div>
+  <div id="gt-teile">
+    <button class="btn-save gt-st" onclick="gtStart([])" title="Alle Teile nacheinander">Alle Tests</button>
+    <button class="btn-save btn-sec gt-st" onclick="gtStart(['licht'])" title="2× Licht aus / an (je 1 s)">Licht</button>
+    <button class="btn-save btn-sec gt-st" onclick="gtStart(['vorschub'])" title="2× Papiervorschub um den eingestellten Wert (Abstand 4 s)">Vorschub</button>
+    <button class="btn-save btn-sec gt-st" onclick="gtStart(['servo'])" title="2× Scheibenwechsler LG / LP (Abstand 4 s)">Umschalten LG/LP</button>
+    <button class="btn-save btn-sec gt-st" onclick="gtStart(['sensoren'])" title="Mikrofone, Piezo und Frontplatte antippen (Sensorphase)">Mikrofone &amp; Piezo</button>
+    <button class="btn-save btn-sec gt-st" onclick="gtStart(['temperatur'])" title="Temperatur / Luftfeuchte des Temperatursensors">Temperatur</button>
+  </div>
+  <div style="font-size:12px;color:var(--dim);margin-bottom:8px">Über die eingestellte Anbindung des Messrahmens. <b>Alle Tests</b>: 2× Licht aus/an, 2× Papiervorschub,
+    2× Scheibenwechsler LG/LP, Temperatur, danach Mikrofone, Piezo und Frontplatte antippen; die anderen Knöpfe testen nur den einen Teil.
+    Die Firmware steht dabei im Sensor-Testmodus – Antippen erzeugt keinen Schuss.</div>
+  <div id="gt-schritt"></div>
+  <div id="gt-sens"></div>
+  <div id="gt-log"></div>
+</dialog>
+
 <dialog id="cs-dlg">
   <div class="cs-head"><h3 id="cs-title"></h3><button class="btn-save btn-sec" onclick="document.getElementById('cs-dlg').close()">Schließen</button></div>
   <div id="cs-body"></div>
@@ -1017,6 +1053,7 @@ function stRender(lanes, adm, links) {
               <button class="btn-save u-go" style="display:none" onclick="saveSingleURL(${no})">Speichern</button></div></td>
           <td class="st-adm st-dienst"></td><td class="st-adm st-sess" style="color:var(--dim)"></td>
           <td class="st-adm nw" style="text-align:right">
+            <button class="btn-save btn-sec cs-btn gt-btn" onclick="gtOpen(${no})" title="Verkabelung testen: Licht, Papiervorschub, Scheibenwechsler, Temperatur, Mikrofone/Piezo – alles oder einzeln">Test</button>
             <button class="btn-save btn-sec cs-btn cs-save" onclick="csSave(${no})" title="Konfiguration jetzt vom Messrahmen auslesen und beim Server speichern">Konfig sichern</button>
             <button class="btn-save btn-sec cs-btn cs-list" onclick="csOpen(${no})" title="Gespeicherte Konfigurationen dieses Stands ansehen">Gesichert</button>
             <button class="la-del" onclick="laDelete(${no})">Löschen</button></td>
@@ -1030,7 +1067,7 @@ function stRender(lanes, adm, links) {
             <input type="text" class="l-d" placeholder="Anwahl 192.168.9.${20 + no}:1000" style="width:170px" oninput="linkEdit(${no})"
               title="Nur WLAN-Server-Modus (Firmware ab 4.30.0, TCPMODE=SERVER): IP:Port des Messrahmens, der Stand-PC verbindet sich dorthin. Leer = Messrahmen verbindet sich selbst zum Stand-PC.">
             <button class="btn-save l-go" onclick="linkApply(${no})" title="Auftrag an den Stand-PC: Konfiguration schreiben und neu starten">Setzen</button>
-          </div><div class="l-st"></div></td></tr>`;
+            <div class="l-st"></div></div></td></tr>`;
       if (prev) prev.after(tb); else table.querySelector('thead').after(tb);
     } else if (prev ? prev.nextElementSibling !== tb : table.querySelector('thead').nextElementSibling !== tb) {
       if (prev) prev.after(tb); else table.querySelector('thead').after(tb);
@@ -1066,6 +1103,10 @@ function stRender(lanes, adm, links) {
     const nCs = csCount.get(no) || 0;
     tb.querySelector('.cs-list').textContent = nCs ? `Gesichert (${nCs})` : 'Gesichert';
     tb.querySelector('.cs-list').disabled = !nCs;
+    const gtBtn = tb.querySelector('.gt-btn');
+    gtBtn.disabled = !l.standpc_url || !(row && row.online);
+    gtBtn.title = !l.standpc_url ? 'Keine Stand-PC-Adresse' : !(row && row.online) ? 'Stand-PC nicht verbunden'
+      : 'Verkabelung testen: Licht, Papiervorschub, Scheibenwechsler, Temperatur, Mikrofone/Piezo';
     const csBtn = tb.querySelector('.cs-save');
     csBtn.disabled = !row || !row.online || l.frame === 'none' || csBusy.has(no);
     csBtn.title = l.frame === 'none' ? 'Kein Messrahmen verbunden' : 'Konfiguration jetzt vom Messrahmen auslesen und beim Server speichern';
@@ -1291,6 +1332,76 @@ async function csSave(no) {
     stRefresh();
   }
 }
+// ── Gerätetest (Verkabelung eines Stands, standpc/geraetetest.go) ──
+let gtLane = 0, gtN = 0, gtTimer = null;
+function gtOpen(no) {
+  gtLane = no; gtN = 0;
+  document.getElementById('gt-title').textContent = `Gerätetest – Stand ${no}`;
+  document.getElementById('gt-log').innerHTML = '';
+  document.getElementById('gt-sens').innerHTML = '';
+  document.getElementById('gt-schritt').textContent = '';
+  const dlg = document.getElementById('gt-dlg');
+  if (!dlg.open) dlg.showModal();
+  gtPoll();   // laufenden bzw. letzten Test anzeigen
+}
+function gtClose() {
+  clearTimeout(gtTimer); gtTimer = null;
+  document.getElementById('gt-dlg').close();
+}
+async function gtStart(teile) {
+  const sek = Math.max(5, Math.min(300, +document.getElementById('gt-sek').value || 30));
+  document.getElementById('gt-log').innerHTML = ''; gtN = 0;
+  try {
+    const r = await fetch(`/api/lanes/${gtLane}/geraetetest`, { method: 'POST',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ sensor_s: sek, teile }) });
+    if (!r.ok) { gtLine({art: 'fehler', t: 0, text: await csErr(r)}); return; }
+    gtShow(await r.json());
+  } catch (e) { gtLine({art: 'fehler', t: 0, text: e.message}); return; }
+  gtSchedule();
+}
+async function gtStop() {
+  try { await fetch(`/api/lanes/${gtLane}/geraetetest/stop`, { method: 'POST' }); } catch (e) {}
+}
+function gtSchedule() { clearTimeout(gtTimer); gtTimer = setTimeout(gtPoll, 500); }
+async function gtPoll() {
+  if (!document.getElementById('gt-dlg').open) return;
+  try {
+    const r = await fetch(`/api/lanes/${gtLane}/geraetetest?ab=${gtN}`);
+    if (!r.ok) { document.getElementById('gt-schritt').innerHTML = `<span style="color:var(--err)">${esc(await csErr(r))}</span>`; gtButtons(false); return; }
+    const d = await r.json();
+    gtShow(d);
+    if (d.laeuft) gtSchedule();
+  } catch (e) { gtSchedule(); }
+}
+function gtButtons(laeuft) {
+  document.querySelectorAll('#gt-dlg .gt-st').forEach(b => b.disabled = laeuft);
+  document.getElementById('gt-stop').style.display = laeuft ? '' : 'none';
+  document.getElementById('gt-sek').disabled = laeuft;
+}
+function gtLine(e) {
+  const log = document.getElementById('gt-log');
+  const div = document.createElement('div');
+  div.className = e.art;
+  const sym = {ok: '✓ ', fehler: '✗ ', warn: '⚠ ', sensor: '◉ ', schritt: '▶ '}[e.art] || '  ';
+  div.textContent = `${e.t.toFixed(1).padStart(6)} s  ${sym}${e.text}`;
+  const unten = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  log.appendChild(div);
+  if (unten) log.scrollTop = log.scrollHeight;
+}
+function gtShow(d) {
+  gtButtons(d.laeuft);
+  (d.log || []).forEach(gtLine);
+  gtN = d.n || 0;
+  const erg = {ok: '<span style="color:var(--acc)">✓ Test abgeschlossen</span>', fehler: '<span style="color:var(--err)">✗ Test mit Fehlern beendet</span>',
+    abgebrochen: '<span style="color:var(--warn,#ffb347)">Test abgebrochen</span>'}[d.ergebnis];
+  document.getElementById('gt-schritt').innerHTML = d.laeuft ? `<b>${esc(d.schritt || '')}</b>`
+    : (erg || (gtN ? '' : '<span style="color:var(--dim)">Noch kein Test gelaufen.</span>'));
+  const mitSens = !d.teile || d.teile.includes('sensoren');
+  if (!mitSens) document.getElementById('gt-sens').innerHTML = '';
+  else if (d.sensoren && (d.laeuft || gtN)) document.getElementById('gt-sens').innerHTML = d.sensoren
+    .map(s => `<span class="${s.anzahl ? 'hit' : ''}">${esc(s.name)}${s.anzahl ? ' ×' + s.anzahl : ''}</span>`).join('');
+}
+
 async function csOpen(no, highlight) {
   csLane = no;
   const dlg = document.getElementById('cs-dlg');

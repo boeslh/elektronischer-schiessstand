@@ -31,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 )
@@ -246,6 +247,40 @@ type CommandManager struct {
 	mu      sync.Mutex
 	nextID  int
 	pending map[int]chan []byte
+
+	plainTap  func(string) // Klartextzeilen (SetPlainTap)
+	plainLast string       // zuletzt weitergereichte Zeile (Doppelte bei HYBRID)
+	plainAt   time.Time
+}
+
+const plainDupWindow = 500 * time.Millisecond
+
+// SetPlainTap: Empfaenger fuer Klartextzeilen der Firmware (keine JSON-
+// Telegramme, z.B. Sensor-Testmodus) - nil schaltet ab (geraetetest.go).
+func (c *CommandManager) SetPlainTap(f func(string)) {
+	c.mu.Lock()
+	c.plainTap = f
+	c.mu.Unlock()
+}
+
+// Plain reicht eine Klartextzeile an den Tap weiter (falls gesetzt).
+//
+// Bei HYBRID (WLAN + Adapter) kommt eine Testmodus-Zeile zweimal: als
+// Klartext ueber WLAN und als {"type":"test"} ueber den Adapter (Firmware
+// 4.31.0) - dieselbe Zeile innerhalb von plainDupWindow nur einmal.
+func (c *CommandManager) Plain(line []byte) {
+	txt := strings.TrimSpace(string(line))
+	c.mu.Lock()
+	f := c.plainTap
+	dup := txt == c.plainLast && time.Since(c.plainAt) < plainDupWindow
+	c.plainLast, c.plainAt = txt, time.Now()
+	c.mu.Unlock()
+	if dup || txt == "" {
+		return
+	}
+	if f != nil {
+		f(txt)
+	}
 }
 
 func NewCommandManager(link *DeviceLink) *CommandManager {

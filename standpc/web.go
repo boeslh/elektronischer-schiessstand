@@ -184,6 +184,9 @@ func (ws *WebServer) Run(ctx context.Context) {
 	mux.HandleFunc("PUT /api/font-sizes", ws.fromServer(ws.handlePutFontSizes))
 	mux.HandleFunc("PUT /api/admin-password-hash", ws.fromServer(ws.handlePutAdminPasswordHash))
 	mux.HandleFunc("GET /api/device-config", ws.fromServer(ws.handleDeviceConfigSnapshot))
+	mux.HandleFunc("POST /api/geraetetest", ws.fromServer(ws.handleGeraetetestStart))
+	mux.HandleFunc("GET /api/geraetetest", ws.fromServer(ws.handleGeraetetestGet))
+	mux.HandleFunc("POST /api/geraetetest/stop", ws.fromServer(ws.handleGeraetetestStop))
 	ws.registerAdminRoutes(mux)
 
 	srv := &http.Server{Addr: ws.cfg.HTTPListen, Handler: withPanicGuard(mux)}
