@@ -117,6 +117,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.Handle("GET /settings.js", http.FileServer(http.FS(webSub)))
 	mux.Handle("GET /role.js", http.FileServer(http.FS(webSub)))
 	mux.Handle("GET /glueck.js", http.FileServer(http.FS(webSub)))
+	mux.Handle("GET /qr-ergebnis.js", http.FileServer(http.FS(webSub)))
 	mux.Handle("GET /spiel.js", http.FileServer(http.FS(webSub)))
 	mux.HandleFunc("GET /events", a.live.HandleSSE)
 
@@ -439,6 +440,7 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /api/sessions/{id}/status", a.h(a.setSessionStatus))
 	mux.HandleFunc("GET /api/sessions/{id}/shots", a.h(a.sessionShots))
 	mux.HandleFunc("GET /api/sessions/{id}/pdf", a.getSessionPDF)
+	mux.HandleFunc("GET /api/sessions/{id}/qr.svg", a.getSessionQR)
 	mux.HandleFunc("POST /api/sessions/{id}/shots/{no}/annul", a.h(a.annulShot))
 	mux.HandleFunc("POST /api/sessions/{id}/shots/{no}/correct", a.h(a.correctShot))
 	mux.HandleFunc("DELETE /api/sessions/{id}/shots/{no}/correct", a.h(a.revertShotCorrection))

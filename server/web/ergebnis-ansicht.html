@@ -127,6 +127,9 @@
   <span id="dateLine"></span>
   <a id="bandLink" href="#" style="display:none;font-size:12px;color:var(--acc);text-decoration:none;border:1px solid var(--line);border-radius:5px;padding:3px 10px"
      title="Löcher auf dem Foto des Papierbands mit diesem Ergebnis vergleichen">Bandkontrolle</a>
+  <a id="pdfLink" href="#" target="_blank" style="display:none;font-size:12px;color:var(--acc);text-decoration:none;border:1px solid var(--line);border-radius:5px;padding:3px 10px" title="Ergebnis als PDF (mit QR-Code für die App)">📄 PDF</a>
+  <a id="qrLink" href="#" style="display:none;font-size:12px;color:var(--acc);text-decoration:none;border:1px solid var(--line);border-radius:5px;padding:3px 10px" title="QR-Code für die App „My Shootings“"
+     onclick="showResultQR(sessionID, [params.get('shooter'), params.get('discipline')].filter(Boolean).join(' – '));return false">📱 QR-Code</a>
 </header>
 
 <div class="panel" id="targetWrap">
@@ -268,6 +271,10 @@ async function init() {
     return;
   }
   buildZoomBar();
+  const pl = document.getElementById('pdfLink');
+  pl.href = '/api/sessions/' + encodeURIComponent(sessionID) + '/pdf';
+  pl.style.display = '';
+  document.getElementById('qrLink').style.display = '';
 
   let shots, geo;
   try {
@@ -836,6 +843,7 @@ window.addEventListener('schiessstand-role-ready', () => {
 });
 </script>
 <script src="/glueck.js"></script>
+<script src="/qr-ergebnis.js"></script>
 <script src="/role.js"></script>
 </body>
 </html>

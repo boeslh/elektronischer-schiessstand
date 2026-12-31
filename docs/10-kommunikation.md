@@ -281,7 +281,7 @@ sofort an den Server.
 | Server ↔ Browser | Verwaltung | Seiten, REST-API (JSON), Live-Schüsse per SSE, PDFs |
 | Preisanzeige → Browser | Anzeigen | fertige HTML-Seiten, bei Live-Anzeigen alle 3 s neue Inhalte (`?partial=1`) |
 | Wertmaschine → Server | Papierscheiben | Seriennummer der Scheibe, Schüsse mit Ring/Zehntel/Teiler; Abfrage von Konfiguration und Preisschießen |
-| Schützenanzeige → App „My Shootings“ | QR-Code (optisch) | bis zu 60 Schüsse mit Lage, Zehntel und Kopfdaten |
+| Schützenanzeige, Ergebnisseiten und Einzelergebnis-PDF → App „My Shootings“ | QR-Code (optisch) | bis zu 60 Schüsse mit Lage, Zehntel und Kopfdaten |
 | Server → Mailserver / Drucker | Ergebnisausgabe | Einzelergebnis als PDF |
 | Meyton-Datenbank → Server | Meyton-Import (nur lesen) | Scheiben einer Starterliste mit allen Einzelschüssen (Lage, Ring, Zehntel, Teiler, Zeit) |
 | Server → Online-Anzeige | Veröffentlichungen | Momentaufnahmen von Preisschießen (Ergebnislisten) und Rundenwettkämpfen (Starter, Ergebnisse, Treffer), siehe [Kapitel 11](11-online.md#was-wird-übertragen) |

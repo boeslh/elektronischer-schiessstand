@@ -70,7 +70,11 @@ das Tablet schicken.
 und auswerten. Ergebnisse dieser Anlage werden per QR-Code übernommen:
 
 1. Am Stand über 📤 → **QR-Code für die App** den Code anzeigen
-   (siehe [Ergebnis mitnehmen](02-standbetrieb.md#ergebnis-mitnehmen)).
+   (siehe [Ergebnis mitnehmen](02-standbetrieb.md#ergebnis-mitnehmen)),
+   oder später am Server: in den **Ergebnissen** (Liste und aufgeklappte
+   Zeile), bei den **Vereinsabenden** und in der **grafischen Ansicht** über
+   **📱 QR**; außerdem steht der Code am Ende jedes Einzelergebnis-PDFs
+   (Download, E-Mail und Ausdruck).
 2. In der App den QR-Scanner öffnen und den Code scannen.
 3. Die App zeigt Name, Disziplin, Datum, Schusszahl und Ringe; mit
    **Übernehmen** wird das Ergebnis mit allen Serien und der Trefferlage
@@ -78,4 +82,5 @@ und auswerten. Ergebnisse dieser Anlage werden per QR-Code übernommen:
 
 Der QR-Code enthält bis zu 60 Schüsse mit Koordinaten (0,1 mm genau),
 Zehntelwerten, Innenzehnern und bestem Teiler. Wird dasselbe Ergebnis ein
-zweites Mal gescannt, ersetzt die App den vorhandenen Eintrag.
+zweites Mal gescannt, ersetzt die App den vorhandenen Eintrag (egal ob vom Stand, vom Bildschirm oder vom PDF). Ergebnisse mit mehr als 60
+Wertungsschüssen haben keinen QR-Code, das PDF erscheint dann ohne.

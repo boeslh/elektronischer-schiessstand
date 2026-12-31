@@ -23,6 +23,7 @@ import (
 	"sort"
 
 	"github.com/go-pdf/fpdf"
+	"rsc.io/qr"
 	"strconv"
 )
 
@@ -417,7 +418,8 @@ func joinSep(parts []string, sep string) string {
 // Scheibe (mit moeglichst grossem Trefferbild rechts), danach je Serie ein
 // Block (Trefferbild links, Ergebnis + Einzelschuesse rechts) - 6 Serien je
 // Seite, weitere Serien auf Folgeseiten.
-func buildEinzelergebnisPDF(header SessionResultHeader, shots []pdfShot, geo TargetGeometry, caliberMM float64) (*fpdf.Fpdf, error) {
+// qrText != "": QR-Code fuer die App "My Shootings" am Ende (buildResultQR).
+func buildEinzelergebnisPDF(header SessionResultHeader, shots []pdfShot, geo TargetGeometry, caliberMM float64, qrText string) (*fpdf.Fpdf, error) {
 	pdf, tr := newReportPDF()
 	left, top, right, _ := pdf.GetMargins()
 	pageW, _ := pdf.GetPageSize()
@@ -600,6 +602,9 @@ func buildEinzelergebnisPDF(header SessionResultHeader, shots []pdfShot, geo Tar
 		pdf.Ln(1.5)
 	}
 
+	if qrText != "" {
+		drawResultQRPDF(pdf, tr, qrText)
+	}
 	return pdf, pdf.Error()
 }
 
@@ -626,7 +631,14 @@ func (a *APIServer) buildSessionPDF(ctx context.Context, sessionID string) ([]by
 		}
 	}
 	geo, _ := a.store.resolveTargetGeometry(ctx, sessionID) // Zero-Value -> PDF ohne Trefferbild
-	pdf, err := buildEinzelergebnisPDF(header, shots, geo, caliberMM)
+	// QR-Code fuer die App (nur bis qrMaxShots, sonst ohne)
+	qrText := ""
+	if len(shots) <= qrMaxShots {
+		if ls, err := a.store.ausgabeSessionByID(ctx, sessionID); err == nil && ls != nil {
+			qrText, _ = a.buildResultQR(ctx, ls)
+		}
+	}
+	pdf, err := buildEinzelergebnisPDF(header, shots, geo, caliberMM, qrText)
 	if err != nil {
 		return nil, header, shots, fmt.Errorf("PDF-Erzeugung fehlgeschlagen: %w", err)
 	}
@@ -650,6 +662,50 @@ func (a *APIServer) getSessionPDF(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", `inline; filename="`+pdfFilenameSafe(header.ShooterName)+`.pdf"`)
 	w.Write(data)
+}
+
+// drawResultQRPDF: QR-Code (40 mm) mit Hinweis unter den Serien, bei
+// Platzmangel auf einer neuen Seite.
+func drawResultQRPDF(pdf *fpdf.Fpdf, tr func(string) string, text string) {
+	code, err := qr.Encode(text, qr.L)
+	if err != nil {
+		return
+	}
+	const size = 40.0
+	left, _, _, _ := pdf.GetMargins()
+	_, pageH := pdf.GetPageSize()
+	_, bottom := pdf.GetAutoPageBreak()
+	y := pdf.GetY() + 4
+	if y+size > pageH-bottom {
+		pdf.AddPage()
+		y = pdf.GetY()
+	}
+	m := size / float64(code.Size)
+	pdf.SetFillColor(0, 0, 0)
+	for row := 0; row < code.Size; row++ {
+		for x := 0; x < code.Size; {
+			if !code.Black(x, row) {
+				x++
+				continue
+			}
+			x0 := x
+			for x < code.Size && code.Black(x, row) {
+				x++
+			}
+			// minimal ueberlappen, damit keine Haarlinien zwischen Modulen entstehen
+			pdf.Rect(left+float64(x0)*m, y+float64(row)*m, float64(x-x0)*m+0.02, m+0.02, "F")
+		}
+	}
+	tx := left + size + 6
+	pdf.SetXY(tx, y+12)
+	pdf.SetFont("Helvetica", "B", 11)
+	pdf.CellFormat(100, 6, tr("Ergebnis in die App übernehmen"), "", 2, "L", false, 0, "")
+	pdf.SetFont("Helvetica", "", 9)
+	pdf.SetTextColor(90, 90, 90)
+	pdf.SetX(tx)
+	pdf.MultiCell(100, 4.5, tr("Mit der App „My Shootings“ scannen: enthält alle Wertungsschüsse mit Trefferlage."), "", "L", false)
+	pdf.SetTextColor(0, 0, 0)
+	pdf.SetY(y + size)
 }
 
 // drawGlueckPDF: Glücksscheibe (Katalog glueck.go) wie web/glueck.js –

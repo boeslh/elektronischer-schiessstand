@@ -38,7 +38,7 @@ func TestDokuBeispielPDF(t *testing.T) {
 		Discipline: "LGA-30", DecimalScoring: true, ShotsPerSeries: 10, LaneNo: 4,
 		StartedAt: "2026-10-02 19:30:00+02",
 	}
-	pdf, err := buildEinzelergebnisPDF(h, shots, targetGeometries[1], 4.5)
+	pdf, err := buildEinzelergebnisPDF(h, shots, targetGeometries[1], 4.5, "")
 	if err != nil {
 		t.Fatal(err)
 	}

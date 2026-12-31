@@ -353,6 +353,25 @@ type laneAusgabeSession struct {
 	StartedAt   time.Time
 }
 
+// ausgabeSessionByID: dieselben Daten fuer eine bestimmte Session (QR-Code
+// im PDF und in den Ergebnislisten des Servers). nil = nicht gefunden.
+func (s *Store) ausgabeSessionByID(ctx context.Context, id string) (*laneAusgabeSession, error) {
+	var ls laneAusgabeSession
+	err := s.pool.QueryRow(ctx, `
+		SELECT se.id::text, COALESCE(sh.first_name || ' ' || sh.last_name, ''),
+		       COALESCE(sh.email, ''), d.name, tg.name, se.started_at
+		FROM sessions se
+		JOIN disciplines d ON d.id  = se.discipline_id
+		JOIN targets tg    ON tg.id = d.target_id
+		LEFT JOIN shooters sh ON sh.id = se.shooter_id
+		WHERE se.id::text = $1`, id).Scan(&ls.SessionID, &ls.ShooterName,
+		&ls.Email, &ls.Discipline, &ls.TargetName, &ls.StartedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &ls, err
+}
+
 func (s *Store) latestAusgabeSession(ctx context.Context, laneNo int) (*laneAusgabeSession, error) {
 	var ls laneAusgabeSession
 	err := s.pool.QueryRow(ctx, `
@@ -529,6 +548,43 @@ func (a *APIServer) getLaneErgebnisQR(w http.ResponseWriter, r *http.Request) {
 		code = he.code
 	}
 	http.Error(w, err.Error(), code)
+}
+
+// GET /api/sessions/{id}/qr.svg - QR-Code eines beliebigen Ergebnisses
+// (Ergebnislisten des Servers, gleiche Rechte wie das PDF).
+func (a *APIServer) getSessionQR(w http.ResponseWriter, r *http.Request) {
+	ls, err := a.store.ausgabeSessionByID(r.Context(), r.PathValue("id"))
+	if err == nil && ls == nil {
+		err = errNotFound("Ergebnis nicht gefunden")
+	}
+	var text string
+	if err == nil {
+		text, err = a.sessionQRText(r.Context(), ls)
+	}
+	var svg []byte
+	if err == nil {
+		svg, err = qrSVG(text)
+	}
+	if err != nil {
+		code, msg := classifyErr(r, err)
+		http.Error(w, msg, code)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(svg)
+}
+
+// sessionQRText: wie buildResultQR, aber ohne Wertungsschuesse -> 404.
+func (a *APIServer) sessionQRText(ctx context.Context, ls *laneAusgabeSession) (string, error) {
+	shots, err := a.store.getSessionMatchShots(ctx, ls.SessionID)
+	if err != nil {
+		return "", err
+	}
+	if len(shots) == 0 {
+		return "", errNotFound("Keine Wertungsschüsse für dieses Ergebnis.")
+	}
+	return a.buildResultQR(ctx, ls)
 }
 
 // ----------------------------------------------------------------------------

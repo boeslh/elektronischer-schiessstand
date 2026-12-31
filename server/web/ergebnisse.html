@@ -259,6 +259,7 @@ function renderTable(rows) {
         <a class="btn-sec" href="/api/sessions/${r.session_id}/pdf" target="_blank"
            onclick="event.stopPropagation()"
            style="text-decoration:none;display:inline-block;white-space:nowrap;margin-left:4px">📄 PDF</a>
+        ${qrBtn(r, '📱 QR', 'white-space:nowrap;margin-left:4px')}
       </td>`;
 
     tr.onclick = () => toggleDetail(tr, r);
@@ -381,6 +382,16 @@ function seriesBoxesHTML(list, labelPrefix, shotsPerSeries, showDec) {
 // (dort geht es genau um die Analyse solcher Rohdaten).
 const DISPLAY_STATUSES = ['valid', 'annulled', 'cross_shot_in'];
 
+// QR-Code fuer die App (qr-ergebnis.js), Titel per data-Attribut
+function qrBtn(r, label, style) {
+  if (!r.shot_count) return '';
+  const titel = [r.shooter_name, r.discipline].filter(Boolean).join(' – ');
+  return `<button type="button" class="btn-sec" title="QR-Code für die App „My Shootings“" style="${style}"
+    data-sid="${escAttr(r.session_id)}" data-titel="${escAttr(titel)}"
+    onclick="event.stopPropagation();showResultQR(this.dataset.sid, this.dataset.titel)">${label}</button>`;
+}
+function escAttr(s) { return esc(s).replace(/"/g, '&quot;'); }
+
 function renderDetail(r, rawShots) {
   const shots = rawShots.filter(s => DISPLAY_STATUSES.indexOf(s.status) !== -1);
 
@@ -389,6 +400,7 @@ function renderDetail(r, rawShots) {
        style="text-decoration:none;display:inline-block">🎯 Grafische Ansicht</a>
     <a class="btn-sec" href="/api/sessions/${r.session_id}/pdf" target="_blank"
        style="text-decoration:none;display:inline-block;margin-left:6px">📄 PDF</a>
+    ${qrBtn(r, '📱 QR-Code für die App', 'margin-left:6px')}
   </div>`;
 
   if (!shots.length) {
@@ -444,6 +456,7 @@ document.getElementById('f-event').addEventListener('change', search);
 
 init();
 </script>
+<script src="/qr-ergebnis.js"></script>
 <script src="/role.js"></script>
 </body>
 </html>

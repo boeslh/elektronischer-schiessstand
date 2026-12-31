@@ -446,6 +446,7 @@ body.embed main{padding-top:4px}
       </div>
     </div>
 <script src="/settings.js"></script>
+<script src="/qr-ergebnis.js"></script>
 <script>
 const api = (path, opts) => fetch('/api'+path, opts).then(async r => {
   const j = await r.json().catch(() => ({}));
@@ -865,7 +866,9 @@ function renderErgebnisse() {
       <td class="nowrap">${badges.join('')}</td>
       <td class="nowrap">${teilnahme ? '' : `
         <a class="icon-btn" href="${scorecardURL(r)}" target="_blank" title="Grafische Ansicht">🎯</a>
-        <a class="icon-btn" href="/api/sessions/${r.session_id}/pdf" target="_blank" title="PDF">📄</a>`}</td>
+        <a class="icon-btn" href="/api/sessions/${r.session_id}/pdf" target="_blank" title="PDF">📄</a>
+        <button type="button" class="icon-btn" title="QR-Code für die App „My Shootings“" data-sid="${esc(r.session_id)}"
+          onclick="showResultQR(this.dataset.sid)">📱</button>`}</td>
     </tr>`;
   }).join('');
   makeSortable(tbody.closest('table'), 'er');
