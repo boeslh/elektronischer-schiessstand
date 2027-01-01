@@ -116,6 +116,13 @@
   .la-check{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text);margin:6px 0 8px}
   .la-del{background:none;border:1px solid #5a2a2a;border-radius:6px;color:var(--err,#e05c5c);font-size:12px;padding:4px 10px;cursor:pointer}
   .la-del:disabled{opacity:.4;cursor:default}
+  .dn-btn{padding:4px 10px;font-size:12px;background:none;border:1px solid var(--line);border-radius:6px;color:var(--text);cursor:pointer;margin-left:4px}
+  .dn-btn:disabled{opacity:.4;cursor:default}
+  .dn-btn.an{border-color:var(--acc);color:var(--acc)}
+  .dn-btn.aus{border-color:#5a2a2a;color:var(--err)}
+  #dn-wrap .hinweis{display:block;font-size:11px;color:var(--dim)}
+  #dn-wrap details{margin-top:10px}
+  #dn-wrap summary{cursor:pointer;font-size:13px}
   .range-row span{color:var(--dim);font-size:13px}
 
   .actions{display:flex;gap:10px;margin-top:4px;align-items:center}
@@ -226,6 +233,19 @@
       <div id="la-job" style="font-size:12px;margin-top:8px"></div>
       <div id="msg-la" class="msg"></div>
     </div>
+  </div>
+
+  <div class="section" id="dn-section" style="display:none">
+    <h2>Dienste</h2>
+    <div style="margin-bottom:10px;font-size:13px;color:var(--dim)">
+      Dienste dieses Rechners ein- und ausschalten. <b>Ausschalten</b> stoppt den Dienst und
+      verhindert den automatischen Start (gilt auch nach Neustart und Update), <b>Einschalten</b>
+      startet ihn und schaltet den automatischen Start wieder ein. Der Verwaltungsserver selbst ist
+      nicht schaltbar. Stand-PCs lassen sich hier vorübergehend abschalten, ohne den Stand zu löschen.
+    </div>
+    <div id="dn-wrap"><span style="color:var(--dim);font-size:13px">Lade …</span></div>
+    <div id="dn-job" style="font-size:12px;margin-top:8px"></div>
+    <div id="msg-dn" class="msg" style="margin-top:8px"></div>
   </div>
 
   <div class="section">
@@ -1237,7 +1257,7 @@ function laRenderForm(adm) {
   const jobEl = document.getElementById('la-job');
   if (adm.auftrag_laeuft) {
     jobEl.innerHTML = '<span style="color:var(--dim)">Auftrag für lokalen Dienst wird ausgeführt …</span>';
-  } else if (j && j.at && (Date.now() - new Date(j.at).getTime()) < 10 * 60000) {
+  } else if (j && !j.unit && j.at && (Date.now() - new Date(j.at).getTime()) < 10 * 60000) {
     const col = j.state === 'ok' ? 'var(--acc)' : (j.state === 'error' ? 'var(--err,#e05c5c)' : 'var(--dim)');
     jobEl.innerHTML = `<span style="color:${col}">Lokaler Dienst Stand ${esc(j.lane)}: ${esc(j.message)}</span>`;
   } else {
@@ -1302,6 +1322,99 @@ async function laDelete(no) {
 }
 stRefresh();
 setInterval(stRefresh, 3000);
+
+// ── Dienste ein-/ausschalten (server/dienste_admin.go, nur Admin) ────────
+let dnData = null, dnBusy = false, dnOffen = false;
+const DN_ZUSTAND = { active: ['läuft', 'var(--acc)'], activating: ['startet …', 'var(--warn)'],
+  deactivating: ['stoppt …', 'var(--warn)'], reloading: ['lädt neu …', 'var(--warn)'],
+  failed: ['Fehler', 'var(--err)'], inactive: ['gestoppt', 'var(--dim)'] };
+function dnZeile(d, sperre) {
+  const [txt, col] = DN_ZUSTAND[d.active] || [d.active || '?', 'var(--dim)'];
+  const auto = d.enabled === 'enabled' ? 'Autostart an'
+    : (d.enabled === 'disabled' ? 'Autostart aus' : (d.enabled === 'not-found' ? '' : d.enabled));
+  const laeuft = d.active === 'active' || d.active === 'activating' || d.active === 'reloading';
+  let btn = '';
+  const dis = sperre ? ' disabled' : '';
+  if (!laeuft || d.enabled !== 'enabled')
+    btn += `<button class="dn-btn an"${dis} onclick="dnAktion('${d.unit}','enable')">Einschalten</button>`;
+  if (laeuft || d.enabled === 'enabled')
+    btn += `<button class="dn-btn aus"${dis} onclick="dnAktion('${d.unit}','disable')">Ausschalten</button>`;
+  if (laeuft)
+    btn += `<button class="dn-btn"${dis} onclick="dnAktion('${d.unit}','restart')">Neu starten</button>`;
+  return `<tr><td>${esc(d.name)}<code class="unit">${esc(d.unit)}</code>` +
+    (d.hinweis ? `<span class="hinweis">${esc(d.hinweis)}</span>` : '') + `</td>` +
+    `<td class="nw"><span class="dot" style="background:${col}"></span>${esc(txt)}` +
+    (auto ? `<span class="hinweis">${esc(auto)}</span>` : '') + `</td>` +
+    `<td class="nw" style="text-align:right">${btn}</td></tr>`;
+}
+function dnRender() {
+  const a = dnData;
+  const sperre = !a.hilfsdienst || a.auftrag_laeuft;
+  const kopf = '<thead><tr><th>Dienst</th><th>Zustand</th><th></th></tr></thead>';
+  const anz = a.dienste.filter(d => d.gruppe !== 'stand');
+  const st = a.dienste.filter(d => d.gruppe === 'stand');
+  let h = `<table class="st-table">${kopf}<tbody>${anz.map(d => dnZeile(d, sperre)).join('')}</tbody></table>`;
+  if (st.length) {
+    const lauf = st.filter(d => d.active === 'active').length;
+    const det = document.querySelector('#dn-wrap details');
+    if (det) dnOffen = det.open;
+    h += `<details${dnOffen ? ' open' : ''} ontoggle="dnOffen=this.open"><summary>Lokale Stand-PCs: ${st.length}, davon ${lauf} laufend</summary>` +
+      `<table class="st-table">${kopf}<tbody>${st.map(d => dnZeile(d, sperre)).join('')}</tbody></table></details>`;
+  }
+  if (!a.hilfsdienst)
+    h += '<p style="color:var(--warn);font-size:12px">⚠ Hilfsdienst schiessstand-lanectl nicht eingerichtet (install.sh ausführen) – Schalten nicht möglich.</p>';
+  document.getElementById('dn-wrap').innerHTML = h;
+  const j = a.letzter_auftrag, jobEl = document.getElementById('dn-job');
+  if (a.auftrag_laeuft) {
+    jobEl.innerHTML = '<span style="color:var(--dim)">Auftrag wird ausgeführt …</span>';
+  } else if (j && j.unit && j.at && (Date.now() - new Date(j.at).getTime()) < 10 * 60000) {
+    const col = j.state === 'ok' ? 'var(--acc)' : (j.state === 'error' ? 'var(--err)' : 'var(--dim)');
+    jobEl.innerHTML = `<span style="color:${col}">${esc(j.message)}</span>`;
+  } else jobEl.innerHTML = '';
+}
+async function dnRefresh() {
+  if (dnBusy) return;
+  dnBusy = true;
+  try {
+    const r = await fetch('/api/dienst-admin');
+    if (!r.ok) return;             // kein Admin: Abschnitt bleibt verborgen
+    dnData = await r.json();
+    document.getElementById('dn-section').style.display = 'block';
+    dnRender();
+  } catch (e) { /* nächster Versuch */ } finally { dnBusy = false; }
+}
+async function dnAktion(unit, action) {
+  const d = (dnData.dienste || []).find(x => x.unit === unit) || { name: unit };
+  const wort = { enable: 'einschalten', disable: 'ausschalten', restart: 'neu starten' }[action];
+  let frage = `${d.name} ${wort}?`;
+  let bestaetigt = false;
+  if (unit === 'nginx' && action === 'disable') {
+    frage += '\n\nDer https-Zugang (Ports 80/443, Pfade /standNN/, /preisanzeige/, /wertmaschine/) ist danach weg. ' +
+      'Tablets und Kiosk-Anzeigen, die darüber laufen, verlieren die Verbindung.';
+    if (dnData.ueber_nginx) {
+      frage += `\n\n⚠ Diese Seite ist selbst über nginx geöffnet! Danach ist die Verwaltung nur noch direkt unter ` +
+        `http://${location.hostname}:${dnData.server_port || 8090}/ erreichbar.`;
+      bestaetigt = true;
+    }
+  } else if (unit === 'nginx' && action === 'enable' && d.enabled === 'not-found') {
+    frage += '\n\nnginx wird installiert (braucht Internet) und der https-Zugang mit eigenen Zertifikaten eingerichtet. Das kann einige Minuten dauern.';
+  } else if (action === 'disable' && d.gruppe === 'stand') {
+    frage += '\n\nDer Stand bleibt erhalten, seine Anzeige ist aber nicht mehr erreichbar, bis der Dienst wieder eingeschaltet wird.';
+  } else if (action === 'disable' && unit === 'schiessstand-preisanzeige') {
+    frage += '\n\nAlle Anzeigen (Kiosk, Preisschießen-Slots) sind danach nicht mehr erreichbar.';
+  }
+  if (!confirm(frage)) return;
+  try {
+    const r = await fetch('/api/dienst-admin', { method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ unit, action, bestaetigt }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    showMsgEl('msg-dn', `Auftrag „${d.name} ${wort}“ übergeben …`, 'ok');
+    dnRefresh();
+  } catch (e) { showMsgEl('msg-dn', 'Fehler: ' + e.message, 'err'); }
+}
+dnRefresh();
+setInterval(dnRefresh, 3000);
 
 // ── Messrahmen-Konfiguration sichern / ansehen ──────────────────────────
 const csCount = new Map();   // lane_no -> Anzahl Sicherungen

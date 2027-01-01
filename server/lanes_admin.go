@@ -93,6 +93,7 @@ type lanectlRequest struct {
 	Lane      int    `json:"lane"`
 	Transport string `json:"transport,omitempty"`
 	Adapter   string `json:"adapter,omitempty"`
+	Unit      string `json:"unit,omitempty"` // enable/disable/restart (dienste_admin.go)
 }
 
 func lanectlSubmit(req lanectlRequest) (string, error) {
@@ -100,7 +101,7 @@ func lanectlSubmit(req lanectlRequest) (string, error) {
 		return "", errors.New("Hilfsdienst für lokale Stand-PC-Dienste ist nicht eingerichtet (install.sh ausführen)")
 	}
 	if lanectlPending() {
-		return "", &httpError{code: http.StatusConflict, msg: "Es läuft bereits ein Auftrag für einen lokalen Stand-PC-Dienst"}
+		return "", &httpError{code: http.StatusConflict, msg: "Es läuft bereits ein Auftrag für einen lokalen Dienst – bitte kurz warten"}
 	}
 	buf := make([]byte, 8)
 	_, _ = rand.Read(buf)

@@ -142,6 +142,8 @@ type ConfigTelegram struct {
 	// aelterer Firmware.
 	Front    *int     `json:"front,omitempty"`
 	LgFeedMm *float64 `json:"lg_feed_mm,omitempty"`
+	// Seit Rev 4.32.0: Ueberfahren beim Wechsel auf LG (SET LGOVERSHOOT).
+	LgOvershootDeg *int `json:"lg_overshoot_deg,omitempty"`
 	// ZoneSets: Antwort auf SHOWZONES (nicht Teil von config) - nur bei
 	// Bedarf gelesen, siehe WebServer.readDeviceConfig.
 	ZoneSets *ZonesTelegram `json:"-"`

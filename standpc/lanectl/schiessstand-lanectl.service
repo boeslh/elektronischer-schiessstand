@@ -1,5 +1,5 @@
 [Unit]
-Description=Schiessstand: lokalen Stand-PC-Dienst anlegen bzw. löschen (Einstellungen → Stände)
+Description=Schiessstand: lokale Stand-PC-Dienste anlegen/löschen, Dienste ein-/ausschalten (Einstellungen)
 
 [Service]
 Type=oneshot

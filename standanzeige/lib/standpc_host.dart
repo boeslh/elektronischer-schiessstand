@@ -11,8 +11,11 @@
 // (Standaktion -> Lokale Durchgaenge importieren).
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
+
+import 'standpc_desktop.dart';
 
 const embeddedHttpPort = 9001;
 const embeddedUrl = 'http://127.0.0.1:$embeddedHttpPort';
@@ -53,20 +56,28 @@ class StandPcHost {
     });
   }
 
-  static Future<void> start(
-          {required int laneNo, required int espPort, required String psk, String adapter = '', String frame = ''}) =>
-      _ch.invokeMethod('start',
-          {'config': config(laneNo: laneNo, espPort: espPort, psk: psk, adapter: adapter, frame: frame)});
+  /// Android: Vordergrunddienst StandPcService; Linux/Windows: Kindprozess
+  /// (standpc_desktop.dart).
+  static bool get _desktop => Platform.isLinux || Platform.isWindows;
 
-  static Future<void> stop() => _ch.invokeMethod('stop');
+  static Future<void> start(
+      {required int laneNo, required int espPort, required String psk, String adapter = '', String frame = ''}) {
+    final cfg = config(laneNo: laneNo, espPort: espPort, psk: psk, adapter: adapter, frame: frame);
+    if (_desktop) return StandPcDesktop.start(cfg);
+    return _ch.invokeMethod('start', {'config': cfg});
+  }
+
+  static Future<void> stop() => _desktop ? StandPcDesktop.stop() : _ch.invokeMethod('stop');
 
   static Future<Map<String, dynamic>> status() async {
+    if (_desktop) return StandPcDesktop.status();
     final r = await _ch.invokeMethod('status');
     return Map<String, dynamic>.from(r as Map);
   }
 
   /// IPv4-Adressen dieses Geraets, z.B. "192.168.9.121 (wlan0)".
   static Future<List<String>> addresses() async {
+    if (_desktop) return StandPcDesktop.addresses();
     final r = await _ch.invokeMethod('addresses');
     return List<String>.from(r as List);
   }

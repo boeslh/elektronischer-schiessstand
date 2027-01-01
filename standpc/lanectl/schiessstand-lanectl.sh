@@ -19,6 +19,19 @@
 #           wird nach standpc/geloeschte-staende/ verschoben (Stand 1:
 #           config.json bleibt, sie ist die Vorlage für neue Stände)
 #
+# Seit 1.5: Dienste ein-/ausschalten (Einstellungen → Dienste)
+# Auftrag: {"id":"…","action":"enable|disable|restart","unit":"…"}
+#   unit: schiessstand-preisanzeige, schiessstand-wertmaschine[-N],
+#         schiessstand-standpc[-laneNN] oder nginx (feste Liste, der
+#         Verwaltungsserver selbst ist nicht dabei)
+#   enable:  systemctl enable --now; nginx: Markierung /etc/schiessstand/
+#            nginx-aus entfernen, ist der https-Zugang noch nicht
+#            eingerichtet, nginx-einrichten.sh ausführen (installiert nginx,
+#            braucht dafür Internet)
+#   disable: systemctl disable --now; nginx: zusätzlich Markierung anlegen,
+#            damit Update/Zertifikats-Timer nginx nicht wieder starten
+#   restart: systemctl restart (nur laufende bzw. aktivierte Dienste)
+#
 # Alle Eingaben werden streng geprüft (Stand 1–99, feste Aktionen/Transporte,
 # Adapter HOST:PORT) - das Skript führt nichts aus dem Auftrag direkt aus.
 # ============================================================================
@@ -38,10 +51,11 @@ WORK="$(mktemp -d)"
 mv "$REQ" "${WORK}/request.json"   # Auftrag sofort entfernen (Path-Unit nicht erneut auslösen)
 
 status() { # status STATE MESSAGE
-  python3 - "$1" "$2" "${ID:-}" "${ACTION:-}" "${LANE:-}" > "${STATUS}.tmp" <<'PY'
+  python3 - "$1" "$2" "${ID:-}" "${ACTION:-}" "${LANE:-}" "${UNIT:-}" > "${STATUS}.tmp" <<'PY'
 import json, sys, datetime
-state, msg, id_, action, lane = sys.argv[1:6]
+state, msg, id_, action, lane, unit = sys.argv[1:7]
 print(json.dumps({"id": id_, "action": action, "lane": int(lane) if lane.isdigit() else None,
+                  "unit": unit if unit not in ("", "-") else None,
                   "state": state, "message": msg,
                   "at": datetime.datetime.now().astimezone().isoformat()}, ensure_ascii=False))
 PY
@@ -63,17 +77,77 @@ lane = r.get("lane")
 transport = r.get("transport") or ""
 adapter = r.get("adapter") or ""
 if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", id_): print("ERR ungültige Auftrags-ID"); sys.exit()
+if action in ("enable", "disable", "restart"):
+    unit = r.get("unit")
+    if not isinstance(unit, str) or not re.fullmatch(
+            r"nginx|schiessstand-(preisanzeige|wertmaschine(-[0-9]{1,2})?|standpc(-lane[0-9]{2})?)", unit):
+        print("ERR unzulässiger Dienst"); sys.exit()
+    print("OK", id_, action, 0, "-", "-", unit); sys.exit()
 if action not in ("create", "delete"): print("ERR unbekannte Aktion"); sys.exit()
 if not isinstance(lane, int) or not 1 <= lane <= 99: print("ERR Standnummer 1–99"); sys.exit()
 if transport not in ("", "tcp", "adapter", "tcp+adapter", "serial", "both"): print("ERR ungültiger Transport"); sys.exit()
 if adapter and not re.fullmatch(r"[A-Za-z0-9.-]{1,253}:[0-9]{1,5}", adapter): print("ERR ungültige Adapter-Adresse"); sys.exit()
 if transport in ("adapter", "tcp+adapter") and not adapter: print("ERR Adapter-Adresse fehlt"); sys.exit()
-print("OK", id_, action, lane, transport or "-", adapter or "-")
+print("OK", id_, action, lane, transport or "-", adapter or "-", "-")
 PY
 )"
-read -r OK ID ACTION LANE TRANSPORT ADAPTER <<< "$PARSED"
+read -r OK ID ACTION LANE TRANSPORT ADAPTER UNIT <<< "$PARSED"
 if [[ "$OK" != "OK" ]]; then
-  ID=""; fail "${PARSED#ERR }"
+  ID=""; UNIT=""; fail "${PARSED#ERR }"
+fi
+[[ "$UNIT" == "-" ]] && UNIT=""
+
+# ── Dienst ein-/ausschalten, neu starten ────────────────────────────────────
+if [[ -n "$UNIT" ]]; then
+  LANE=""
+  echo "$(date '+%F %T') ${ACTION} ${UNIT}" >> "$LOG"
+  status running "läuft"
+  NGINX_AUS=/etc/schiessstand/nginx-aus
+  if [[ "$UNIT" == "nginx" ]]; then
+    case "$ACTION" in
+    enable)
+      rm -f "$NGINX_AUS"
+      if [[ -f /etc/nginx/sites-available/schiessstand ]] && command -v nginx >/dev/null; then
+        nginx -t -q >> "$LOG" 2>&1 || fail "nginx-Konfiguration ungültig (siehe ${LOG})"
+        systemctl enable --now nginx >> "$LOG" 2>&1 || fail "nginx konnte nicht gestartet werden (siehe ${LOG})"
+        # Weiterleitungen an die aktuell installierten Dienste anpassen
+        [[ -x /usr/local/sbin/schiessstand-nginx ]] && /usr/local/sbin/schiessstand-nginx --refresh >> "$LOG" 2>&1
+        status ok "nginx (https-Zugang) eingeschaltet"
+      else
+        SETUP=/usr/local/sbin/schiessstand-nginx
+        [[ -x "$SETUP" ]] || SETUP="$(dirname "$STANDPC_DIR")/nginx-einrichten.sh"
+        [[ -x "$SETUP" ]] || fail "nginx-einrichten.sh nicht gefunden"
+        "$SETUP" >> "$LOG" 2>&1 \
+          || fail "https-Zugang konnte nicht eingerichtet werden – nginx-Paket braucht Internet (siehe ${LOG})"
+        status ok "https-Zugang eingerichtet, nginx läuft"
+      fi
+      ;;
+    disable)
+      command -v nginx >/dev/null || fail "nginx ist nicht installiert"
+      touch "$NGINX_AUS"
+      systemctl disable --now nginx >> "$LOG" 2>&1 || fail "nginx konnte nicht gestoppt werden (siehe ${LOG})"
+      status ok "nginx (https-Zugang) abgeschaltet"
+      ;;
+    restart)
+      [[ -f "$NGINX_AUS" ]] && fail "nginx ist abgeschaltet – erst einschalten"
+      nginx -t -q >> "$LOG" 2>&1 || fail "nginx-Konfiguration ungültig (siehe ${LOG})"
+      systemctl restart nginx >> "$LOG" 2>&1 || fail "nginx konnte nicht neu gestartet werden (siehe ${LOG})"
+      status ok "nginx neu gestartet"
+      ;;
+    esac
+  else
+    [[ -f "/etc/systemd/system/${UNIT}.service" ]] || fail "Dienst ${UNIT} ist nicht installiert"
+    case "$ACTION" in
+    enable)  systemctl enable --now "${UNIT}.service" >> "$LOG" 2>&1 || fail "${UNIT} konnte nicht gestartet werden (siehe ${LOG})"
+             status ok "${UNIT} eingeschaltet" ;;
+    disable) systemctl disable --now "${UNIT}.service" >> "$LOG" 2>&1 || fail "${UNIT} konnte nicht gestoppt werden (siehe ${LOG})"
+             status ok "${UNIT} abgeschaltet" ;;
+    restart) systemctl restart "${UNIT}.service" >> "$LOG" 2>&1 || fail "${UNIT} konnte nicht neu gestartet werden (siehe ${LOG})"
+             status ok "${UNIT} neu gestartet" ;;
+    esac
+  fi
+  rm -rf "$WORK"
+  exit 0
 fi
 [[ "$TRANSPORT" == "-" ]] && TRANSPORT=""
 [[ "$ADAPTER" == "-" ]] && ADAPTER=""

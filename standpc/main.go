@@ -511,6 +511,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(),
 		syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	// selbstBeenden: geordnetes Beenden wie bei SIGTERM, auch unter Windows
+	// (dort gibt es kein syscall.Kill) - genutzt von restartForLinkLocked.
+	ctx, selbst := context.WithCancel(ctx)
+	defer selbst()
+	selbstBeenden = selbst
 
 	shotLog, err := NewShotLog(cfg.ShotLogDir, cfg.LaneNo)
 	if err != nil {

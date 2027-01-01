@@ -219,7 +219,7 @@ sudo journalctl -u schiessstand-server --since today | grep -A30 PANIC
 | `schiessstand-preisanzeige` | Anzeige-Bildschirme und Ergebnislisten |
 | `schiessstand-wertmaschine` | Anbindung der Disag-Wertmaschine |
 | `schiessstand-update.path` | wartet auf Update-Aufträge der Update-Kachel |
-| `schiessstand-lanectl.path` | wartet auf Aufträge zum Anlegen/Löschen lokaler Stand-PC-Dienste |
+| `schiessstand-lanectl.path` | wartet auf Aufträge zum Anlegen/Löschen lokaler Stand-PC-Dienste und zum Ein-/Ausschalten von Diensten (Einstellungen → Dienste) |
 | `postgresql` | Datenbank |
 
 ### Erreichbarkeit der Dienste

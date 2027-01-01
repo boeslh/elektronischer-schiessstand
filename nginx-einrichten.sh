@@ -55,6 +55,10 @@ SELF_INSTALLED=/usr/local/sbin/schiessstand-nginx
 # Aufträge der Kachel Zertifikatsverwaltung (Server ohne root-Rechte legt
 # request ab, schiessstand-tlsctl.path startet "--auftrag")
 TLSCTL=/var/lib/schiessstand-tlsctl
+# nginx über Einstellungen → Dienste abgeschaltet (schiessstand-lanectl):
+# solange diese Datei existiert, wird nginx weder gestartet noch neu geladen -
+# auch nicht von install.sh beim Update oder vom täglichen Zertifikats-Timer
+NGINX_AUS=/etc/schiessstand/nginx-aus
 RUN_USER=myshoot
 [[ -f "${ETC}/update.env" ]] && . "${ETC}/update.env"
 [[ -f "${ETC}/lanectl.env" ]] && . "${ETC}/lanectl.env"
@@ -238,7 +242,7 @@ auftrag() {
     renew-server) rm -f "${TLS_DIR}/server.san"; msg="$(ensure_server_cert 2>&1)" || true ;;
     *)            tls_status "$id" error "unbekannter Auftrag"; return 0 ;;
   esac
-  if (( rc == 0 )) && nginx -t -q 2>/dev/null && systemctl reload nginx; then
+  if (( rc == 0 )) && nginx -t -q 2>/dev/null && nginx_laden; then
     tls_status "$id" ok "$(echo "$msg" | sed 's/^ *//' | tail -1)"
   else
     tls_status "$id" error "$(echo "$msg" | sed 's/^ *//' | tail -1) (nginx nicht neu geladen)"
@@ -406,6 +410,10 @@ write_config() {
     return 1
   fi
   rm -f /tmp/nginx-test.$$
+  if nginx_aus; then
+    log "nginx-Konfiguration geschrieben (${SITE}); nginx bleibt abgeschaltet (Einstellungen → Dienste)."
+    return 0
+  fi
   systemctl enable -q nginx
   if systemctl is-active -q nginx; then systemctl reload nginx; else systemctl start nginx; fi
   log "nginx-Konfiguration geschrieben und geladen (${SITE})."
@@ -459,6 +467,10 @@ UNIT
   systemctl enable -q --now schiessstand-tlsctl.path
 }
 
+nginx_aus() { [[ -f "$NGINX_AUS" ]]; }
+# nginx_laden: Konfiguration/Zertifikat übernehmen (nicht, wenn abgeschaltet)
+nginx_laden() { nginx_aus && return 0; systemctl reload nginx; }
+
 # ── Ablauf ───────────────────────────────────────────────────────────────────
 case "$MODE" in
   remove)
@@ -471,7 +483,7 @@ case "$MODE" in
     exit 0 ;;
   renewca)
     renew_ca
-    if [[ -f "$SITE" ]]; then nginx -t -q && systemctl reload nginx; fi
+    if [[ -f "$SITE" ]]; then nginx -t -q && nginx_laden; fi
     exit 0 ;;
   auftrag)
     auftrag
@@ -479,7 +491,7 @@ case "$MODE" in
   renew)
     [[ -f "$SITE" ]] || exit 0
     ensure_ca
-    if ensure_server_cert; then systemctl reload nginx; log "nginx mit neuem Zertifikat neu geladen."; fi
+    if ensure_server_cert; then nginx_laden; log "nginx mit neuem Zertifikat neu geladen."; fi
     exit 0 ;;
   refresh)
     if ! $DRY && [[ ! -f "$SITE" ]]; then exit 0; fi   # nginx nicht eingerichtet

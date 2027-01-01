@@ -69,6 +69,46 @@ das `create-lane.sh` und `install-service.sh` aufruft. `install.sh` richtet
 den Hilfsdienst auf dem Server-Rechner ein; Protokoll des Hilfsdienstes:
 `/var/lib/schiessstand-lanectl/lanectl.log`.
 
+### Dienste ein- und ausschalten
+
+Der Abschnitt **Dienste** (nur Admin) listet die Dienste dieses Rechners mit
+Zustand (läuft, gestoppt, Fehler) und Autostart:
+
+- Preisanzeige;
+- Wertmaschine(n);
+- nginx (https-Zugang);
+- darunter aufklappbar die lokalen Stand-PCs.
+
+Die Knöpfe je Dienst:
+
+- **Ausschalten** stoppt den Dienst und schaltet den automatischen Start ab.
+  Das gilt auch nach einem Neustart des Rechners und nach einem Update.
+- **Einschalten** startet ihn und schaltet den Autostart wieder ein.
+- **Neu starten** gibt es nur bei laufenden Diensten.
+
+Ein Stand-PC lässt sich so vorübergehend abschalten, ohne den Stand zu
+löschen. Der Verwaltungsserver selbst ist nicht schaltbar.
+
+Besonderheiten bei nginx:
+
+- **Ausschalten** nimmt den https-Zugang weg: Ports 80/443 und die Pfade
+  `/standNN/`, `/preisanzeige/` und `/wertmaschine/`. Tablets und
+  Kiosk-Anzeigen, die darüber laufen, verlieren die Verbindung.
+- Ist die Seite selbst über nginx geöffnet, verlangt das Ausschalten eine
+  ausdrückliche Bestätigung. Die Verwaltung ist danach nur noch direkt über
+  den Server-Port erreichbar (z. B. `http://<server>:8090/`).
+- Solange nginx abgeschaltet ist, starten es weder `install.sh` beim Update
+  noch der tägliche Zertifikats-Timer wieder. Die Markierung dafür ist
+  `/etc/schiessstand/nginx-aus`.
+- **Einschalten** auf einem Rechner ohne eingerichteten https-Zugang führt
+  `nginx-einrichten.sh` aus. Ist nginx noch nicht installiert, braucht das
+  Internet und dauert einige Minuten.
+
+Technik: Die Aufträge laufen über denselben Hilfsdienst
+`schiessstand-lanectl` wie das Anlegen von Ständen. Er nimmt nur einen
+Auftrag gleichzeitig an und schaltet nur eine feste Liste von Diensten.
+Aktionen: `enable`, `disable`, `restart`.
+
 ## Benutzerverwaltung
 
 Nur für Admin. Je Rolle wird festgelegt:

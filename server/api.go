@@ -225,6 +225,8 @@ func (a *APIServer) Run(ctx context.Context) error {
 	mux.HandleFunc("GET /api/lane-admin", a.h(a.withAdmin(a.getLaneAdmin)))
 	mux.HandleFunc("POST /api/lane-admin", a.h(a.withAdmin(a.postLaneAdmin)))
 	mux.HandleFunc("DELETE /api/lane-admin/{no}", a.h(a.withAdmin(a.deleteLaneAdmin)))
+	mux.HandleFunc("GET /api/dienst-admin", a.h(a.withAdmin(a.getDienstAdmin)))
+	mux.HandleFunc("POST /api/dienst-admin", a.h(a.withAdmin(a.postDienstAdmin)))
 	mux.HandleFunc("GET /api/lane-links", a.h(a.listLaneLinks))
 	mux.HandleFunc("GET /api/standpc-auth", a.h(a.getStandpcAuth))
 	mux.HandleFunc("PUT /api/lane-links/{no}", a.h(a.putLaneLink))

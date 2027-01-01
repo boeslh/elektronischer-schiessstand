@@ -32,7 +32,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -211,6 +210,9 @@ func (ws *WebServer) relinkAndRestart(transport, addr, dial, who string) error {
 	return nil
 }
 
+// selbstBeenden bricht den Haupt-Kontext ab (gesetzt in main).
+var selbstBeenden func()
+
 // restartForLinkLocked: geordnet beenden, systemd startet neu (unter ws.link.mu).
 func (ws *WebServer) restartForLinkLocked() {
 	ws.link.applying = true
@@ -218,7 +220,9 @@ func (ws *WebServer) restartForLinkLocked() {
 	go func() {
 		time.Sleep(800 * time.Millisecond) // Antwort an den Browser/Server noch zustellen
 		log.Printf("Neustart des Stand-PCs fuer die neue Anbindung (Exit-Code %d, systemd startet neu)", restartExitCode)
-		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM) // geordnet beenden wie bei systemctl stop
+		if selbstBeenden != nil {
+			selbstBeenden() // geordnet beenden wie bei systemctl stop
+		}
 		time.Sleep(15 * time.Second)
 		os.Exit(restartExitCode) // falls das geordnete Beenden haengt
 	}()

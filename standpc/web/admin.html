@@ -342,7 +342,7 @@
 </script>
 <script>
 let configKeys = [];
-let keysFrom421 = [], keysFrom423 = [], keysFrom425 = [], keysFrom428 = [], keysFrom429 = [], keysFrom430 = []; // erst ab Firmware 4.21.0 (BUFFER) bzw. 4.23.0 (Adapter)
+let keysFrom421 = [], keysFrom423 = [], keysFrom425 = [], keysFrom428 = [], keysFrom429 = [], keysFrom430 = [], keysFrom432 = []; // erst ab Firmware 4.21.0 (BUFFER) bzw. 4.23.0 (Adapter)
 let keysFrom420 = [], keysUntil419 = []; // Schluessel nur ab Firmware 4.20.0 bzw. nur bis 4.19
 let networkKeys = [];
 
@@ -631,8 +631,8 @@ const CONFIG_GROUPS = [
    keys: ['DEBOUNCE', 'REJECTLOCK', 'WINDOW']},
   {id: 'paper', name: 'Papiervorschub', desc: 'Strecke, Geschwindigkeit, Auslöser',
    keys: ['PAPERFEED', 'PAPERSPEED', 'PAPERAUTO', 'PAPERTRIGGER', 'PAPERDIR', 'PAPERJOGSPEED']},
-  {id: 'servo', name: 'Scheibenwechsler LP/LG', desc: 'Servo-Winkel der beiden Stellungen (ab Firmware 4.25.0), Vorschub nach dem Umschalten auf LG (ab 4.29.1)',
-   keys: ['SERVOLP', 'SERVOLG', 'LGFEED']},
+  {id: 'servo', name: 'Scheibenwechsler LP/LG', desc: 'Servo-Winkel der beiden Stellungen (ab Firmware 4.25.0), Vorschub nach dem Umschalten auf LG (ab 4.29.1), Überfahren beim Wechsel auf LG (ab 4.32.0)',
+   keys: ['SERVOLP', 'SERVOLG', 'LGFEED', 'LGOVERSHOOT']},
   {id: 'misc', name: 'Allgemein & Diagnose', desc: 'Bahnnummer, Debug, Rohdaten für den Simulator',
    keys: ['LANE', 'DEBUG', 'RAWLOG', 'SENDREJECT', 'TESTCOOLDOWN']},
 ];
@@ -686,6 +686,7 @@ function renderConfigGroups() {
   if (lastCfg && lastCfg.servo_lp_deg == null) keysFrom425.forEach(k => hidden.add(k)); // Scheibenwechsler
   if (lastCfg && lastCfg.front == null) keysFrom428.forEach(k => hidden.add(k));        // Frontplatte
   if (lastCfg && lastCfg.lg_feed_mm == null) keysFrom429.forEach(k => hidden.add(k));   // LG-Vorschub
+  if (lastCfg && lastCfg.lg_overshoot_deg == null) keysFrom432.forEach(k => hidden.add(k)); // LG-Überfahren
   const byKey = new Map(configKeys.filter(k => !hidden.has(k.key)).map(k => [k.key, k]));
   const used = new Set();
   const groups = CONFIG_GROUPS.map(g => {
@@ -749,6 +750,7 @@ async function loadKeys() {
   keysFrom428 = r.from_428 || [];
   keysFrom429 = r.from_429 || [];
   keysFrom430 = r.from_430 || [];
+  keysFrom432 = r.from_432 || [];
   renderConfigGroups();
   renderTable('network-table', networkKeys, 'msg-network');
 }
@@ -797,7 +799,7 @@ const CONFIG_FIELD_MAP = {
   OFFSETX:'offset_x_um', OFFSETY:'offset_y_um', SOUNDSPEED:'sound_mps', TEMP:'temp_set_c',
   PAPERFEED:'paper_feed_mm', PAPERSPEED:'paper_speed_mmps', PAPERAUTO:'paper_auto',
   PAPERTRIGGER:'paper_trigger', PAPERDIR:'paper_dir_invert', PAPERJOGSPEED:'paper_jog_speed_mmps',
-  SERVOLP:'servo_lp_deg', SERVOLG:'servo_lg_deg', LGFEED:'lg_feed_mm', FRONT:'front',
+  SERVOLP:'servo_lp_deg', SERVOLG:'servo_lg_deg', LGFEED:'lg_feed_mm', LGOVERSHOOT:'lg_overshoot_deg', FRONT:'front',
   CALSHOTS:'cal_shots',
   // ab Firmware 4.13-4.15
   WALKK:'walk_k', WALKCAL:'walk_cal', WALKMAX:'walk_max_us', DHT:'dht', RAWLOG:'raw_log',

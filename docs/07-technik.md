@@ -259,6 +259,10 @@ In der Übersicht der Admin-Oberfläche zeigt der Abschnitt
 - **LGFEED** (ab Firmware 4.29.1, gleiche Gruppe): Vorschub in mm, den die
   Platine 2 s nach dem Umschalten auf LG ausführt (Standard 5 mm, 0 = kein
   Vorschub, nur bei PAPERAUTO=1).
+- **LGOVERSHOOT** (ab Firmware 4.32.0, gleiche Gruppe): beim Wechsel auf LG
+  fährt der Servo zuerst um so viele Grad (0–10) über die LG-Stellung hinaus
+  und nach 2 s – direkt vor dem LG-Vorschub – zurück auf SERVOLG. Das gleicht
+  Spiel in der Mechanik aus (Standard 0 = aus).
 
 ### Frontplatten-Sensor
 

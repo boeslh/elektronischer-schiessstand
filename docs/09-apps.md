@@ -2,7 +2,8 @@
 
 ## Standanzeige-App
 
-Die Standanzeige gibt es zusätzlich als Android-App für Tablets und Handys.
+Die Standanzeige gibt es zusätzlich als App für Android-Tablets und -Handys
+sowie für Linux- und Windows-Rechner (siehe [Linux und Windows](#linux-und-windows)).
 Sie zeigt dasselbe wie die Anzeige im Browser des Stand-PC (siehe
 [Anzeige am Stand](02-standbetrieb.md#anzeige-am-stand)), ist aber auf den
 Dauerbetrieb am Stand ausgelegt:
@@ -63,6 +64,32 @@ und Zeitpunkt auf dem Tablet gespeichert. Später übernimmt der Server die
 Durchgänge über [Standaktion → Lokale Durchgänge importieren](02-standbetrieb.md#standaktion);
 dort lassen sich unter „Disziplinen übertragen“ auch weitere Disziplinen auf
 das Tablet schicken.
+
+### Linux und Windows
+
+Dieselbe App läuft auch auf Linux- und Windows-Rechnern, z. B. auf einem
+Mini-PC mit Bildschirm am Stand. Bedienung, Einstellungen und der eingebaute
+Stand-PC sind wie unter Android; der eingebaute Stand-PC (`standpc` bzw.
+`standpc.exe`) liegt neben dem Programm und wird von der App gestartet,
+nach einem Absturz neu gestartet und beim Schließen des Fensters beendet.
+
+- **Linux:** Archiv `Standanzeige_…_linux-x64.tar.gz` entpacken und
+  `Standanzeige/standanzeige` starten (braucht GTK 3, bei jedem Desktop
+  vorhanden).
+- **Windows:** ZIP `Standanzeige_…_windows-x64.zip` entpacken und
+  `standanzeige.exe` starten. Beim ersten Start mit eingebautem Stand-PC fragt
+  die Windows-Firewall nach dem Netzwerkzugriff für `standpc.exe` – für
+  private Netzwerke erlauben.
+- **Vollbild:** Start mit `--vollbild` (Kiosk-Betrieb), **F11** schaltet um.
+
+Daten und Protokoll des eingebauten Stand-PC liegen unter
+`~/.local/share/standanzeige/standpc` (Linux) bzw.
+`%APPDATA%\Standanzeige\standpc` (Windows).
+
+Gebaut wird mit `standanzeige/build-linux.sh` (unter Linux) bzw.
+`standanzeige/build-windows.ps1` (unter Windows mit Visual Studio 2022
+„Desktopentwicklung mit C++“ und Go); die Ergebnisse landen in
+`standanzeige/Versionen/`.
 
 ## App „My Shootings“
 

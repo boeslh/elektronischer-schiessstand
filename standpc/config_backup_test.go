@@ -20,7 +20,7 @@ func TestDeviceConfigSettings_CoversAllAdminKeys(t *testing.T) {
 			if k.Key == "ZHOLE" {
 				continue // setzt der Stand-PC je Scheibe selbst, bewusst nicht gesichert
 			}
-			if adminKeysFrom421[k.Key] || adminKeysFrom425[k.Key] || adminKeysFrom428[k.Key] || adminKeysFrom429[k.Key] { // BUFFER ab 4.21.0, SERVOLP/LG ab 4.25.0, FRONT ab 4.28.0, LGFEED ab 4.29.1
+			if adminKeysFrom421[k.Key] || adminKeysFrom425[k.Key] || adminKeysFrom428[k.Key] || adminKeysFrom429[k.Key] || adminKeysFrom432[k.Key] { // BUFFER ab 4.21.0, SERVOLP/LG ab 4.25.0, FRONT ab 4.28.0, LGFEED ab 4.29.1, LGOVERSHOOT ab 4.32.0
 				if _, ok := got[k.Key]; ok {
 					t.Errorf("Firmware %s: %s gesichert, kennt das Geraet nicht", fw, k.Key)
 				}
