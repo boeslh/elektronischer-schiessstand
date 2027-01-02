@@ -2,8 +2,65 @@
   "_kommentar": "Versionsdatei fuer die Update-Kachel (server/update.go). Bei jedem Release: neuen Eintrag OBEN in releases anlegen, version anpassen, committen und Tag v<version> pushen. firmware.min = aeltere Firmware wird nicht mehr unterstuetzt (leer = keine Untergrenze), firmware.empfohlen = fuer alle Funktionen noetig, firmware.funktionen = welche Funktion ab welcher Firmware.",
   "repo": "boeslh/elektronischer-schiessstand",
   "firmware_repo": "boeslh/schiessstand-firmware",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "releases": [
+    {
+      "version": "1.4.1",
+      "datum": "2027-01-02",
+      "aenderungen": [
+        "Einstellungen → Dienste (nur Admin): Preisanzeige, Wertmaschine(n), lokale Stand-PCs und nginx (https-Zugang) ein-/ausschalten und neu starten; ein abgeschaltetes nginx bleibt auch nach Update und Zertifikatserneuerung aus, Einschalten richtet den https-Zugang bei Bedarf erst ein.",
+        "Stand-PC-Admin und Gerätekonfiguration: Einstellung LGOVERSHOOT (Überfahren beim Wechsel auf LG, ab Firmware 4.32.0).",
+        "Standanzeige-App zusätzlich für Linux und Windows (mit eingebautem Stand-PC, Vollbild per --vollbild/F11).",
+        "install.sh legt nginx-einrichten.sh immer als /usr/local/sbin/schiessstand-nginx ab."
+      ],
+      "firmware": {
+        "min": "",
+        "empfohlen": "4.32.0",
+        "hinweis": "Ältere Firmware funktioniert weiter (WLAN-Betrieb); einzelne Funktionen brauchen die angegebene Version.",
+        "funktionen": [
+          {
+            "ab": "4.20.0",
+            "funktion": "neue Mikrofon-Anordnung mit Entfernungskalibrierung (DIST0–5)"
+          },
+          {
+            "ab": "4.21.0",
+            "funktion": "Erfassung und Rechenweg getrennt (SET BUFFER)"
+          },
+          {
+            "ab": "4.22.0",
+            "funktion": "Leervorschub beim Scheibenwechsel wird bei laufendem Vorschub vorgemerkt"
+          },
+          {
+            "ab": "4.23.0",
+            "funktion": "Anbindung über Serial-to-Ethernet-Adapter (TRANSPORTMODE, Lebenszeichen), automatische Umschaltung des Übertragungswegs"
+          },
+          {
+            "ab": "4.25.0",
+            "funktion": "Scheibenwechsler LP/LG per Servo (ACTION DISCIPLINE)"
+          },
+          {
+            "ab": "4.28.0",
+            "funktion": "Frontplatten-Sensor abschaltbar (SET FRONT)"
+          },
+          {
+            "ab": "4.29.1",
+            "funktion": "Vorschub nach dem Umschalten auf LG einstellbar (SET LGFEED)"
+          },
+          {
+            "ab": "4.30.0",
+            "funktion": "WLAN-Server-Modus: Stand-PC verbindet sich zum Messrahmen (SET TCPMODE/LISTENPORT)"
+          },
+          {
+            "ab": "4.31.0",
+            "funktion": "Gerätetest über den Serial-to-Ethernet-Adapter (Testmodus-Meldungen)"
+          },
+          {
+            "ab": "4.32.0",
+            "funktion": "Überfahren beim Wechsel auf LG (SET LGOVERSHOOT)"
+          }
+        ]
+      }
+    },
     {
       "version": "1.4.0",
       "datum": "2027-01-01",
