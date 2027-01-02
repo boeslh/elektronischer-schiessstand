@@ -720,12 +720,17 @@ fi
 # ── Hilfsdienst lokale Stand-PC-Dienste (Einstellungen → Stände) ───────────
 # Der Server legt Auftraege in /var/lib/schiessstand-lanectl ab,
 # schiessstand-lanectl.path startet standpc/lanectl/schiessstand-lanectl.sh
-# (root): lokalen Stand-PC-Dienst anlegen bzw. entfernen.
+# (root): lokalen Stand-PC-Dienst anlegen bzw. entfernen, Dienste ein-/
+# ausschalten (Einstellungen → Dienste).
 if $INSTALL_SERVER && [[ -f "${SCRIPT_DIR}/standpc/lanectl/schiessstand-lanectl.sh" ]]; then
   section "Hilfsdienst Stand-PC-Dienste"
   install -m 755 -o root -g root "${SCRIPT_DIR}/standpc/lanectl/schiessstand-lanectl.sh" /usr/local/sbin/schiessstand-lanectl
   install -m 644 "${SCRIPT_DIR}/standpc/lanectl/schiessstand-lanectl.service" /etc/systemd/system/schiessstand-lanectl.service
   install -m 644 "${SCRIPT_DIR}/standpc/lanectl/schiessstand-lanectl.path" /etc/systemd/system/schiessstand-lanectl.path
+  # nginx-einrichten.sh an festen Ort, auch ohne https-Zugang: Einstellungen →
+  # Dienste → nginx "Einschalten" richtet ihn darüber erst ein
+  [[ -f "${SCRIPT_DIR}/nginx-einrichten.sh" ]] \
+    && install -m 755 -o root -g root "${SCRIPT_DIR}/nginx-einrichten.sh" /usr/local/sbin/schiessstand-nginx
   mkdir -p /etc/schiessstand
   echo "RUN_USER=${RUN_USER}" > /etc/schiessstand/update.env
   echo "STANDPC_DIR=${STANDPC_DIR}" > /etc/schiessstand/lanectl.env
